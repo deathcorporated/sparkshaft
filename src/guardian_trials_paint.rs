@@ -81,16 +81,9 @@ pub(crate) fn objective(out: &mut [u8], run: &Run) {
     };
     match trial.status {
         Status::Fighting => {
-            let desc = match trial.id {
-                TrialId::Ground => "В ПЕРЕДЫШКУ: F У ЗАЗЕМЛИТЕЛЯ",
-                TrialId::Echo => "F У ТРЁХ ПУЛЬТОВ ПО НОМЕРАМ",
-                _ => "УКЛОНИСЬ И ОТВЕТЬ В ПЕРЕДЫШКУ",
-            };
-            plate(out, 78, 48, 228, 13);
-            label(out, desc, 83, 51, PAPER);
             if matches!(trial.id, TrialId::Ground | TrialId::Echo) {
                 let max = if trial.id == TrialId::Ground { 2 } else { 3 };
-                label(out, &format!("{}/{}", trial.progress(), max), 282, 51, MINT);
+                label(out, &format!("{}/{}", trial.progress(), max), 350, 32, MINT);
             }
             for m in run.guardian_consoles() {
                 let x = m.at.0 as i32;

@@ -363,6 +363,9 @@ fn enemy(
 }
 
 fn hud(c: &mut Canvas<'_>, r: &Run) {
+    let dispatcher = r.guardian_trial.is_some()
+        || r.guardian_wave_b_trial.is_some()
+        || r.guardian_wave_c_trial.is_some();
     c.r(0, 0, W, 45, INK);
     c.r(0, 44, W, 1, 0x684958);
     c.t("ИСКРОШАХТА", 10, 7, 1, GOLD);
@@ -405,7 +408,9 @@ fn hud(c: &mut Canvas<'_>, r: &Run) {
     c.r(206, 19, 37, 7, 0x343042);
     let st = (r.stamina.clamp(0.0, 100.0) * 0.35) as i32;
     c.r(207, 20, st, 5, if r.stamina < 35.0 { GOLD } else { ICE });
-    let room_text = if r.endless_floor > 0 {
+    let room_text = if dispatcher {
+        "ИСП.".into()
+    } else if r.endless_floor > 0 {
         format!("Э{:04}", r.endless_floor.min(9999))
     } else if let Some(i) = r.trial {
         if i == sparkshaft::story_expeditions::STORY_TRIAL {
@@ -472,6 +477,36 @@ fn hud(c: &mut Canvas<'_>, r: &Run) {
         }
     }
 
+    if dispatcher {
+        let hint = if let Some(trial) = r.guardian_wave_c_trial {
+            trial.id.plan().hint
+        } else if let Some(trial) = r.guardian_wave_b_trial {
+            match trial.id {
+                sparkshaft::delve::guardian_wave_b::GuardianB::Sluice => "ДВА ПРОХОДА В ЗАСЛОНКАХ",
+                sparkshaft::delve::guardian_wave_b::GuardianB::Deflector => {
+                    "УЙДИ СО СПИЦЫ ИЛИ ЗА УКРЫТИЕ"
+                }
+                sparkshaft::delve::guardian_wave_b::GuardianB::Polar => {
+                    "ЗЕЛЁНЫЙ КРУГ: СЛЕДУЮЩАЯ ЗАЩИТА"
+                }
+                sparkshaft::delve::guardian_wave_b::GuardianB::Collector => {
+                    "F У ГРОМООТВОДА ДО РАЗРЯДА"
+                }
+            }
+        } else if let Some(trial) = r.guardian_trial {
+            match trial.id {
+                sparkshaft::delve::guardian_trials::TrialId::Ground => {
+                    "F У ЗАЗЕМЛИТЕЛЯ В ПЕРЕДЫШКУ"
+                }
+                sparkshaft::delve::guardian_trials::TrialId::Echo => "F У ПУЛЬТОВ ПО ПОРЯДКУ",
+                _ => "УКЛОНИСЬ И АТАКУЙ В ПЕРЕДЫШКУ",
+            }
+        } else {
+            "ИСПЫТАНИЕ"
+        };
+        c.fit(hint, 72, 32, 45, PAPER);
+        return;
+    }
     for i in 0..48 {
         let x = 72 + i * 6 + i / 12 * 3;
         let col = if i == r.room as i32 {

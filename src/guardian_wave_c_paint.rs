@@ -417,7 +417,6 @@ pub(crate) fn objective(out: &mut [u8], r: &Run) {
     let Some(e) = r.guardian_wave_c_trial else {
         return;
     };
-    font::label(out, e.id.plan().hint, 67, 49, 1, TELL);
     if let Some(Cue {
         phase: Phase::Tell,
         shape:
