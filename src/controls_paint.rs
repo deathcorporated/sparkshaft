@@ -334,7 +334,7 @@ mod tests {
         for (w, h, scale) in [(384, 216, 1), (1536, 864, 4)] {
             let mut out = vec![0; w * h * 4];
             paint(&mut out, &ControlsMenu::default(), &Controls::default());
-            let pixel = |x, y| out[(y * scale * w + x * scale) * 4 + 3];
+            let pixel = |x: usize, y: usize| out[(y * scale * w + x * scale) * 4 + 3];
             assert_eq!(pixel(0, 0), 0);
             assert_eq!(pixel(355, 190), 255);
             assert_eq!(pixel(380, 190), 0);
