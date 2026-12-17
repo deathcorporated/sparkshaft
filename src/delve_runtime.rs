@@ -3053,6 +3053,13 @@ fn compose(
             field_loadout::paint(out, &p);
             melee_depot::paint(out, &p);
             if let Some(page) = p.story_page {
+                // Keep the speaker and place in view, but mute the old NPC
+                // prompts while the story modal owns keyboard focus.
+                for pixel in out.chunks_exact_mut(4) {
+                    for channel in &mut pixel[..3] {
+                        *channel /= 3;
+                    }
+                }
                 if matches!(
                     page,
                     StoryPage::RosterTown(_) | StoryPage::RosterEvidence(_)

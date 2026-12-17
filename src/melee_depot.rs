@@ -182,7 +182,7 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
             font::rect(out, x + 2, y + 2, 2, 22, ICE);
         }
         if let Some(tool) = MeleeId::ALL.get(n).copied() {
-            crate::melee_paint::draw(out, tool, ((x + 34) as f32, (y + 7) as f32), (1., 0.));
+            crate::melee_paint::draw(out, tool, ((x + 34) as f32, (y + 8) as f32), (1., 0.));
             let name: String = tool.spec().name.chars().take(14).collect();
             font::label(
                 out,
@@ -195,7 +195,7 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
         } else {
             font::label(
                 out,
-                "БЕЗ ИНСТРУМЕНТА",
+                "УБРАТЬ ИНСТР.",
                 x + 5,
                 y + 10,
                 1,
@@ -220,7 +220,7 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
     );
     if let Some(tool) = MeleeId::ALL.get(focus).copied() {
         let info = format!(
-            "РЫВОК / ЗАМАХ: {} КАДР. | ВЫНОСЛИВОСТЬ {}",
+            "ЗАМАХ {} КАДР. / ВЫНОСЛИВОСТЬ {}",
             tool.spec().windup,
             tool.spec().stamina as u8
         );

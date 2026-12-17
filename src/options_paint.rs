@@ -6,7 +6,7 @@ use sparkshaft::options::Options;
 const W: i32 = 384;
 const H: i32 = 216;
 const TOP: i32 = 37;
-const HEIGHT: i32 = 15;
+const HEIGHT: i32 = 14;
 type C = u32;
 const INK: C = 0x111a26;
 const DARK: C = 0x202c3b;
@@ -123,7 +123,7 @@ fn frame(c: &mut Canvas<'_>) {
     }
 }
 
-fn row(c: &mut Canvas<'_>, y: i32, focused: bool, index: usize, title: &str, desc: &str) {
+fn row(c: &mut Canvas<'_>, y: i32, focused: bool, index: usize, title: &str) {
     let border = if focused { GOLD } else { 0x736064 };
     c.r(31, y, 322, HEIGHT, if focused { 0x4c3e47 } else { STEEL });
     c.border(31, y, 322, HEIGHT, border);
@@ -137,8 +137,7 @@ fn row(c: &mut Canvas<'_>, y: i32, focused: bool, index: usize, title: &str, des
         1,
         if focused { GOLD } else { MUTE },
     );
-    c.fit(title, 60, y + 2, 25, if focused { PAPER } else { GOLD });
-    c.fit(desc, 60, y + 8, 31, MUTE);
+    c.fit(title, 60, y + 4, 29, if focused { PAPER } else { GOLD });
 }
 
 fn volume(c: &mut Canvas<'_>, y: i32, percent: u8, focused: bool) {
@@ -237,26 +236,19 @@ pub fn paint_with_error(out: &mut [u8], options: &Options, selected: usize, save
             options.mouse_combat,
         ),
     ];
-    for (index, (title, desc, value)) in sliders.into_iter().enumerate() {
+    for (index, (title, _, value)) in sliders.into_iter().enumerate() {
         let y = TOP + index as i32 * HEIGHT;
-        row(&mut c, y, selected == index, index, title, desc);
+        row(&mut c, y, selected == index, index, title);
         volume(&mut c, y, value, selected == index);
     }
-    for (index, (title, desc, value)) in toggles.into_iter().enumerate() {
+    for (index, (title, _, value)) in toggles.into_iter().enumerate() {
         let index = index + sliders.len();
         let y = TOP + index as i32 * HEIGHT;
-        row(&mut c, y, selected == index, index, title, desc);
+        row(&mut c, y, selected == index, index, title);
         lever(&mut c, y, value, selected == index);
     }
     let y = TOP + 8 * HEIGHT;
-    row(
-        &mut c,
-        y,
-        selected == 8,
-        8,
-        "РАЗМЕР ОКНА",
-        "ИГРОВОЙ КАДР, БЕЗ ОБРЕЗКИ",
-    );
+    row(&mut c, y, selected == 8, 8, "РАЗМЕР ОКНА");
     let scale = u16::from(options.window_scale);
     c.t(
         &format!("{}x{}", 384 * scale, 216 * scale),
@@ -265,6 +257,21 @@ pub fn paint_with_error(out: &mut [u8], options: &Options, selected: usize, save
         1,
         ICE,
     );
+    // Give the selected setting its own line rather than putting two
+    // engravings in a short row. At 2× the glyphs must not share a pixel.
+    let detail = sliders
+        .into_iter()
+        .map(|(_, desc, _)| desc)
+        .chain(toggles.into_iter().map(|(_, desc, _)| desc))
+        .chain([
+            "ИГРОВОЙ КАДР, БЕЗ ОБРЕЗКИ",
+            "НАСТРОИТЬ ДВА НАЗНАЧЕНИЯ",
+            "СБРОСИТЬ ЗВУК, ОКНО И ИНДИКАТОРЫ",
+        ])
+        .nth(selected)
+        .unwrap_or("");
+    c.r(31, 164, 322, 10, 0x242d39);
+    c.t(detail, 39, 166, 1, ICE);
     for (id, x, label) in [
         (KEY_ROW, 31, "C: КЛАВИШИ"),
         (RESET_ROW, 198, "ENTER: СБРОСИТЬ"),
