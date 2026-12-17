@@ -11,6 +11,8 @@ pub struct Options {
     pub auto_aim: bool,
     pub target_marker: bool,
     pub hints: bool,
+    pub mouse_combat: bool,
+    pub window_scale: u8,
 }
 
 impl Default for Options {
@@ -23,16 +25,18 @@ impl Default for Options {
             auto_aim: true,
             target_marker: true,
             hints: true,
+            mouse_combat: false,
+            window_scale: 3,
         }
     }
 }
 
 impl Options {
-    pub const ROWS: usize = 7;
+    pub const ROWS: usize = 9;
     pub const STEP: i16 = 10;
 
     /// Applies a single menu movement. Rows 0 and 1 step their level;
-    /// rows 2 through 6 toggle on any nonzero movement. A boundary is a no-op.
+    /// rows 2 through 7 toggle; row 8 chooses a window size.
     pub fn adjust(&mut self, row: usize, dir: i8) -> bool {
         if dir == 0 {
             return false;
@@ -47,6 +51,11 @@ impl Options {
             4 => self.auto_aim = !self.auto_aim,
             5 => self.target_marker = !self.target_marker,
             6 => self.hints = !self.hints,
+            7 => self.mouse_combat = !self.mouse_combat,
+            8 => {
+                self.window_scale =
+                    (i16::from(self.window_scale) + i16::from(dir.signum())).clamp(2, 4) as u8
+            }
             _ => {}
         }
         *self != before
@@ -54,7 +63,7 @@ impl Options {
 
     pub fn encode(self) -> String {
         format!(
-            "o3:{}:{}:{}:{}:{}:{}:{}",
+            "o4:{}:{}:{}:{}:{}:{}:{}:{}:{}",
             self.music,
             self.effects,
             u8::from(self.fullscreen),
@@ -62,6 +71,8 @@ impl Options {
             u8::from(self.auto_aim),
             u8::from(self.target_marker),
             u8::from(self.hints),
+            u8::from(self.mouse_combat),
+            self.window_scale,
         )
     }
 
@@ -90,6 +101,7 @@ impl Options {
             "o1" => 1,
             "o2" => 2,
             "o3" => 3,
+            "o4" => 4,
             _ => return None,
         };
         let result = Self {
@@ -100,6 +112,17 @@ impl Options {
             auto_aim: version < 2 || flag(fields.next()?)?,
             target_marker: version < 3 || flag(fields.next()?)?,
             hints: version < 3 || flag(fields.next()?)?,
+            mouse_combat: version >= 4 && flag(fields.next()?)?,
+            window_scale: if version < 4 {
+                3
+            } else {
+                match fields.next()? {
+                    "2" => 2,
+                    "3" => 3,
+                    "4" => 4,
+                    _ => return None,
+                }
+            },
         };
         fields.next().is_none().then_some(result)
     }
@@ -133,7 +156,7 @@ mod tests {
         assert!(!options.adjust(2, 0));
         assert!(options.adjust(2, -1));
         assert!(options.adjust(3, 1));
-        assert_eq!(options.encode(), "o3:30:46:1:1:1:1:1");
+        assert_eq!(options.encode(), "o4:30:46:1:1:1:1:1:0:3");
         assert!(Options::decode("o1:30:46:0:0").unwrap().auto_aim);
         assert!(options.adjust(4, 1));
         assert!(!Options::decode(&options.encode()).unwrap().auto_aim);
@@ -167,6 +190,13 @@ mod tests {
             }
         );
         assert!(o1.auto_aim && o1.target_marker && o1.hints);
+        let mut o3 = Options::decode("o3:15:75:1:0:0:0:1").unwrap();
+        assert!(!o3.mouse_combat);
+        assert_eq!(o3.window_scale, 3);
+        assert!(o3.adjust(7, 1));
+        assert!(o3.adjust(8, 1));
+        assert!(!o3.adjust(8, 1));
+        assert_eq!(Options::decode(&o3.encode()), Some(o3));
     }
 
     #[test]
@@ -195,6 +225,10 @@ mod tests {
             "o3:30:46:0:0:1:2:0",
             "o3:30:46:0:0:1:0:2",
             "o3:30:46:0:0:1:0:0:",
+            "o4:30:46:0:0:1:0:0:1",
+            "o4:30:46:0:0:1:0:0:1:5",
+            "o4:30:46:0:0:1:0:0:1:03",
+            "o4:30:46:0:0:1:0:0:2:3",
         ] {
             assert_eq!(Options::decode(token), None, "{token:?}");
         }
