@@ -326,3 +326,221 @@ mod relay_tests {
         }
     }
 }
+
+pub const ACT_THREE_FILE: &str = "story-act-3-v1.txt";
+pub const WATCH_TICKS: u8 = 24;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Roster {
+    #[default]
+    Unheard,
+    Observing,
+    Witnessed(Witness),
+    Warned(Witness, Recipient),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Witness {
+    Print,
+    Lamp,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Recipient {
+    Sonya,
+    Foma,
+}
+
+/// A local dwell meter, not saved: exiting the marked spot simply stops the
+/// observation. Once observed, the clue is durable via `Roster`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Observation {
+    mark: Option<(u64, usize, u8, Witness)>,
+    pub ticks: u8,
+}
+
+impl Witness {
+    pub const ALL: [Self; 2] = [Self::Print, Self::Lamp];
+
+    pub fn spot(self) -> (i32, i32) {
+        (
+            ENTRY.0 + if self == Self::Print { -43 } else { 43 },
+            ENTRY.1,
+        )
+    }
+
+    fn id(self) -> &'static str {
+        match self {
+            Self::Print => "print",
+            Self::Lamp => "lamp",
+        }
+    }
+}
+
+impl Roster {
+    pub fn begin(&mut self, relay: Relay) -> bool {
+        if *self != Self::Unheard || relay != Relay::Reported {
+            return false;
+        }
+        *self = Self::Observing;
+        true
+    }
+
+    pub fn visible(self, run: &Run) -> bool {
+        self == Self::Observing
+            && run.is_campaign()
+            && run.room < 4
+            && run.special_room == 0
+            && run.side_event == u8::MAX
+            && run.mode == Mode::Fork
+    }
+
+    pub fn near(self, run: &Run) -> Option<Witness> {
+        if !self.visible(run) {
+            return None;
+        }
+        Witness::ALL.into_iter().find(|mark| {
+            let (x, y) = mark.spot();
+            (run.px - x as f32).powi(2) + (run.py - y as f32).powi(2) <= 13.0_f32.powi(2)
+        })
+    }
+
+    pub fn watch(&mut self, timer: &mut Observation, run: &Run, walking: bool) -> Option<Witness> {
+        let Some(witness) = self.near(run).filter(|_| !walking) else {
+            *timer = Observation::default();
+            return None;
+        };
+        let mark = (run.run_seed, run.room, run.route, witness);
+        if timer.mark != Some(mark) {
+            *timer = Observation {
+                mark: Some(mark),
+                ticks: 0,
+            };
+        }
+        timer.ticks += 1;
+        if timer.ticks < WATCH_TICKS {
+            return None;
+        }
+        *self = Self::Witnessed(witness);
+        *timer = Observation::default();
+        Some(witness)
+    }
+
+    pub fn warn(&mut self, recipient: Recipient) -> bool {
+        let Self::Witnessed(witness) = *self else {
+            return false;
+        };
+        *self = Self::Warned(witness, recipient);
+        true
+    }
+
+    pub fn encode(self) -> String {
+        let state = match self {
+            Self::Unheard => "unheard".to_string(),
+            Self::Observing => "observing".to_string(),
+            Self::Witnessed(mark) => mark.id().to_string(),
+            Self::Warned(mark, recipient) => format!(
+                "{} {}",
+                mark.id(),
+                match recipient {
+                    Recipient::Sonya => "sonya",
+                    Recipient::Foma => "foma",
+                },
+            ),
+        };
+        format!("sparkshaft-story-act-3-v1\n{state}\n")
+    }
+
+    pub fn decode(contents: &str) -> Option<Self> {
+        let mut lines = contents.lines();
+        if lines.next()? != "sparkshaft-story-act-3-v1" {
+            return None;
+        }
+        let row = lines.next()?;
+        if lines.next().is_some() {
+            return None;
+        }
+        match row {
+            "unheard" => Some(Self::Unheard),
+            "observing" => Some(Self::Observing),
+            _ => {
+                let (key, to) = row
+                    .split_once(' ')
+                    .map_or((row, None), |(key, to)| (key, Some(to)));
+                let mark = match key {
+                    "print" => Witness::Print,
+                    "lamp" => Witness::Lamp,
+                    _ => return None,
+                };
+                match to {
+                    None => Some(Self::Witnessed(mark)),
+                    Some("sonya") => Some(Self::Warned(mark, Recipient::Sonya)),
+                    Some("foma") => Some(Self::Warned(mark, Recipient::Foma)),
+                    _ => None,
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod roster_tests {
+    use super::*;
+    use crate::delve::Input;
+
+    #[test]
+    fn actual_walking_reaches_either_observation_and_resume_keeps_only_chosen_clue() {
+        for witness in Witness::ALL {
+            let mut roster = Roster::default();
+            assert!(!roster.begin(Relay::Grounded));
+            assert!(roster.begin(Relay::Reported));
+            let mut run = Run::default();
+            run.resume_seeded(0, 0, 1, 39);
+            let mut timer = Observation::default();
+            assert_eq!(roster.watch(&mut timer, &run, false), None);
+            run.enemies.clear();
+            run.step(Input::default());
+            if run.mode == Mode::Reward {
+                run.step(Input {
+                    confirm: true,
+                    ..Input::default()
+                });
+            }
+            assert_eq!(run.mode, Mode::Fork);
+            let before = (run.hp, run.kills, run.room);
+            let direction = if witness == Witness::Print { -1 } else { 1 };
+            for _ in 0..100 {
+                run.step(Input {
+                    dx: direction,
+                    ..Input::default()
+                });
+                assert_eq!(roster.watch(&mut timer, &run, true), None);
+                if roster.near(&run) == Some(witness) {
+                    break;
+                }
+            }
+            assert_eq!(roster.near(&run), Some(witness));
+            for _ in 1..WATCH_TICKS {
+                assert_eq!(roster.watch(&mut timer, &run, false), None);
+            }
+            assert_eq!(roster.watch(&mut timer, &run, true), None);
+            assert_eq!(timer.ticks, 0);
+            for _ in 1..WATCH_TICKS {
+                roster.watch(&mut timer, &run, false);
+            }
+            assert_eq!(roster.watch(&mut timer, &run, false), Some(witness));
+            let saved = Roster::decode(&roster.encode()).unwrap();
+            assert_eq!(saved, Roster::Witnessed(witness));
+            for recipient in [Recipient::Sonya, Recipient::Foma] {
+                let mut copy = saved;
+                assert!(copy.warn(recipient));
+                assert!(!copy.warn(recipient));
+                assert_eq!(
+                    Roster::decode(&copy.encode()),
+                    Some(Roster::Warned(witness, recipient))
+                );
+            }
+            assert_eq!(before, (run.hp, run.kills, run.room));
+        }
+    }
+}
