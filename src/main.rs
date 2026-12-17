@@ -2,6 +2,8 @@ use sparkshaft::delve;
 mod arena_bag_paint;
 mod bestiary_paint;
 mod case_toast;
+mod controls;
+mod controls_paint;
 #[path = "../tools/delve-bot.rs"]
 mod delve_bot;
 mod delve_paint;

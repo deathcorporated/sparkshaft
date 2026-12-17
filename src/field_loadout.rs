@@ -33,19 +33,22 @@ pub(super) fn free_walk(p: &ArenaPlay) -> bool {
         && !t.whistle_page
 }
 
-pub(super) fn controls(p: &mut ArenaPlay, keys: &ButtonInput<KeyCode>, enter: bool) -> bool {
-    use KeyCode::*;
+pub(super) fn controls(
+    p: &mut ArenaPlay,
+    toggle: bool,
+    cancel: bool,
+    dx: i8,
+    dy: i8,
+    enter: bool,
+) -> bool {
     if let Some(selection) = &mut p.loadout_menu {
-        if keys.any_just_pressed([Escape, KeyG]) {
+        if cancel || toggle {
             p.loadout_menu = None;
             p.town.message = None;
             return true;
         }
-        let dx = keys.any_just_pressed([ArrowRight, KeyD]) as i16
-            - keys.any_just_pressed([ArrowLeft, KeyA]) as i16;
-        let dy = keys.any_just_pressed([ArrowDown, KeyS]) as i16
-            - keys.any_just_pressed([ArrowUp, KeyW]) as i16;
-        *selection = (*selection as i16 + dx * 5 + dy).rem_euclid(10) as usize;
+        *selection =
+            (*selection as i16 + i16::from(dx) * 5 + i16::from(dy)).rem_euclid(10) as usize;
         let id = *selection as u8;
         if enter && available(p.difficulty_progress, id) && id != p.loadout {
             p.loadout = id;
@@ -54,7 +57,7 @@ pub(super) fn controls(p: &mut ArenaPlay, keys: &ButtonInput<KeyCode>, enter: bo
         }
         return true;
     }
-    if free_walk(p) && keys.just_pressed(KeyG) {
+    if free_walk(p) && toggle {
         p.loadout_menu = Some(usize::from(p.loadout));
         p.home_pulse = TownKeys::default();
         p.lag = 0.;

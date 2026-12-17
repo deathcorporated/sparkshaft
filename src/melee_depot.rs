@@ -144,7 +144,17 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
             && p.story_page.is_none()
         {
             font::rect(out, 231, 38, 138, 11, 0x202d3a);
-            font::label(out, "L: БЛИЖНИЙ БОЙ", 239, 40, 1, PAPER);
+            font::label(
+                out,
+                &format!(
+                    "{}: БЛИЖНИЙ БОЙ",
+                    crate::controls::key_label(p.controls.binding(Bind::TownArmory).primary)
+                ),
+                239,
+                40,
+                1,
+                PAPER,
+            );
         }
         return;
     };
@@ -217,7 +227,17 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
         font::label(out, &info, 43, 166, 1, ICE);
     }
     font::label(out, "ENTER: ВЗЯТЬ / ESC: НАЗАД", 43, 178, 1, PAPER);
-    font::label(out, "Y: БЛИЖНИЙ БОЙ В ШАХТЕ", 43, 189, 1, BRASS);
+    font::label(
+        out,
+        &format!(
+            "{}: БЛИЖНИЙ БОЙ В ШАХТЕ",
+            crate::controls::key_label(p.controls.binding(Bind::SwitchMelee).primary)
+        ),
+        43,
+        189,
+        1,
+        BRASS,
+    );
 }
 
 #[cfg(test)]

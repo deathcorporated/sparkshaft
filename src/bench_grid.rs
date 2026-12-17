@@ -31,7 +31,7 @@ pub struct BenchPreview {
     pub gun: FusedGun,
     pub gun_id: usize,
     pub donor_id: Option<usize>,
-    model_ids: [u8; 3],
+    model_ids: [crate::gun_catalog::GunId; 3],
 }
 
 pub const SOURCES: [BenchSource; 10] = [
@@ -77,7 +77,10 @@ impl Run {
         }
     }
 
-    fn bench_source_models(&self, src: BenchSource) -> Option<(FusedGun, usize, [u8; 3])> {
+    fn bench_source_models(
+        &self,
+        src: BenchSource,
+    ) -> Option<(FusedGun, usize, [crate::gun_catalog::GunId; 3])> {
         let (gun, id) = self.bench_gun_source(src)?;
         let mut models = match src {
             BenchSource::Equipped(_) => self.gun_ids,

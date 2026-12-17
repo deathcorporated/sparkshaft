@@ -809,6 +809,8 @@ impl Run {
 
     fn restore_special(&mut self, mut fresh: Run) {
         fresh.auto_aim = self.auto_aim;
+        fresh.melee_loadout = self.melee_loadout;
+        fresh.melee_active = self.melee_active;
         if let Some(book) = self.spellbook {
             fresh.set_spellbook(book);
         }

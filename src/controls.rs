@@ -16,9 +16,12 @@ const MAX_BYTES: u64 = 8192;
 pub enum Context {
     Global,
     Fight,
+    FieldMove,
+    FieldTool,
     Fork,
     Bench,
     Town,
+    TownWalk,
     Grimoire,
     Artifacts,
     Menu,
@@ -34,13 +37,20 @@ impl Context {
             || other == Global
             || matches!(
                 (self, other),
-                (
-                    Menu,
-                    Title | Town | Grimoire | Artifacts | Fork | Bench | RunSummary
-                ) | (
-                    Title | Town | Grimoire | Artifacts | Fork | Bench | RunSummary,
-                    Menu
-                )
+                (FieldMove, Fight | Fork | FieldTool)
+                    | (Fight | Fork | FieldTool, FieldMove)
+                    | (FieldTool, Fight | Fork)
+                    | (Fight | Fork, FieldTool)
+                    | (TownWalk, Town)
+                    | (Town, TownWalk)
+                    | (
+                        Menu,
+                        Title | Town | Grimoire | Artifacts | Fork | Bench | RunSummary
+                    )
+                    | (
+                        Title | Town | Grimoire | Artifacts | Fork | Bench | RunSummary,
+                        Menu
+                    )
             )
     }
 }
@@ -84,10 +94,10 @@ macro_rules! actions {
     };
 }
 actions! {
-    MoveLeft, Fight, Hold, "move-left", "Движение влево", KeyA, None;
-    MoveRight, Fight, Hold, "move-right", "Движение вправо", KeyD, None;
-    MoveUp, Fight, Hold, "move-up", "Движение вверх", KeyW, None;
-    MoveDown, Fight, Hold, "move-down", "Движение вниз", KeyS, None;
+    MoveLeft, FieldMove, Hold, "move-left", "Движение влево", KeyA, None;
+    MoveRight, FieldMove, Hold, "move-right", "Движение вправо", KeyD, None;
+    MoveUp, FieldMove, Hold, "move-up", "Движение вверх", KeyW, None;
+    MoveDown, FieldMove, Hold, "move-down", "Движение вниз", KeyS, None;
     AimLeft, Fight, Hold, "aim-left", "Прицел влево", ArrowLeft, None;
     AimRight, Fight, Hold, "aim-right", "Прицел вправо", ArrowRight, None;
     AimUp, Fight, Hold, "aim-up", "Прицел вверх", ArrowUp, None;
@@ -95,8 +105,9 @@ actions! {
     Fire, Fight, Hold, "fire", "Огонь", KeyJ, Some(KeyCode::KeyX);
     Dodge, Fight, Press, "dodge", "Рывок", Space, Some(KeyCode::ShiftLeft);
     Interact, Fight, Press, "interact", "Взаимодействие / пропуск награды", KeyF, None;
-    Tool, Fight, Press, "tool", "Инструмент / мех", KeyG, None;
+    Tool, FieldTool, Press, "tool", "Инструмент / мех", KeyG, None;
     Medkit, Fight, Press, "medkit", "Аптечка", KeyV, None;
+    SwitchMelee, Fight, Press, "melee-mode", "Ближний / дальний бой", KeyY, None;
     SwitchWeapon, Fight, Press, "weapon-cycle", "Сменить оружие", Tab, Some(KeyCode::KeyR);
     Spell1, Fight, Press, "spell-1", "Заклинание 1", KeyQ, None;
     Spell2, Fight, Press, "spell-2", "Заклинание 2", KeyE, None;
@@ -106,10 +117,17 @@ actions! {
     ForkEnter, Fork, Press, "fork-enter", "Войти в выбранную комнату", Space, None;
     ForkScrap, Fork, Press, "fork-scrap", "Разобрать награду", KeyX, None;
     ForkInteract, Fork, Press, "fork-interact", "Открыть тайник / верстак", KeyF, None;
+    BenchInteract, Bench, Press, "bench-interact", "Закрыть верстак", KeyF, None;
     BenchSwitch, Bench, Press, "bench-cycle", "Сменить оружие на верстаке", Tab, Some(KeyCode::KeyR);
+    TownMoveLeft, TownWalk, Hold, "town-walk-left", "Посёлок: влево", ArrowLeft, Some(KeyCode::KeyA);
+    TownMoveRight, TownWalk, Hold, "town-walk-right", "Посёлок: вправо", ArrowRight, Some(KeyCode::KeyD);
+    TownMoveUp, TownWalk, Hold, "town-walk-up", "Посёлок: вверх", ArrowUp, Some(KeyCode::KeyW);
+    TownMoveDown, TownWalk, Hold, "town-walk-down", "Посёлок: вниз", ArrowDown, Some(KeyCode::KeyS);
+    TownArmory, Town, Press, "town-melee", "Стойка ближнего боя", KeyL, None;
     TownTalk, Town, Press, "town-talk", "Говорить", KeyF, None;
     TownTools, Town, Press, "town-tools", "Инструменты посёлка", KeyG, None;
     TownMagic, Town, Press, "town-magic", "Гримуар", KeyB, None;
+    TownMagicTab, Grimoire, Press, "town-magic-tab", "Вкладка гримуара", Tab, None;
     TownMagicClear, Grimoire, Press, "town-magic-clear", "Убрать чары со слота", KeyC, None;
     ArtifactTab, Artifacts, Press, "town-artifact-tab", "Вкладка артефактов", Tab, None;
     ArtifactRemove, Artifacts, Press, "town-artifact-remove", "Снять артефакт", KeyX, None;
@@ -117,7 +135,7 @@ actions! {
     Bag, Global, Press, "bag", "Инвентарь", KeyI, None;
     Settings, Global, Press, "settings", "Настройки", KeyO, Some(KeyCode::F10);
     Guide, Global, Press, "guide", "Справочник", KeyK, None;
-    Hints, Global, Press, "hints", "Подсказки", KeyM, None;
+    Mute, Global, Press, "mute", "Звук включить / выключить", KeyM, None;
     MenuLeft, Menu, Press, "menu-left", "Меню: влево", ArrowLeft, Some(KeyCode::KeyA);
     MenuRight, Menu, Press, "menu-right", "Меню: вправо", ArrowRight, Some(KeyCode::KeyD);
     MenuUp, Menu, Press, "menu-up", "Меню: вверх", ArrowUp, Some(KeyCode::KeyW);
@@ -273,6 +291,15 @@ impl Controls {
                 || (key == KeyCode::ControlLeft && query(KeyCode::ControlRight))
         })
     }
+    pub fn snapshot(&self, keys: &ButtonInput<KeyCode>) -> Actions {
+        Actions(std::array::from_fn(|i| {
+            let action = Action::ALL[i];
+            match action.trigger() {
+                Trigger::Press => self.just(keys, action),
+                Trigger::Hold => self.held(keys, action),
+            }
+        }))
+    }
     pub fn confirm(keys: &ButtonInput<KeyCode>) -> bool {
         keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter])
     }
@@ -284,7 +311,12 @@ impl Controls {
         let binding = self.binding(action);
         let legacy_ctrl = (action == Action::Fire && binding == action.default_binding())
             .then_some(KeyCode::ControlLeft);
-        [Some(binding.primary), binding.secondary, legacy_ctrl]
+        let escape_to_settings = (action == Action::Settings).then_some(KeyCode::F10);
+        [
+            Some(binding.primary),
+            binding.secondary,
+            legacy_ctrl.or(escape_to_settings),
+        ]
     }
     pub fn set(
         &mut self,
@@ -417,6 +449,17 @@ impl Controls {
         written
     }
 }
+#[derive(Clone, Copy)]
+pub struct Actions([bool; Action::ALL.len()]);
+impl Actions {
+    pub fn hit(self, a: Action) -> bool {
+        self.0[a as usize]
+    }
+    pub fn axis(self, plus: Action, minus: Action) -> i8 {
+        i8::from(self.hit(plus)) - i8::from(self.hit(minus))
+    }
+}
+
 fn validate_key(key: KeyCode) -> Result<KeyCode, ChangeError> {
     if matches!(key, KeyCode::Escape | KeyCode::Enter | KeyCode::NumpadEnter) {
         return Err(ChangeError::Reserved);

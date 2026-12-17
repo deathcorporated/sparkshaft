@@ -35,7 +35,13 @@ fn tap(app: &mut App, key: KeyCode) {
     frame(app, keys);
 }
 
-fn bag_assets(run: &Run) -> ([Option<FusedGun>; 2], [Option<u8>; 4], [u8; 3]) {
+fn bag_assets(
+    run: &Run,
+) -> (
+    [Option<FusedGun>; 2],
+    [Option<sparkshaft::gun_catalog::GunId>; 4],
+    [sparkshaft::gun_catalog::GunId; 3],
+) {
     (run.fusion.slots, run.spare_guns, run.gun_ids)
 }
 

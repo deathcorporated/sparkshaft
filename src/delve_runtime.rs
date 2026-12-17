@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-use crate::story_act_paint::{self, Page as StoryPage};
+use crate::{
+    controls::{Action as Bind, Controls},
+    controls_paint::ControlsMenu,
+    story_act_paint::{self, Page as StoryPage},
+};
 use crate::{
     delve_paint, hi_canvas, town_paint,
     town_runtime::{Action as TownAction, Keys as TownKeys, Town, TownSlot},
@@ -80,6 +84,9 @@ struct ArenaPlay {
     payout: bool,
     options: sparkshaft::options::Options,
     settings_file: Option<PathBuf>,
+    controls: Controls,
+    controls_menu: Option<ControlsMenu>,
+    settings_error: bool,
     settings_open: bool,
     field_guide: Option<crate::field_guide::Guide>,
     settings_selected: usize,
@@ -265,7 +272,14 @@ fn story_controls(p: &mut ArenaPlay, keys: &ButtonInput<KeyCode>, enter: bool) -
         }
         return true;
     }
-    if !keys.just_pressed(KeyF) {
+    let interact = if p.home {
+        Bind::TownTalk
+    } else if p.run.mode == Mode::Fork {
+        Bind::ForkInteract
+    } else {
+        Bind::Interact
+    };
+    if !p.controls.just(keys, interact) {
         return false;
     }
     if p.home
@@ -1090,13 +1104,13 @@ fn settings_keys(
     let before = *opts;
     if nav != 0 {
         *row = (*row as i32 + nav.signum() as i32)
-            .rem_euclid((sparkshaft::options::Options::ROWS + 1) as i32) as usize;
+            .rem_euclid((crate::options_paint::RESET_ROW + 1) as i32) as usize;
     }
-    if enter && *row == sparkshaft::options::Options::ROWS {
+    if enter && *row == crate::options_paint::RESET_ROW {
         *opts = Default::default();
     } else if adjust != 0 {
         opts.adjust(*row, adjust);
-    } else if enter && matches!(*row, 2..=6) {
+    } else if enter && matches!(*row, 2..=7) {
         opts.adjust(*row, 1);
     }
     *opts != before
@@ -1112,22 +1126,34 @@ fn settings_update(
     let adjust = keys.any_just_pressed([ArrowRight, KeyD]) as i8
         - keys.any_just_pressed([ArrowLeft, KeyA]) as i8;
     let enter = keys.any_just_pressed([Enter, NumpadEnter]);
-    let old_full = p.options.fullscreen;
-    if settings_keys(&mut p.options, &mut p.settings_selected, nav, adjust, enter) {
+    let old = p.options;
+    let mut next = old;
+    if settings_keys(&mut next, &mut p.settings_selected, nav, adjust, enter) {
+        if let Some(path) = &p.settings_file
+            && let Err(err) = super::save_to(path, &next.encode())
+        {
+            p.settings_error = true;
+            warn!("Could not save options: {err}");
+            return;
+        }
+        p.options = next;
+        p.settings_error = false;
         p.run.auto_aim = p.options.auto_aim;
         if !p.run.auto_aim {
             p.run.aim_target = None;
         }
-        if old_full != p.options.fullscreen
-            && let Ok(mut window) = windows.single_mut()
-        {
-            window.mode = window_mode(p.options.fullscreen);
+        if let Ok(mut window) = windows.single_mut() {
+            if old.fullscreen != next.fullscreen {
+                window.mode = window_mode(next.fullscreen);
+            }
+            if !next.fullscreen && (old.window_scale != next.window_scale || old.fullscreen) {
+                let scale = f32::from(next.window_scale);
+                window.resolution.set(384. * scale, 216. * scale);
+            }
         }
-        if let Some(path) = &p.settings_file
-            && let Err(err) = super::save_to(path, &p.options.encode())
-        {
-            warn!("Could not save options: {err}");
-        }
+    }
+    if keys.just_pressed(KeyC) || enter && p.settings_selected == crate::options_paint::KEY_ROW {
+        p.controls_menu = Some(ControlsMenu::default());
     }
 }
 
@@ -1240,6 +1266,16 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         .and_then(|path| std::fs::read_to_string(path).ok())
         .and_then(|s| sparkshaft::options::Options::decode(s.trim_end_matches(['\r', '\n'])))
         .unwrap_or_default();
+    // Preferences are rooted beside options, not inside the current save slot.
+    let controls = data_root
+        .as_deref()
+        .map(|root| {
+            Controls::load(root).unwrap_or_else(|err| {
+                warn!("Could not read control settings; using defaults: {err}");
+                Controls::default()
+            })
+        })
+        .unwrap_or_default();
     let title_resumable = file.as_deref().and_then(resume_checkpoint).is_some();
     let story = file
         .as_ref()
@@ -1274,6 +1310,9 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         home: town_smoke || grimoire_smoke,
         options,
         settings_file,
+        controls,
+        controls_menu: None,
+        settings_error: false,
         settings_open: false,
         field_guide: None,
         settings_selected: 0,
@@ -1322,7 +1361,7 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
 pub fn run(args: &[String]) {
     if args.iter().any(|a| a == "--help") {
         println!(
-            "Искрошахта · Подземные узлы\nWASD движение | стрелки прицел | J огонь с автоприцелом | Space рывок | Tab/R оружие | Q E 1 2 3 способности\nEnter в город | F говорить / верстак | V аптечка | G снаряжение | H домой из паузы | K справочник | M звук\n--classic: платформенный режим 0.2 | --arena-render-smoke / --town-render-smoke / --descent-render-smoke / --arcade-render-smoke / --permits-render-smoke / --inventory-render-smoke: автопрогон"
+            "Искрошахта · Подземные узлы\nWASD движение | стрелки прицел | J огонь с автоприцелом | Space рывок | Tab/R оружие | Q E 1 2 3 способности\nEnter в город | F говорить / верстак | V аптечка | G снаряжение | L стойка / Y ближний бой | O настройки, C клавиши\n--classic: платформенный режим 0.2 | --arena-render-smoke / --town-render-smoke / --descent-render-smoke / --arcade-render-smoke / --permits-render-smoke / --inventory-render-smoke: автопрогон"
         );
         return;
     }
@@ -1349,7 +1388,10 @@ pub fn run(args: &[String]) {
             } else {
                 Some(Window {
                     title: "Искрошахта / Подземные узлы".into(),
-                    resolution: WindowResolution::new(1152, 648),
+                    resolution: WindowResolution::new(
+                        384 * u32::from(options.window_scale),
+                        216 * u32::from(options.window_scale),
+                    ),
                     mode: window_mode(options.fullscreen),
                     resizable: false,
                     ..default()
@@ -1497,9 +1539,36 @@ fn update(
         return;
     }
     use KeyCode::*;
-    let enter = keys.any_just_pressed([Enter, NumpadEnter]);
+    let enter = Controls::confirm(&keys);
     let pointer = inventory_pointer::PointerFrame::new(mouse.as_deref(), windows.single().ok());
-    let menu_dir = inventory_pointer::direction(&keys);
+    // Capture owns all keys, including F10, until it explicitly returns.
+    if p.controls_menu.is_some() {
+        let p = &mut *p;
+        let closed = p.controls_menu.as_mut().unwrap().update(
+            &keys,
+            &mut p.controls,
+            p.data_root.as_deref(),
+        );
+        if closed {
+            p.controls_menu = None;
+        }
+        p.pulse = Input::default();
+        p.home_pulse = TownKeys::default();
+        p.lag = 0.;
+        return;
+    }
+    let pressed = p.controls.snapshot(&keys);
+    let tap = |key| pressed.hit(key);
+    let axis = |plus, minus| pressed.axis(plus, minus);
+    use crate::slot_grid::Direction;
+    let menu_dir = [
+        (Direction::Up, Bind::MenuUp),
+        (Direction::Down, Bind::MenuDown),
+        (Direction::Left, Bind::MenuLeft),
+        (Direction::Right, Bind::MenuRight),
+    ]
+    .into_iter()
+    .find_map(|(dir, key)| tap(key).then_some(dir));
     if !p.bag_open {
         p.bag_drag = None;
         p.bag_hover = None;
@@ -1511,19 +1580,19 @@ fn update(
         p.town_drag = None;
     }
     if let Some(guide) = &mut p.field_guide {
-        if keys.any_just_pressed([KeyK, Escape]) {
+        if tap(Bind::Guide) || keys.just_pressed(Escape) {
             p.field_guide = None;
             return;
         }
-        let rows = keys.just_pressed(ArrowDown) as i32 - keys.just_pressed(ArrowUp) as i32;
-        let pages = keys.just_pressed(ArrowRight) as i32 - keys.just_pressed(ArrowLeft) as i32;
+        let rows = i32::from(axis(Bind::MenuDown, Bind::MenuUp));
+        let pages = i32::from(axis(Bind::MenuRight, Bind::MenuLeft));
         guide.move_by(rows + 6 * pages);
         if enter {
             guide.pin();
         }
         return;
     }
-    if keys.just_pressed(KeyK)
+    if tap(Bind::Guide)
         && !p.home
         && !p.settings_open
         && !p.bag_open
@@ -1537,7 +1606,7 @@ fn update(
         p.field_guide = Some(crate::field_guide::Guide::default());
         return;
     }
-    let toggle = keys.any_just_pressed([KeyO, F10]);
+    let toggle = tap(Bind::Settings);
     if toggle || p.settings_open && keys.just_pressed(Escape) {
         p.settings_open = !p.settings_open;
         p.lag = 0.;
@@ -1561,8 +1630,8 @@ fn update(
             p.difficulty_confirm = false;
             return;
         }
-        let d = keys.any_just_pressed([ArrowRight, ArrowDown, KeyD, KeyS]) as i16
-            - keys.any_just_pressed([ArrowLeft, ArrowUp, KeyA, KeyW]) as i16;
+        let d = i16::from(tap(Bind::MenuRight) || tap(Bind::MenuDown))
+            - i16::from(tap(Bind::MenuLeft) || tap(Bind::MenuUp));
         if d != 0 {
             p.difficulty_choice = (i16::from(p.difficulty_choice) + d)
                 .clamp(1, i16::from(progress.highest_unlocked()))
@@ -1608,9 +1677,9 @@ fn update(
     if !p.home
         && !p.run.bench_ui
         && matches!(p.run.mode, Mode::Fight | Mode::Fork)
-        && (keys.just_pressed(KeyI) || p.bag_open)
+        && (tap(Bind::Bag) || p.bag_open)
     {
-        if keys.just_pressed(KeyI) || p.bag_open && keys.just_pressed(Escape) {
+        if tap(Bind::Bag) || p.bag_open && keys.just_pressed(Escape) {
             p.bag_open = !p.bag_open;
             p.bag_notice = None;
             p.bag_drag = None;
@@ -1662,7 +1731,7 @@ fn update(
         p.bag_hover = None;
     }
 
-    if keys.just_pressed(KeyM) {
+    if tap(Bind::Mute) {
         p.muted = !p.muted;
     }
     p.run.auto_aim = p.options.auto_aim;
@@ -1671,7 +1740,7 @@ fn update(
     if p.home
         && melee_depot::controls(
             &mut p,
-            keys.just_pressed(KeyL),
+            tap(Bind::TownArmory),
             keys.just_pressed(Escape),
             enter,
             menu_dir,
@@ -1680,7 +1749,16 @@ fn update(
     {
         return;
     }
-    if p.home && field_loadout::controls(&mut p, &keys, enter) {
+    if p.home
+        && field_loadout::controls(
+            &mut p,
+            tap(Bind::TownTools),
+            keys.just_pressed(Escape),
+            axis(Bind::MenuRight, Bind::MenuLeft),
+            axis(Bind::MenuDown, Bind::MenuUp),
+            enter,
+        )
+    {
         return;
     }
     if story_controls(&mut p, &keys, enter) {
@@ -1707,19 +1785,24 @@ fn update(
         }
         p.home_pulse.grid_dir = menu_dir.or(p.home_pulse.grid_dir);
         p.home_pulse.enter |= enter;
-        p.home_pulse.talk |= keys.just_pressed(KeyF);
-        p.home_pulse.blueprints |= keys.just_pressed(KeyG);
-        p.home_pulse.magic |= keys.just_pressed(KeyB);
-        p.home_pulse.magic_clear |= keys.just_pressed(KeyC);
-        let page_pos = keys.just_pressed(ArrowRight) || keys.just_pressed(KeyD);
-        let page_neg = keys.just_pressed(ArrowLeft) || keys.just_pressed(KeyA);
+        p.home_pulse.talk |= tap(Bind::TownTalk);
+        p.home_pulse.blueprints |= tap(Bind::TownTools);
+        p.home_pulse.magic |= tap(Bind::TownMagic);
+        p.home_pulse.magic_clear |= tap(Bind::TownMagicClear);
+        let page_pos = tap(Bind::MenuRight);
+        let page_neg = tap(Bind::MenuLeft);
         if page_pos || page_neg {
             p.home_pulse.magic_page = page_pos as i8 - page_neg as i8;
         }
-        p.home_pulse.inventory |= keys.just_pressed(KeyI);
-        p.home_pulse.artifact_tab |= keys.just_pressed(Tab);
-        p.home_pulse.artifact_remove |= keys.just_pressed(KeyX);
-        p.home_pulse.artifact_upgrade |= keys.just_pressed(KeyU);
+        p.home_pulse.inventory |= tap(Bind::Bag);
+        let focus_key = if p.town.magic_menu {
+            Bind::TownMagicTab
+        } else {
+            Bind::ArtifactTab
+        };
+        p.home_pulse.artifact_tab |= tap(focus_key);
+        p.home_pulse.artifact_remove |= tap(Bind::ArtifactRemove);
+        p.home_pulse.artifact_upgrade |= tap(Bind::ArtifactUpgrade);
         p.home_pulse.back |= keys.just_pressed(Escape);
         if let Some(i) = [Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7]
             .into_iter()
@@ -1727,18 +1810,17 @@ fn update(
         {
             p.home_pulse.select = Some(i);
         }
-        let menu_back = keys.any_just_pressed([ArrowLeft, ArrowUp, KeyW, KeyA]);
-        let menu_next = keys.any_just_pressed([ArrowRight, ArrowDown, KeyS, KeyD]);
+        let menu_back = tap(Bind::MenuLeft) || tap(Bind::MenuUp);
+        let menu_next = tap(Bind::MenuRight) || tap(Bind::MenuDown);
         if menu_back || menu_next {
             p.home_pulse.nav = menu_next as i8 - menu_back as i8;
         }
-        let movement = |p, m| keys.any_pressed(p) as i8 - keys.any_pressed(m) as i8;
         p.lag += time.delta_secs_f64().min(0.10);
         while p.lag >= 1. / 60. && p.home {
             p.lag -= 1. / 60.;
             let mut k = std::mem::take(&mut p.home_pulse);
-            k.dx = movement([ArrowRight, KeyD], [ArrowLeft, KeyA]);
-            k.dy = movement([ArrowDown, KeyS], [ArrowUp, KeyW]);
+            k.dx = axis(Bind::TownMoveRight, Bind::TownMoveLeft);
+            k.dy = axis(Bind::TownMoveDown, Bind::TownMoveUp);
             let act = p.town.step(k);
             if act == TownAction::New {
                 open_difficulty(&mut p, StartScope::Expedition);
@@ -1764,12 +1846,11 @@ fn update(
             exit.write(AppExit::Success);
             return;
         }
-        let nav = keys.any_just_pressed([ArrowDown, KeyS]) as i16
-            - keys.any_just_pressed([ArrowUp, KeyW]) as i16;
+        let nav = i16::from(axis(Bind::MenuDown, Bind::MenuUp));
         if nav != 0 {
             p.title_selected = (p.title_selected as i16 + nav).rem_euclid(4) as usize;
         }
-        if keys.just_pressed(KeyN) {
+        if tap(Bind::NewGame) {
             open_difficulty(&mut p, StartScope::FullGame);
             return;
         }
@@ -1794,14 +1875,14 @@ fn update(
     if p.run.mode == Mode::Won
         && p.run.is_campaign()
         && p.town.descent.unlocked
-        && keys.just_pressed(Digit3)
+        && tap(Bind::StartEndless)
     {
         p.run.start_endless();
         p.pulse = Input::default();
         p.lag = 0.;
         return;
     }
-    if (matches!(p.run.mode, Mode::Pause | Mode::Dead | Mode::Won) && keys.just_pressed(KeyH))
+    if (matches!(p.run.mode, Mode::Pause | Mode::Dead | Mode::Won) && tap(Bind::ReturnTown))
         || (p.run.mode == Mode::Won && (enter || keys.just_pressed(Escape)))
         || (p.run.mode == Mode::Dead && keys.just_pressed(Escape))
     {
@@ -1829,7 +1910,7 @@ fn update(
         home(&mut p, message);
         return;
     }
-    if keys.just_pressed(KeyV)
+    if tap(Bind::Medkit)
         && p.run.mode == Mode::Fight
         && p.run.is_campaign()
         && p.run.hp < p.run.max_hp()
@@ -1850,12 +1931,19 @@ fn update(
         && !p.run.master_menu
         && !p.run.atelier
         && p.run.bench_burst == 0;
+    let interact = tap(if p.run.bench_ui {
+        Bind::BenchInteract
+    } else if p.run.mode == Mode::Fork {
+        Bind::ForkInteract
+    } else {
+        Bind::Interact
+    });
     let mut bench_mouse_confirm = false;
     if grid_bench {
         let hover = pointer
             .point
             .and_then(|(x, y)| delve_paint::bench_grid_paint::hit(x, y));
-        if keys.any_just_pressed([Escape, KeyF, KeyI]) || enter {
+        if keys.just_pressed(Escape) || interact || tap(Bind::Bag) || enter {
             p.bench_drag = None;
         } else {
             if pointer.pressed
@@ -1882,30 +1970,35 @@ fn update(
                 dir,
             ));
         }
-        p.pulse.escape |= keys.just_pressed(KeyI);
+        p.pulse.escape |= tap(Bind::Bag);
     }
     p.pulse.confirm |= enter
         || bench_mouse_confirm
-        || (!grid_bench && p.run.mode == Mode::Fork && keys.just_pressed(Space));
-    p.pulse.loot_scrap |= p.run.mode == Mode::Fork && keys.just_pressed(KeyX);
-    p.pulse.dodge |= keys.any_just_pressed([Space, ShiftLeft, ShiftRight]);
+        || (!grid_bench && p.run.mode == Mode::Fork && tap(Bind::ForkEnter));
+    p.pulse.loot_scrap |= p.run.mode == Mode::Fork && !p.run.bench_ui && tap(Bind::ForkScrap);
+    p.pulse.dodge |= p.run.mode == Mode::Fight && tap(Bind::Dodge);
     p.pulse.escape |= keys.just_pressed(Escape);
-    p.pulse.tool |= keys.just_pressed(KeyG);
-    if keys.just_pressed(KeyF) {
-        p.pulse.forge = true;
-    }
-    if p.run.bench_ui && keys.any_just_pressed([Tab, KeyR]) {
+    p.pulse.tool |=
+        matches!(p.run.mode, Mode::Fight | Mode::Fork) && !p.run.bench_ui && tap(Bind::Tool);
+    p.pulse.forge |= interact;
+    if p.run.bench_ui && tap(Bind::BenchSwitch) {
         p.pulse.weapon_shift = 1;
     }
     if p.run.mode == Mode::Fight {
-        p.pulse.melee_toggle |= keys.just_pressed(KeyY);
-        if let Some(index) = [KeyQ, KeyE, Digit1, Digit2, Digit3]
-            .into_iter()
-            .position(|k| keys.just_pressed(k))
+        p.pulse.melee_toggle |= tap(Bind::SwitchMelee);
+        if let Some(index) = [
+            Bind::Spell1,
+            Bind::Spell2,
+            Bind::Spell3,
+            Bind::Spell4,
+            Bind::Spell5,
+        ]
+        .into_iter()
+        .position(tap)
         {
             p.pulse.spell = Some(index);
         }
-        if keys.any_just_pressed([Tab, KeyR]) {
+        if tap(Bind::SwitchWeapon) {
             p.pulse.weapon_shift = 1;
         }
     } else if let Some(i) = [Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7]
@@ -1914,13 +2007,13 @@ fn update(
     {
         p.pulse.select = Some(i);
     }
-    let menu_back = keys.any_just_pressed([ArrowLeft, ArrowUp, KeyW, KeyA]);
-    let menu_next = keys.any_just_pressed([ArrowRight, ArrowDown, KeyD, KeyS, Tab]);
-    if (!grid_bench || keys.just_pressed(Tab)) && (menu_back || menu_next) {
+    let menu_back = tap(Bind::MenuLeft) || tap(Bind::MenuUp);
+    let menu_next =
+        tap(Bind::MenuRight) || tap(Bind::MenuDown) || (!p.run.bench_ui && keys.just_pressed(Tab));
+    if !grid_bench && (menu_back || menu_next) {
         p.pulse.nav = menu_next as i8 - menu_back as i8;
     }
-    let axis = |plus, minus| keys.pressed(plus) as i8 - keys.pressed(minus) as i8;
-    if keys.just_pressed(KeyF) {
+    if interact {
         let p = &mut *p;
         if let Some(toast) = &mut p.loot_toast
             && toast.skip(&p.run, p.options.reduced)
@@ -1942,11 +2035,20 @@ fn update(
             i.tool = false;
             i.mech = true;
         }
-        i.dx = axis(KeyD, KeyA);
-        i.dy = axis(KeyS, KeyW);
-        i.ax = axis(ArrowRight, ArrowLeft);
-        i.ay = axis(ArrowDown, ArrowUp);
-        i.fire = keys.any_pressed([KeyJ, KeyX, ControlLeft]);
+        i.dx = axis(Bind::MoveRight, Bind::MoveLeft);
+        i.dy = axis(Bind::MoveDown, Bind::MoveUp);
+        i.ax = axis(Bind::AimRight, Bind::AimLeft);
+        i.ay = axis(Bind::AimDown, Bind::AimUp);
+        i.fire = tap(Bind::Fire);
+        if p.options.mouse_combat
+            && p.run.mode == Mode::Fight
+            && pointer.held
+            && let Some((x, y)) = pointer.point
+        {
+            // Both input and projection use logical pixels; never shoot from a UI panel.
+            i.fire = true;
+            i.pointer_aim = Some((x as f32 - p.run.px, y as f32 - p.run.py));
+        }
         let old_hp = p.run.hp;
         let old_craft = p.run.craft_count;
         let old_burst = p.run.bench_burst;
@@ -2822,7 +2924,16 @@ fn compose(
     {
         use crate::steam_chrome::{Panel, decorate};
         let panel = if p.settings_open {
-            crate::options_paint::paint(out, &p.options, p.settings_selected);
+            if let Some(menu) = &p.controls_menu {
+                crate::controls_paint::paint(out, menu, &p.controls);
+            } else {
+                crate::options_paint::paint_with_error(
+                    out,
+                    &p.options,
+                    p.settings_selected,
+                    p.settings_error,
+                );
+            }
             Panel::Settings
         } else if p.home {
             town_paint::paint(out, &p.town);
