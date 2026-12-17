@@ -68,6 +68,140 @@ impl ArtCache {
         &self.sprites.iter().find(|x| x.0 == a).unwrap().1[f % pixel::FRAMES]
     }
 }
+const N:i32=crate::hi_canvas::SCALE;
+type Native<'a>=crate::hi_canvas::Canvas<'a>;
+
+#[derive(Clone,Copy)]
+struct Stratum {deep:u32,haze:u32,wall:u32,girder:u32,edge:u32,metal:u32,glow:u32}
+const STRATA:[Stratum;4]=[
+    Stratum{deep:0x18202d,haze:0x2d3e51,wall:0x303a47,girder:0x5c514c,edge:0x64778a,metal:0xb58357,glow:0xffc88a},
+    Stratum{deep:0x1c2231,haze:0x3e4655,wall:0x373f4a,girder:0x695951,edge:0x697786,metal:0x9c806e,glow:0xffb98a},
+    Stratum{deep:0x132730,haze:0x294a51,wall:0x31464c,girder:0x4e5e62,edge:0x7d979c,metal:0x80999c,glow:0x9bd5c5},
+    Stratum{deep:0x21203b,haze:0x453e5b,wall:0x3a3b52,girder:0x545471,edge:0x7e7793,metal:0xb18070,glow:0xf1ad9c},
+];
+
+fn rgb(c:[u8;3])->u32{u32::from(c[0])<<16|u32::from(c[1])<<8|u32::from(c[2])}
+fn tone(a:u32,b:u32,t:u32,n:u32)->u32 {
+    [0,8,16].iter().map(|&s|(((a>>s&255)*(n-t)+(b>>s&255)*t)/n)<<s).sum()
+}
+fn speck(a:i32,b:i32,k:usize)->u32{
+    let t=(a as u32).wrapping_mul(0x9e3779b9)^(b as u32).rotate_left(16)^(k as u32).wrapping_mul(0x85ebca6b);
+    let z=(t^t>>16).wrapping_mul(0x27d4eb2d);z^z>>15
+}
+
+fn classic_stage(sector:usize)->Vec<u8>{
+    let mut p=vec![0;crate::hi_canvas::WIDTH*crate::hi_canvas::HEIGHT*4];
+    let mut c=Native::new(&mut p);let m=STRATA[sector];let (w,h)=(W*N,H*N);
+    for y in 0..h{
+        let q=if y<470{y/16}else{(h-y)/12};
+        c.rect(0,y,w,1,tone(m.deep,m.haze,q.clamp(0,29) as u32,36));
+    }
+    for i in -1..11{
+        let x=i*173+sector as i32*31;
+        let y=110+(speck(i,16,sector)%116) as i32;
+        c.poly(&[(x-96,0),(x+206,0),(x+150,y-29),(x+101,y+35),(x+52,y+13),(x-22,y+65)],tone(m.deep,m.haze,3,14));
+        c.line(x-22,y+66,x+52,y+13,tone(m.haze,m.wall,2,7));
+        c.line(x+52,y+13,x+104,y+37,tone(m.haze,m.wall,2,7));
+    }
+    for i in 0..10{
+        let x=35+(i*163+sector as i32*43)%w;
+        let y=280+(speck(i,5,sector)%75) as i32;
+        let shadow=tone(m.wall,m.deep,1,3);
+        match sector{
+            0=>{
+                c.ellipse(x,y+143,56,143,shadow);c.rect(x-53,y+68,106,178,shadow);
+                c.ellipse(x,y+69,51,25,tone(m.wall,m.deep,1,6));
+                for z in [38,139,220]{c.rect(x-53,y+z,106,7,tone(m.girder,m.deep,2,3));c.rect(x-50,y+z,98,1,m.wall);}
+                c.ellipse(x,y+112,15,16,m.deep);
+                for (u,v) in [(0,-11),(10,6),(-10,6)]{c.line(x,y+112,x+u,y+112+v,m.girder);}
+            }
+            1=>{
+                c.poly(&[(x-63,y),(x+59,y),(x+52,y+197),(x+8,y+244),(x-18,y+244),(x-55,y+199)],shadow);
+                c.line(x-56,y+8,x-47,y+193,m.wall);c.line(x-47,y+193,x-16,y+237,m.wall);
+                c.rect(x-64,y,124,5,m.girder);
+                for q in (0..190).step_by(12){c.rect(x+69,y+q,4,8,m.girder);c.rect(x+70,y+q+5,3,4,m.wall);}
+            }
+            2=>for j in -2..=2{
+                let u=x+j*18;let cap=y+61+(speck(i,j,sector)%107) as i32;
+                c.poly(&[(u-18,y+256),(u-10,cap+37),(u+3,cap),(u+14,cap+39),(u+20,y+256)],shadow);
+                c.line(u-9,cap+38,u+3,cap,m.wall);c.line(u+3,cap,u+14,cap+38,tone(m.edge,m.deep,2,3));
+                c.line(u+3,cap,u+2,y+250,tone(m.edge,m.deep,3,4));
+            },
+            _=>{
+                c.ellipse(x,y+130,62,99,shadow);c.ellipse(x,y+121,47,83,m.deep);
+                c.ellipse(x,y+122,38,77,m.wall);
+                for q in (0..144).step_by(14){c.rect(x-31,y+48+q,62,4,m.girder);c.rect(x-31,y+48+q,62,1,m.edge);}
+                c.ellipse(x,y+123,9,13,m.metal);c.rect(x-3,y+93,6,59,m.deep);
+            }
+        }
+        c.ellipse(x+51,y-10,28,12,tone(m.glow,m.haze,9,10));
+        c.rect(x+44,y-12,13,3,tone(m.glow,m.haze,2,3));
+    }
+    for y in [187,664]{
+        c.rect(0,y,w,9,m.deep);c.rect(0,y+1,w,1,m.girder);
+        for x in (0..w).step_by(37){c.line(x,y+7,x+21,y+2,m.wall);c.pixel(x,y+2,m.girder);}
+    }
+    for i in 0..230_i32 {
+        let a=speck(i,1,sector);let x=(a%w as u32) as i32;let y=203+((a>>13)%575) as i32;
+        c.rect(x,y,1+(a&3) as i32,1,tone(m.wall,m.edge,1,5));
+    }
+    p
+}
+fn block_px(b:&Block)->(i32,i32,i32,i32){(b.x as i32*N,(H-(b.y+b.h) as i32)*N,b.w as i32*N,b.h as i32*N)}
+
+fn native_platform(out:&mut [u8],b:&Block,sector:usize){
+    let (x,y,w,h)=block_px(b);let m=STRATA[sector];let mut c=Native::new(out);
+    c.rect(x,y,w,h,m.deep);c.rect(x+2,y+2,w-4,h-4,m.wall);
+    c.rect(x+3,y+3,w-6,5,m.girder);c.rect(x+3,y+2,w-6,2,m.metal);
+    c.rect(x+3,y+8,w-6,1,m.edge);c.rect(x+3,y+h-5,w-6,2,m.deep);
+    for i in (0..w).step_by(48){
+        let a=(w-i).min(48);if a<9{break;}
+        c.rect(x+i+2,y+9,a-3,h-14,tone(m.wall,m.girder,(i/48%4) as u32,8));
+        c.rect(x+i+3,y+9,1,h-14,m.edge);c.rect(x+i+a-2,y+9,1,h-14,m.deep);
+        c.rect(x+i+6,y+12,3,3,m.deep);c.pixel(x+i+7,y+12,m.metal);
+        for j in 0..4{
+            if h<21{break;}
+            let r=speck(x+i+j,y,sector);
+            c.rect(x+i+4+(r%(a-8) as u32) as i32,y+16+(r%(h-20) as u32) as i32,1+(r&3) as i32,1,m.girder);
+        }
+    }
+}
+
+fn native_spikes(out:&mut [u8],b:&Block,sector:usize){
+    let (x,y,w,h)=block_px(b);let m=STRATA[sector];let mut c=Native::new(out);
+    for i in (0..w).step_by(29){
+        let a=(w-i).min(29);if a<5{break;}let z=x+i;
+        c.poly(&[(z,y+h-2),(z+a/2,y),(z+a-1,y+h-2)],m.deep);
+        c.poly(&[(z+2,y+h-3),(z+a/2,y+3),(z+a-2,y+h-3)],m.metal);
+        c.line(z+a/2,y+3,z+a/2+2,y+h-3,m.glow);
+    }
+    c.rect(x,y+h-3,w,3,m.girder);
+}
+
+fn native_gate(out:&mut [u8],x:i32,y:i32,open:bool,sector:usize,tick:usize){
+    let m=STRATA[sector];let mut c=Native::new(out);let (x,y)=(x*N,y*N);
+    c.rect(x-43,y-3,86,5,m.deep);
+    c.poly(&[(x-42,y),(x-42,y-82),(x-29,y-99),(x+29,y-99),(x+42,y-82),(x+42,y)],m.girder);
+    c.poly(&[(x-34,y-5),(x-34,y-78),(x-24,y-88),(x+24,y-88),(x+34,y-78),(x+34,y-5)],m.deep);
+    c.rect(x-25,y-98,50,3,m.metal);c.rect(x-23,y-94,46,2,m.edge);
+    for a in[-41,36]{for j in [17,39,69]{c.rect(x+a,y-j,5,5,m.deep);c.rect(x+a+1,y-j,2,2,m.metal);}}
+    if open{
+        c.ellipse(x,y-11,28,4,m.haze);
+        for i in 0..5{c.rect(x-25+i as i32*12,y-11-((tick+i*23)%74) as i32,2,3,m.glow);}
+    }else{
+        for i in 0..9{c.rect(x-30,y-81+i*8,60,6,m.wall);c.rect(x-30,y-81+i*8,60,1,m.edge);}
+        c.rect(x-5,y-49,10,9,m.metal);c.rect(x-2,y-46,4,5,m.deep);
+    }
+    c.rect(x-40,y-3,80,2,m.metal);
+}
+
+fn native_drop(out:&mut [u8],x:i32,y:i32,tick:usize){
+    let mut c=Native::new(out);let(x,y)=(x*N,y*N-11-(tick%3) as i32);
+    c.poly(&[(x-2,y-11),(x+7,y-8),(x+11,y+2),(x+2,y+13),(x-9,y+8),(x-11,y-1)],0x1e2f42);
+    c.poly(&[(x-2,y-9),(x+6,y-6),(x+9,y+2),(x+1,y+11),(x-7,y+7),(x-9,y-1)],0x85d3bd);
+    c.line(x-2,y-8,x,y+10,0x4d8c8f);c.line(x-1,y-6,x+6,y+1,0xc0f3db);
+}
+
 struct Canvas<'a>(&'a mut [u8]);
 impl Canvas<'_> {
     fn p(&mut self, x: i32, y: i32, c: [u8; 3]) {
