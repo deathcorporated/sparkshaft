@@ -19,7 +19,9 @@ use bevy::{
     },
     winit::WinitPlugin,
 };
-use sparkshaft::story_act::{Act as StoryAct, Choice as StoryChoice, SAVE_FILE as STORY_FILE};
+use sparkshaft::story_act::{
+    ACT_TWO_FILE, Act as StoryAct, Choice as StoryChoice, Relay, SAVE_FILE as STORY_FILE,
+};
 use sparkshaft::{
     delve::{CaseReward, Input, Mode, Run},
     delve_build::Build,
@@ -47,6 +49,7 @@ struct ArenaPlay {
     profile_file: Option<PathBuf>,
     town: Town,
     story: StoryAct,
+    relay: Relay,
     story_page: Option<StoryPage>,
     story_save_error: bool,
     home: bool,
@@ -137,25 +140,47 @@ fn home(p: &mut ArenaPlay, message: Option<&'static str>) {
     p.pulse = Input::default();
     p.lag = 0.;
 }
-fn set_story(p: &mut ArenaPlay, next: StoryAct) -> bool {
+fn write_story_state(p: &mut ArenaPlay, name: &str, body: &str) -> bool {
     if let Some(path) = &p.file
-        && let Err(err) = super::save_to(&path.with_file_name(STORY_FILE), &next.encode())
+        && let Err(err) = super::save_to(&path.with_file_name(name), body)
     {
         warn!("Could not save Second Whistle: {err}");
         p.story_save_error = true;
         return false;
     }
     p.story_save_error = false;
+    true
+}
+
+fn set_story(p: &mut ArenaPlay, next: StoryAct) -> bool {
+    if !write_story_state(p, STORY_FILE, &next.encode()) {
+        return false;
+    }
     p.story = next;
+    true
+}
+
+fn set_relay(p: &mut ArenaPlay, next: Relay) -> bool {
+    if !write_story_state(p, ACT_TWO_FILE, &next.encode()) {
+        return false;
+    }
+    p.relay = next;
     true
 }
 
 fn story_controls(p: &mut ArenaPlay, keys: &ButtonInput<KeyCode>, enter: bool) -> bool {
     use KeyCode::*;
     if let Some(page) = p.story_page {
-        if keys.just_pressed(Escape) || page == StoryPage::Signal && enter {
+        if keys.just_pressed(Escape)
+            || matches!(page, StoryPage::Signal | StoryPage::RelayDevice(_)) && enter
+        {
             p.story_page = None;
             p.story_save_error = false;
+        } else if page == StoryPage::RelayFoma && enter {
+            let mut relay = p.relay;
+            if relay.begin(p.story) || relay.report(p.story) {
+                set_relay(p, relay);
+            }
         } else if page == StoryPage::Foma {
             let mut next = p.story;
             let changed = if enter {
@@ -177,15 +202,31 @@ fn story_controls(p: &mut ArenaPlay, keys: &ButtonInput<KeyCode>, enter: bool) -
         return false;
     }
     if p.home && p.town.dialog == Some(0) && !p.town.whistle_page {
-        p.story_page = Some(StoryPage::Foma);
+        p.story_page = Some(if p.story.ending().is_some() {
+            StoryPage::RelayFoma
+        } else {
+            StoryPage::Foma
+        });
     } else if !p.home && !p.run.bench_ui && p.loot_toast.is_none() {
         let mut next = p.story;
-        if !next.take_membrane(&p.run) {
-            return false;
-        }
-        p.story_page = Some(StoryPage::Signal);
-        if set_story(p, next) {
-            p.cues.push("story-signal");
+        if next.take_membrane(&p.run) {
+            p.story_page = Some(StoryPage::Signal);
+            if set_story(p, next) {
+                p.cues.push("story-signal");
+            }
+        } else {
+            let mut relay = p.relay;
+            let Some(device) = relay.press(p.story, &p.run) else {
+                return false;
+            };
+            p.story_page = Some(StoryPage::RelayDevice(device));
+            if p.relay != relay && set_relay(p, relay) {
+                p.cues.push(if relay == Relay::Grounded {
+                    "forge-confirm"
+                } else {
+                    "story-signal"
+                });
+            }
         }
     } else {
         return false;
@@ -244,6 +285,7 @@ fn start_full_game(p: &mut ArenaPlay) -> std::io::Result<()> {
     p.profile_file = Some(dir.join(crate::save_slots::TOWN));
     p.town = Town::default();
     p.story = StoryAct::default();
+    p.relay = Relay::default();
     p.story_page = None;
     p.story_save_error = false;
     p.loadout = 0;
@@ -1127,12 +1169,19 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         .and_then(|p| std::fs::read_to_string(p.with_file_name(STORY_FILE)).ok())
         .and_then(|contents| StoryAct::decode(&contents))
         .unwrap_or_default();
+    let relay = file
+        .as_ref()
+        .filter(|_| story.ending().is_some())
+        .and_then(|p| std::fs::read_to_string(p.with_file_name(ACT_TWO_FILE)).ok())
+        .and_then(|contents| Relay::decode(&contents))
+        .unwrap_or_default();
     Ok(ArenaPlay {
         data_root,
         run: Run::new(),
         file,
         profile_file,
         story,
+        relay,
         story_page: None,
         story_save_error: false,
         town,
@@ -2720,9 +2769,13 @@ fn compose(
         } else if !p.settings_open && p.difficulty_open.is_none() {
             field_loadout::paint(out, &p);
             if let Some(page) = p.story_page {
-                story_act_paint::paint(out, page, p.story, p.story_save_error);
+                if matches!(page, StoryPage::RelayFoma | StoryPage::RelayDevice(_)) {
+                    story_act_paint::relay_page(out, page, p.story, p.relay, p.story_save_error);
+                } else {
+                    story_act_paint::paint(out, page, p.story, p.story_save_error);
+                }
             } else if p.home && p.town.dialog == Some(0) && !p.town.whistle_page {
-                story_act_paint::prompt(out);
+                story_act_paint::prompt(out, p.story.ending().is_some());
             } else if !p.home
                 && !p.bag_open
                 && !p.run.bench_ui
@@ -2733,6 +2786,19 @@ fn compose(
                     out,
                     p.story.can_listen(&p.run),
                     p.run.mode == Mode::Reward,
+                );
+            } else if !p.home
+                && !p.bag_open
+                && !p.run.bench_ui
+                && p.loot_toast.is_none()
+                && p.relay.visible(p.story, &p.run)
+                && let Some(choice) = p.story.ending()
+            {
+                story_act_paint::relay_marker(
+                    out,
+                    choice,
+                    p.relay,
+                    p.relay.nearby(p.story, &p.run),
                 );
             }
         }
@@ -3269,5 +3335,65 @@ mod story_input_tests {
         assert!(tap(&mut p, KeyCode::Digit2));
         assert_eq!(p.story, StoryAct::Resolved(StoryChoice::KeepIt));
         assert!(tap(&mut p, KeyCode::Escape));
+    }
+    #[test]
+    fn relay_keyboard_uses_both_devices_and_resumes_without_touching_checkpoint() {
+        use sparkshaft::story_act::Device;
+        let args = ["sparkshaft".to_string()];
+        for choice in [StoryChoice::SoundIt, StoryChoice::KeepIt] {
+            let root = std::env::temp_dir().join(format!(
+                "sparkshaft-relay-{}-{choice:?}",
+                std::process::id()
+            ));
+            std::fs::create_dir_all(&root).unwrap();
+            let mut p = load_play(&args, Some(root.clone())).unwrap();
+            assert!(set_story(&mut p, StoryAct::Resolved(choice)));
+            p.home = true;
+            p.town.dialog = Some(0);
+            assert!(tap(&mut p, KeyCode::KeyF));
+            assert_eq!(p.story_page, Some(StoryPage::RelayFoma));
+            assert!(tap(&mut p, KeyCode::Enter));
+            assert!(tap(&mut p, KeyCode::Escape));
+            p.home = false;
+            p.run.resume_seeded(0, 0, 1, 21);
+            p.run.enemies.clear();
+            p.run.step(Input::default());
+            let (x, y) = Relay::spot(choice, Device::Exciter);
+            (p.run.px, p.run.py) = (x as f32, y as f32);
+            assert!(tap(&mut p, KeyCode::KeyF));
+            assert_eq!(p.story_page, Some(StoryPage::RelayDevice(Device::Exciter)));
+            assert_eq!(p.relay, Relay::Returning);
+
+            let mut loaded = load_play(&args, Some(root.clone())).unwrap();
+            assert_eq!(loaded.story, p.story);
+            assert_eq!(loaded.relay, Relay::Returning);
+            assert!(tap(&mut p, KeyCode::Enter));
+            std::mem::swap(&mut loaded.run, &mut p.run);
+            let (x, y) = Relay::spot(choice, Device::Ground);
+            (loaded.run.px, loaded.run.py) = (x as f32, y as f32);
+            assert!(tap(&mut loaded, KeyCode::KeyF));
+            assert_eq!(loaded.relay, Relay::Grounded);
+            let mut frame = vec![0; crate::hi_canvas::WIDTH * crate::hi_canvas::HEIGHT * 4];
+            story_act_paint::relay_page(
+                &mut frame,
+                loaded.story_page.unwrap(),
+                loaded.story,
+                loaded.relay,
+                false,
+            );
+            assert!(
+                frame
+                    .chunks_exact(4)
+                    .any(|px| px == [0xe6, 0xbe, 0x80, 255])
+            );
+            assert!(tap(&mut loaded, KeyCode::Escape));
+            loaded.home = true;
+            loaded.town.dialog = Some(0);
+            assert!(tap(&mut loaded, KeyCode::KeyF));
+            assert!(tap(&mut loaded, KeyCode::Enter));
+            assert_eq!(loaded.relay, Relay::Reported);
+            assert!(!root.join(crate::save_slots::ARENA).exists());
+            std::fs::remove_dir_all(root).unwrap();
+        }
     }
 }
