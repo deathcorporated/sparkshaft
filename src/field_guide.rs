@@ -175,7 +175,7 @@ mod tests {
         let mut out = vec![0; 1536 * 864 * 4];
         for _ in GUNS {
             paint(&mut out, &guide);
-            assert_eq!(&out[..4], &[0, 0, 0, 0]);
+            assert_eq!(&out[..4], &[0x15, 0x1d, 0x26, 255]);
             assert!(out.iter().any(|&byte| byte != 0));
             guide.move_by(1);
         }
