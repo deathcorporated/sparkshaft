@@ -978,6 +978,26 @@ fn hazard_tiles(c: &mut Canvas<'_>, r: &Run) {
 }
 
 fn arena_props(c: &mut Canvas<'_>, r: &Run) {
+    if let Some(thread) = r.spatial_thread() {
+        let (a, b) = (
+            (thread.a.0.round() as i32, thread.a.1.round() as i32),
+            (thread.b.0.round() as i32, thread.b.1.round() as i32),
+        );
+        c.line((a.0 + 1, a.1 + 1), (b.0 + 1, b.1 + 1), INK, false);
+        c.line(a, b, 0xee9fb7, false);
+        for at in [a, b] {
+            c.r(at.0 - 2, at.1 - 2, 5, 5, INK);
+            c.r(at.0 - 1, at.1 - 1, 3, 3, 0xf1b87b);
+        }
+    }
+    if let Some(dock) = r.spatial_dock() {
+        let (x, y) = (dock.at.0.round() as i32, dock.at.1.round() as i32);
+        c.circle(x, y, 7, INK, false);
+        c.circle(x, y, 6, 0x78c6c5, false);
+        c.line((x - 3, y + 1), (x, y - 2), ICE, false);
+        c.line((x, y - 2), (x + 3, y + 1), ICE, false);
+        c.r(x - 1, y + 2, 3, 2, GOLD);
+    }
     use sparkshaft::delve::ranged_wave_b::FieldKind;
     for field in r.ranged_fields() {
         let (x, y) = (field.at.0.round() as i32, field.at.1.round() as i32);
@@ -1173,16 +1193,21 @@ fn world_fixtures(c: &mut Canvas<'_>, r: &Run, reduced: bool) {
             c.line((xx - 8, yy + 4), (xx + 8, yy - 4), 0x946753, false);
             c.r(xx - 4, yy, 8, 2, GOLD);
         }
+        let known = r
+            .spatial_refill_offer()
+            .and_then(|id| sparkshaft::gun_catalog::GUNS.get(usize::from(id)));
+        let label = match (close(x, y), known) {
+            (true, Some(model)) => format!("F: {}", model.name),
+            (false, Some(_)) => "ЛАРЬ С ЧЕРТЕЖНОЙ МОДЕЛЬЮ".into(),
+            (true, None) => "F ВЗЯТЬ ЗАПАСНУЮ".into(),
+            (false, None) => "ЗАПАСНАЯ ПУШКА".into(),
+        };
         world_label(
             c,
             xx,
             yy + 10,
-            if close(x, y) {
-                "F ВЗЯТЬ ЗАПАСНУЮ"
-            } else {
-                "ЗАПАСНАЯ ПУШКА"
-            },
-            GOLD,
+            &label,
+            if known.is_some() { ICE } else { GOLD },
         );
     }
     if r.field_notice == 1 {
@@ -2193,5 +2218,62 @@ mod tests {
         palettes.sort();
         palettes.dedup();
         assert_eq!(palettes.len(), 4);
+    }
+}
+
+#[cfg(test)]
+mod spatial_raster_tests {
+    use super::paint_adjusted;
+    use sparkshaft::delve::{Input, Mode, Run};
+    fn clear(id: usize) -> Run {
+        let mut r = Run::new();
+        r.step(Input {
+            confirm: true,
+            ..Default::default()
+        });
+        assert_eq!(r.mode, Mode::Fight);
+        r.layout.cover.clear();
+        r.props.clear();
+        r.px = 130.;
+        r.py = 110.;
+        r.auto_aim = false;
+        for (i, e) in r.enemies.iter_mut().enumerate() {
+            e.x = 283. + i as f32 * 30.;
+            e.y = 154.;
+            e.hp = 20;
+        }
+        r.gun_ids[0] = id as u16;
+        r
+    }
+    #[test]
+    fn real_spatial_thread_and_dock_are_visible_in_reduced_motion() {
+        for id in [51, 53] {
+            let mut run = clear(id);
+            run.step(Input {
+                fire: true,
+                ax: 1,
+                ..Default::default()
+            });
+            for _ in 0..9 {
+                run.step(Input::default());
+            }
+            let (at, col) = if id == 51 {
+                let t = run.spatial_thread().unwrap();
+                (
+                    ((t.a.0 + t.b.0) / 2., (t.a.1 + t.b.1) / 2.),
+                    [0xee, 0x9f, 0xb7],
+                )
+            } else {
+                (run.spatial_dock().unwrap().at, [0x78, 0xc6, 0xc5])
+            };
+            let mut native = vec![0; 1536 * 864 * 4];
+            paint_adjusted(&mut native, &run, true);
+            let (x, y) = ((at.0.round() as usize) * 4, (at.1.round() as usize) * 4);
+            let n = (y - 20..y + 20)
+                .flat_map(|v| (x - 27..x + 27).map(move |u| 4 * (v * 1536 + u)))
+                .filter(|&n| native[n..n + 3] == col)
+                .count();
+            assert!(n > 48, "model {id}");
+        }
     }
 }

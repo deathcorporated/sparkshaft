@@ -79,7 +79,7 @@ pub(super) fn glance(p: &mut Shot, x: bool, y: bool, corner: bool) -> Option<boo
     }
     let speed = p.vx.hypot(p.vy);
     let into = if x { p.vx.abs() } else { p.vy.abs() };
-    if speed <= 0.001 || into > speed * 0.60 {
+    if speed <= 0.001 || into > speed * 0.74 {
         return Some(false);
     }
     (p.vx, p.vy) = (
@@ -129,7 +129,7 @@ impl Run {
         })
     }
     pub fn spatial_refill_offer(&self) -> Option<u16> {
-        if self.ranged_c.taught || !self.is_campaign() || self.layout.boss {
+        if self.ranged_c.taught || !self.is_campaign() || self.layout.boss || self.run_seed == 0 {
             return None;
         }
         let id = crate_reward(self.room + 1)?;
@@ -346,6 +346,289 @@ impl Run {
             self.ranged_c.thread = None;
             self.effect(at.0, at.1, 7., 12, 4);
             break;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        delve::{Enemy, Input, Mode},
+        delve_build::Build,
+        delve_layout::Rect,
+        gun_catalog::GUNS,
+    };
+    fn duel(id: usize) -> Run {
+        let mut r = Run::new();
+        r.mode = Mode::Fight;
+        r.px = 170.;
+        r.py = 100.;
+        r.auto_aim = false;
+        r.layout.cover.clear();
+        r.props.clear();
+        r.enemies = vec![Enemy {
+            x: 330.,
+            y: 174.,
+            kind: 0,
+            hp: 70,
+            max_hp: 70,
+            windup: 600,
+            recovery: 0,
+            attack_dir: (0., 0.),
+            marked: 0,
+            cooldown: 0,
+            lunge: 0,
+        }];
+        r.gun_ids[0] = id as u16;
+        r
+    }
+    fn press(r: &mut Run) {
+        r.step(Input {
+            fire: true,
+            ax: 1,
+            ..Input::default()
+        });
+    }
+    fn advance(r: &mut Run, n: usize) {
+        for _ in 0..n {
+            r.step(Input::default());
+        }
+    }
+    fn wall(r: &mut Run, x: i32) {
+        r.layout.cover.push(Rect {
+            x,
+            y: 73,
+            w: 11,
+            h: 87,
+        });
+    }
+    fn walk(r: &mut Run, y: i8, n: usize) {
+        for _ in 0..n {
+            r.step(Input {
+                dy: y,
+                ..Input::default()
+            });
+        }
+    }
+
+    #[test]
+    fn recoil_spends_stamina_and_moves_only_until_real_cover() {
+        let mut r = duel(46);
+        r.stamina = 40.;
+        r.stamina_delay = 90;
+        press(&mut r);
+        assert_eq!(r.px, 162.);
+        assert_eq!(r.stamina, 28.);
+        assert!(!r.shots.is_empty());
+        let mut r = duel(46);
+        r.stamina = 40.;
+        r.stamina_delay = 90;
+        wall(&mut r, 151);
+        press(&mut r);
+        assert!(r.px >= 168.);
+        assert_eq!(r.stamina, 28.);
+        let mut r = duel(46);
+        r.stamina = 11.;
+        r.stamina_delay = 90;
+        press(&mut r);
+        assert_eq!(r.px, 170.);
+        assert_eq!(r.stamina, 11.);
+        assert!(r.shots.is_empty());
+    }
+    #[test]
+    fn sidecar_bends_opposite_ways_or_fires_straight_without_motion() {
+        for side in [-1, 0, 1] {
+            let mut r = duel(47);
+            r.step(Input {
+                fire: true,
+                ax: 1,
+                dy: side,
+                ..Input::default()
+            });
+            let p = &r.shots[0];
+            if side == 0 {
+                assert_eq!(p.vy, 0.);
+            } else {
+                assert!(p.vy * f32::from(side) > 2.);
+            }
+        }
+    }
+    #[test]
+    fn stay_requires_staying_in_the_original_radius_for_the_full_window() {
+        let mut r = duel(48);
+        press(&mut r);
+        advance(&mut r, 17);
+        assert_eq!(
+            r.shots.iter().filter(|p| p.origin == (170., 100.)).count(),
+            2
+        );
+        let mut r = duel(48);
+        press(&mut r);
+        walk(&mut r, 1, 6);
+        walk(&mut r, -1, 6);
+        advance(&mut r, 5);
+        assert!((r.py - 100.).abs() < 0.001);
+        assert!(r.queued_rays.is_empty());
+        assert_eq!(
+            r.shots.iter().filter(|p| p.origin == (170., 100.)).count(),
+            1
+        );
+    }
+    #[test]
+    fn traverse_relaunches_from_a_distinct_visible_side_lane_only() {
+        let mut r = duel(49);
+        press(&mut r);
+        walk(&mut r, 1, 9);
+        advance(&mut r, 8);
+        assert!(
+            r.shots
+                .iter()
+                .any(|p| p.origin.1 > 116. && (p.origin.1 - r.py).abs() < 0.01)
+        );
+        let mut r = duel(49);
+        press(&mut r);
+        advance(&mut r, 17);
+        assert_eq!(r.shots.len(), 1);
+        let mut r = duel(49);
+        press(&mut r);
+        walk(&mut r, 1, 9);
+        r.layout.cover.push(Rect {
+            x: 163,
+            y: 107,
+            w: 13,
+            h: 3,
+        });
+        advance(&mut r, 8);
+        assert_eq!(r.shots.len(), 1); // displacement alone never bypasses the cover check
+    }
+    #[test]
+    fn glance_reflects_one_diagonal_contact_but_a_head_on_ray_ends() {
+        let mut r = duel(50);
+        wall(&mut r, 192);
+        r.step(Input {
+            fire: true,
+            ax: 1,
+            ay: 1,
+            ..Input::default()
+        });
+        advance(&mut r, 7);
+        assert!(r.shots[0].bounced && r.shots[0].vx < 0. && r.shots[0].vy > 0.);
+        let mut r = duel(50);
+        wall(&mut r, 192);
+        press(&mut r);
+        advance(&mut r, 7);
+        assert!(r.shots.is_empty());
+    }
+    #[test]
+    fn trip_catches_a_real_crossing_once_and_never_hurts() {
+        let mut r = duel(51);
+        r.enemies[0].x = 225.;
+        r.enemies[0].y = 116.;
+        r.enemies[0].windup = 0;
+        press(&mut r);
+        advance(&mut r, 8);
+        assert!(r.spatial_thread().is_some());
+        let hp = r.enemies[0].hp;
+        let mut caught = false;
+        for _ in 0..24 {
+            advance(&mut r, 1);
+            if r.spatial_thread().is_none() {
+                caught = true;
+                break;
+            }
+        }
+        assert!(caught && r.enemies[0].recovery >= 10);
+        assert_eq!(r.enemies[0].hp, hp);
+    }
+    #[test]
+    fn arc_sweeps_first_out_then_back_without_homing_and_has_a_finite_life() {
+        let mut r = duel(52);
+        press(&mut r);
+        advance(&mut r, 8);
+        let early = (r.shots[0].x, r.shots[0].y);
+        advance(&mut r, 8);
+        assert!(r.shots[0].x < early.0 && r.shots[0].y > early.1);
+        advance(&mut r, 15);
+        assert!(r.shots.is_empty());
+    }
+    #[test]
+    fn dock_uses_standard_dodge_budget_and_does_not_override_manual_direction() {
+        let mut r = duel(53);
+        press(&mut r);
+        advance(&mut r, 8);
+        let dock = r.spatial_dock().unwrap();
+        r.aim_manual = (0., -1.);
+        r.step(Input {
+            dodge: true,
+            ..Input::default()
+        });
+        advance(&mut r, 6);
+        assert_eq!(r.stamina, 65.);
+        assert!(r.spatial_dock().is_none());
+        assert!((r.px - dock.at.0).abs() < 0.05 && (r.py - dock.at.1).abs() < 0.05);
+        let mut r = duel(53);
+        press(&mut r);
+        advance(&mut r, 8);
+        r.step(Input {
+            dodge: true,
+            dy: -1,
+            ..Input::default()
+        });
+        assert_eq!(r.px, 170.);
+        assert!(r.py < 100.);
+        assert!(r.spatial_dock().is_some());
+    }
+    #[test]
+    fn each_spatial_weapon_is_fabricated_and_found_in_a_known_refill_with_no_rng() {
+        for id in FIRST..=LAST {
+            let gate = GUNS[id].unlock;
+            let bench = [6, 18, 30, 42].into_iter().find(|d| *d >= gate).unwrap();
+            let mut craft = Run::from_checkpoint(bench - 1, 0, Build::default(), 6).unwrap();
+            assert!(craft.fusion.open(bench, false, false));
+            craft.open_atelier();
+            craft.atelier_sel = id;
+            craft.atelier_step(Input {
+                confirm: true,
+                ..Input::default()
+            });
+            assert_eq!(craft.active_gun_id(), id);
+            for route in [0, 1] {
+                let depth = TRAINING_DEPTHS[id - FIRST];
+                let mut found =
+                    Run::from_checkpoint(depth - 1, route, Build::default(), 6).unwrap();
+                found.resume_seeded(depth - 1, route, 1, 311);
+                if found.mode == Mode::Fight {
+                    for enemy in &mut found.enemies {
+                        enemy.hp = 0;
+                    }
+                    found.step(Input::default());
+                }
+                if found.mode == Mode::Reward {
+                    found.step(Input {
+                        confirm: true,
+                        ..Input::default()
+                    });
+                }
+                assert_eq!(
+                    found.mode,
+                    Mode::Fork,
+                    "before field refill {id}, route {route}"
+                );
+                found.bag_transfer(5, 0).unwrap();
+                assert_eq!(found.spatial_refill_offer(), Some(id as u16));
+                (found.px, found.py) = found.crate_spot();
+                found.step(Input {
+                    forge: true,
+                    ..Input::default()
+                });
+                assert_eq!(
+                    found.gun_ids[2], id as u16,
+                    "field refill {id}, route {route}"
+                );
+                assert_eq!(found.field_notice, 1);
+                assert_eq!(found.spatial_refill_offer(), None);
+            }
         }
     }
 }

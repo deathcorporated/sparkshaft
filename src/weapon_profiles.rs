@@ -63,6 +63,9 @@ pub fn profile(unit: WeaponUnit) -> Option<WeaponProfile> {
                             | Motion::Guide
                             | Motion::Relay
                             | Motion::Seam
+                            | Motion::Arc
+                            | Motion::Glance
+                            | Motion::Traverse
                     )
                 })
             {

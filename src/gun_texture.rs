@@ -145,11 +145,19 @@ enum Form {
     LanternRail,
     Switchboard,
     Dampener,
+    CounterPod,
+    SweptBridge,
+    WaterClock,
+    Ratline,
+    PlumbBar,
+    ThreadSpool,
+    ArcTongs,
+    DockFlag,
 }
 
 #[derive(Clone, Copy)]
 struct Spec(Form, u32, u32, u32);
-const SPECS: [Spec; 46] = [
+const SPECS: [Spec; 54] = [
     Spec(Form::Relay, 0xae663a, 0xf2bb72, 0xf9df9e),
     Spec(Form::Fan, 0x885795, 0xd899ce, 0xfcb8dc),
     Spec(Form::Drill, 0x8e744e, 0xe0b778, 0xa9d9cf),
@@ -196,6 +204,14 @@ const SPECS: [Spec; 46] = [
     Spec(Form::LanternRail, 0x6c6949, 0xb5ad71, 0xf1efaa),
     Spec(Form::Switchboard, 0x664878, 0xb88ac1, 0xdfbffb),
     Spec(Form::Dampener, 0x754b43, 0xb67c6c, 0xedaa91),
+    Spec(Form::CounterPod, 0x795c45, 0xbe9167, 0xfdd09e),
+    Spec(Form::SweptBridge, 0x49685c, 0x89bd9e, 0xb0e8b7),
+    Spec(Form::WaterClock, 0x776549, 0xc9b282, 0xf6e6a2),
+    Spec(Form::Ratline, 0x446781, 0x8cafcd, 0xb9daef),
+    Spec(Form::PlumbBar, 0x4f6c67, 0x89b6a7, 0xd4ead5),
+    Spec(Form::ThreadSpool, 0x775368, 0xbe82a9, 0xf4b4cf),
+    Spec(Form::ArcTongs, 0x685473, 0xb59bc6, 0xe0c7f2),
+    Spec(Form::DockFlag, 0x3b6872, 0x7bbac3, 0xb8f1ed),
 ];
 
 fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
@@ -577,6 +593,89 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
             }
             s.plate(25, -5, 4, 10, base, lamp);
             s.box_at(14, 5, 5, 4, INK);
+        }
+        CounterPod => {
+            s.plate(-4, -6, 10, 12, base, hi);
+            s.plate(-3, -7, 3, 14, STEEL, EDGE);
+            s.spindle(10, 2, 6, base, lamp);
+            s.plate(18, -2, 11, 5, STEEL, EDGE);
+            s.micro(19 * Q, -4, 19, 2, lamp);
+        }
+        SweptBridge => {
+            s.plate(8, -6, 9, 10, base, hi);
+            s.line(11, -2, 24, -8, 4, INK);
+            s.line(12, -1, 25, -7, 2, hi);
+            s.line(13, 2, 27, 4, 2, STEEL);
+            s.plate(24, -8, 5, 4, base, lamp);
+            s.box_at(26, 5, 4, 2, lamp);
+        }
+        WaterClock => {
+            s.plate(11, -9, 10, 4, STEEL, EDGE);
+            s.plate(11, 6, 10, 4, STEEL, EDGE);
+            for (j, w) in [
+                (0, 8),
+                (1, 6),
+                (2, 4),
+                (3, 2),
+                (4, 2),
+                (5, 4),
+                (6, 6),
+                (7, 8),
+            ] {
+                s.box_at(16 - w / 2, -4 + j, w, 1, INK);
+                s.box_at(
+                    17 - w / 2,
+                    -4 + j,
+                    (w - 2).max(1),
+                    1,
+                    if j < 4 { hi } else { lamp },
+                );
+            }
+            s.plate(22, -1, 7, 4, base, hi);
+        }
+        Ratline => {
+            s.plate(9, -2, 12, 7, base, hi);
+            s.line(8, -4, 26, -8, 3, STEEL);
+            s.line(12, 4, 27, 7, 3, STEEL);
+            s.line(11, -3, 26, -7, 1, lamp);
+            s.line(14, 5, 27, 8, 1, hi);
+            s.plate(24, -3, 5, 8, base, lamp);
+        }
+        PlumbBar => {
+            s.plate(11, -4, 12, 8, base, hi);
+            s.line(13, -4, 27, -9, 5, INK);
+            s.line(14, -3, 28, -8, 3, hi);
+            s.plate(23, -2, 6, 4, STEEL, EDGE);
+            s.box_at(20, 4, 2, 5, 0xcfa67d);
+            s.box_at(19, 7, 4, 3, lamp);
+        }
+        ThreadSpool => {
+            s.spindle(14, -1, 6, base, lamp);
+            s.plate(8, -7, 3, 12, STEEL, EDGE);
+            s.plate(19, -7, 3, 12, STEEL, EDGE);
+            for y in [-4, -1, 2] {
+                s.box_at(10, y, 8, 1, hi);
+            }
+            s.line(18, 0, 28, 5, 2, INK);
+            s.line(18, 0, 28, 5, 1, lamp);
+        }
+        ArcTongs => {
+            s.disc(19, 1, 8, INK);
+            s.disc(19, 1, 6, base);
+            s.disc(20, 1, 5, 0);
+            s.box_at(24, -3, 6, 9, 0);
+            s.plate(23, -7, 5, 4, STEEL, lamp);
+            s.plate(23, 5, 5, 4, STEEL, lamp);
+            s.plate(11, -1, 5, 5, base, hi);
+        }
+        DockFlag => {
+            s.plate(9, 0, 18, 5, base, hi);
+            s.plate(20, -9, 3, 17, STEEL, EDGE);
+            s.line(20, -8, 27, -4, 3, INK);
+            s.line(21, -7, 27, -3, 2, lamp);
+            s.line(20, 6, 16, 8, 2, hi);
+            s.line(21, 6, 25, 8, 2, hi);
+            s.plate(26, -1, 4, 5, STEEL, EDGE);
         }
     }
     s.micro(0, -5, 23, 8, 0x202838);
