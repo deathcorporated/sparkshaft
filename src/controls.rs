@@ -18,6 +18,7 @@ pub enum Context {
     Fight,
     FieldMove,
     FieldTool,
+    PairSetup,
     Fork,
     Bench,
     Town,
@@ -41,6 +42,8 @@ impl Context {
                     | (Fight | Fork | FieldTool, FieldMove)
                     | (FieldTool, Fight | Fork)
                     | (Fight | Fork, FieldTool)
+                    | (PairSetup, Menu | Fork | FieldMove | FieldTool)
+                    | (Menu | Fork | FieldMove | FieldTool, PairSetup)
                     | (TownWalk, Town)
                     | (Town, TownWalk)
                     | (
@@ -143,6 +146,7 @@ actions! {
     NewGame, Title, Press, "new-game", "Новая игра", KeyN, None;
     ReturnTown, RunSummary, Press, "return-town", "Вернуться в посёлок", KeyH, None;
     StartEndless, RunSummary, Press, "start-endless", "Начать бесконечный спуск", Digit3, None;
+    PairConsole, PairSetup, Press, "pair-console", "Стенд парных механизмов", KeyP, None;
 }
 
 macro_rules! key_tokens {
@@ -153,6 +157,7 @@ macro_rules! key_tokens {
         fn from_token(tag:&str) -> Option<KeyCode> {
             match tag { $($tag=>Some(KeyCode::$key),)+ _=>None }
         }
+        fn key_candidates() -> &'static [KeyCode] { &[$(KeyCode::$key,)+] }
     };
 }
 key_tokens! {
@@ -358,8 +363,12 @@ impl Controls {
         })
     }
     pub fn encode(&self) -> String {
-        let mut out = String::from("controls-v1\n");
-        for &action in Action::ALL {
+        self.encode_rows("controls-v2", Action::ALL)
+    }
+    fn encode_rows(&self, version: &str, actions: &[Action]) -> String {
+        let mut out = String::from(version);
+        out.push('\n');
+        for &action in actions {
             let binding = self.binding(action);
             out.push_str(action.id());
             out.push(':');
@@ -372,18 +381,23 @@ impl Controls {
         }
         out
     }
-    /// Canonical, all-or-nothing decode: unknown versions/keys, missing/duplicate
-    /// actions and conflicts cannot silently override defaults or lock a menu.
+    /// .13's exact v1 is accepted without losing the keys a player chose.
+    /// The only new action takes a free key if its preferred P was already
+    /// used in an overlapping context. A file is written only on an edit.
     pub fn decode(raw: &str) -> Option<Self> {
         if raw.len() as u64 > MAX_BYTES || !raw.ends_with('\n') {
             return None;
         }
         let mut rows = raw.lines();
-        if rows.next()? != "controls-v1" {
-            return None;
-        }
+        let version = rows.next()?;
+        let v1 = &Action::ALL[..=Action::StartEndless as usize];
+        let expected = match version {
+            "controls-v1" => v1,
+            "controls-v2" => Action::ALL,
+            _ => return None,
+        };
         let mut result = Self::default();
-        for &action in Action::ALL {
+        for &action in expected {
             let (id, values) = rows.next()?.split_once(':')?;
             if id != action.id() {
                 return None;
@@ -399,13 +413,22 @@ impl Controls {
             }
             result.bindings[action as usize] = Binding { primary, secondary };
         }
-        if rows.next().is_some()
-            || Action::ALL.iter().any(|&a| result.conflict(a).is_some())
-            || result.encode() != raw
-        {
+        if rows.next().is_some() || result.encode_rows(version, expected) != raw {
             return None;
         }
-        Some(result)
+        if version == "controls-v1" {
+            let new_action = Action::PairConsole;
+            if result.conflict(new_action).is_some() {
+                key_candidates()
+                    .iter()
+                    .copied()
+                    .find(|&key| result.set(new_action, Some(key), None).is_ok())?;
+            }
+        }
+        Action::ALL
+            .iter()
+            .all(|&a| result.conflict(a).is_none())
+            .then_some(result)
     }
     /// Supply the same profile-independent directory used for graphics/audio preferences.
     /// Err preserves the original bad file for diagnosis; missing file simply uses defaults.
@@ -535,7 +558,7 @@ mod tests {
         let raw = controls.encode();
         assert_eq!(Controls::load(&dir).unwrap().encode(), raw);
         for bad in [
-            raw.replace("controls-v1", "controls-v2"),
+            raw.replace("controls-v2", "controls-v9"),
             raw.replace("fire:Z,X", "fire:A,X"),
             raw.replace("fire:Z,X", "fire:Escape"),
             raw.replace("fire:Z,X\n", ""),
@@ -550,5 +573,28 @@ mod tests {
             assert_eq!(fs::read_to_string(dir.join(FILE_NAME)).unwrap(), bad);
         }
         fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod v1_compatibility {
+    use super::*;
+    #[test]
+    fn old_bag_on_p_has_priority_and_does_not_block_new_pair_stand() {
+        use KeyCode::*;
+        let old = Controls::default().encode_rows(
+            "controls-v1",
+            &Action::ALL[..=Action::StartEndless as usize],
+        );
+        let old = old
+            .replace("bag:I\n", "bag:P\n")
+            .replace("fire:J,X\n", "fire:Z,X\n");
+        let read = Controls::decode(&old).unwrap();
+        assert_eq!(read.binding(Action::Bag).primary, KeyP);
+        assert_eq!(read.binding(Action::Fire).primary, KeyZ);
+        assert_ne!(read.binding(Action::PairConsole).primary, KeyP);
+        assert!(Controls::decode(&read.encode()).is_some());
+        let bad = old.replace("fire:Z,X", "fire:A,X");
+        assert!(Controls::decode(&bad).is_none());
     }
 }

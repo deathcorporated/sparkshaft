@@ -168,10 +168,10 @@ mod tests {
     fn pages_wrap_and_pin_tracks_a_fixed_weapon() {
         let mut guide = Guide::default();
         guide.move_by(-1);
-        assert_eq!(guide.selected, 29);
+        assert_eq!(guide.selected, GUNS.len() - 1);
         guide.pin();
         guide.move_by(6);
-        assert_eq!((guide.selected, guide.pinned), (5, Some(29)));
+        assert_eq!((guide.selected, guide.pinned), (5, Some(GUNS.len() - 1)));
         guide.move_by(-6);
         guide.pin();
         assert_eq!(guide.pinned, None);

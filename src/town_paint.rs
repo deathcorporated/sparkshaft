@@ -1204,7 +1204,7 @@ mod tests {
                 .collect::<Vec<_>>();
             assert!(seen.insert(model), "identical blueprint at preset {index}");
         }
-        assert_eq!(seen.len(), 30);
+        assert_eq!(seen.len(), sparkshaft::gun_catalog::GUNS.len());
     }
     #[test]
     fn recipe_shop_raster_distinguishes_all_three_and_purchase_status() {

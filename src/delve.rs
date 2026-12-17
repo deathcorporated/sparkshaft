@@ -1419,15 +1419,24 @@ impl Run {
         if i.pair_cycle {
             let _ = self.cycle_weapon_pair();
         }
-        if i.melee_toggle && !self.mech.mounted() && (self.melee_loadout.is_some() || self.melee_secondary.is_some()) {
+        if i.melee_toggle
+            && !self.mech.mounted()
+            && (self.melee_loadout.is_some() || self.melee_secondary.is_some())
+        {
             self.melee_active = !self.melee_active;
         }
         use crate::delve_build::Effect as Mod;
-        if i.weapon_shift != 0 && self.melee_active && !self.mech.mounted()
-            && self.melee_loadout.is_some() && self.melee_secondary.is_some() {
+        if i.weapon_shift != 0
+            && self.melee_active
+            && !self.mech.mounted()
+            && self.melee_loadout.is_some()
+            && self.melee_secondary.is_some()
+        {
             self.melee_second_selected = !self.melee_second_selected;
         } else if i.weapon_shift != 0 {
-            if !self.mech.mounted() { self.melee_active = false; }
+            if !self.mech.mounted() {
+                self.melee_active = false;
+            }
             let from = self.weapon;
             self.shift_weapon();
             if self.weapon != from && self.hero.signature(5) {
