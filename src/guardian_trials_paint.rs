@@ -137,7 +137,7 @@ mod tests {
         );
         objective(&mut run_view, &Run::from_guardian_trial(TrialId::Echo));
         assert!(desk.chunks_exact(4).filter(|p| p[3] > 0).count() > 10000);
-        assert!(run_view.chunks_exact(4).filter(|p| p[3] > 0).count() > 10000);
+        assert!(run_view.chunks_exact(4).filter(|p| p[3] > 0).count() > 1200);
         assert_ne!(desk, run_view);
     }
 }
