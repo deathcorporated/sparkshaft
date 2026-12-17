@@ -3,7 +3,7 @@ use crate::delve_forge::{FusedGun, Fusion, FusionError, Item};
 use crate::{
     delve_build::{Build, Stats},
     delve_layout::{Layout, ROOM_COUNT, Rect, room},
-    gun_catalog::{GUNS, Motion, Ray},
+    gun_catalog::{GUNS, GunId, Motion, Ray},
 };
 
 #[path = "bestiary_fight.rs"]
@@ -176,7 +176,7 @@ struct GravityField {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CaseReward {
     Spell(u16),
-    Gun(u8),
+    Gun(GunId),
     Blueprint(usize),
     Coupler,
     Health(u8),
@@ -211,7 +211,7 @@ pub struct Run {
     pub pending_case: Option<CaseReward>,
     pub case_action: u8,
     pub field_notice: u8,
-    pub spare_guns: [Option<u8>; 4],
+    pub spare_guns: [Option<GunId>; 4],
     pub spare_gun_meta: [Option<inventory_arena::ArenaStoredGun>; 4],
     pub upgrade_kits: u8,
     pub props: Vec<Prop>,
@@ -235,7 +235,7 @@ pub struct Run {
     pub kills: u32,
     pub attack_count: u32,
     pub weapon: usize,
-    pub gun_ids: [u8; 3],
+    pub gun_ids: [GunId; 3],
     pub masterguns: [u8; 3],
     pub master_built: u8,
     pub master_stock: crate::supercraft::MasterStock,

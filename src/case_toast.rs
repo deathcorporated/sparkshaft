@@ -22,7 +22,7 @@ const RED: u32 = 0xff9484;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Item {
     Spell(u16),
-    Gun(u8),
+    Gun(sparkshaft::gun_catalog::GunId),
     Blueprint(usize),
     Coupler,
     Health(u8),

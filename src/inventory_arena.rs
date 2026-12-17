@@ -5,7 +5,7 @@
 use super::Run;
 use crate::{
     delve_forge::{FusedGun, Weapon},
-    gun_catalog::GUNS,
+    gun_catalog::{self, GUNS, GunId},
 };
 
 pub const HOTBAR_START: usize = 4;
@@ -18,11 +18,11 @@ const UNSET_MASTER: u8 = 255;
 pub struct ArenaStoredGun {
     pub gun: FusedGun,
     pub master: u8,
-    pub model_ids: [u8; 3],
+    pub model_ids: [GunId; 3],
 }
 
 impl ArenaStoredGun {
-    fn plain(frame: Weapon, id: u8, mut model_ids: [u8; 3]) -> Self {
+    fn plain(frame: Weapon, id: GunId, mut model_ids: [GunId; 3]) -> Self {
         model_ids[frame.index()] = id;
         Self {
             gun: FusedGun::plain(frame),
@@ -44,7 +44,15 @@ impl ArenaStoredGun {
         )
     }
 
-    pub fn decode(token: &str, stored_id: Option<u8>) -> Option<Option<Self>> {
+    pub fn decode(token: &str, stored_id: Option<GunId>) -> Option<Option<Self>> {
+        Self::decode_in_catalog(token, stored_id, GUNS.len())
+    }
+
+    pub fn decode_in_catalog(
+        token: &str,
+        stored_id: Option<GunId>,
+        catalog_len: usize,
+    ) -> Option<Option<Self>> {
         if token == "-" {
             return Some(None);
         }
@@ -55,8 +63,7 @@ impl ArenaStoredGun {
         let master: u8 = p.next()?.parse().ok()?;
         let mut model_ids = [0; 3];
         for id in &mut model_ids {
-            *id = p.next()?.parse::<u8>().ok()?;
-            GUNS.get(usize::from(*id))?;
+            *id = gun_catalog::parse_id(p.next()?, catalog_len)?;
         }
         if p.next().is_some()
             || patterns > 7
@@ -192,7 +199,7 @@ impl Run {
             .ok_or(ArenaInventoryError::LastWeapon)
     }
 
-    fn install_plain(&mut self, dest: usize, id: u8) -> Result<(), ArenaInventoryError> {
+    fn install_plain(&mut self, dest: usize, id: GunId) -> Result<(), ArenaInventoryError> {
         let chassis = GUNS
             .get(usize::from(id))
             .ok_or(ArenaInventoryError::Incompatible)?
@@ -263,7 +270,7 @@ impl Run {
 
     /// Forge-free pickup remains possible whenever room is available. An
     /// occupied weapon is never touched, nor are existing donor model IDs.
-    pub fn place_found_gun(&mut self, id: u8) -> bool {
+    pub fn place_found_gun(&mut self, id: GunId) -> bool {
         if GUNS.get(usize::from(id)).is_none() {
             return false;
         }

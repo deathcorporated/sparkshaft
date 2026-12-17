@@ -84,7 +84,7 @@ impl Run {
             return;
         }
         if let Ok(outcome) = self.fusion.fabricate() {
-            self.gun_ids[self.weapon] = id as u8;
+            self.gun_ids[self.weapon] = id as crate::gun_catalog::GunId;
             self.craft_count = self.craft_count.saturating_add(1);
             self.bench_notice = 1;
             self.atelier = false;

@@ -104,6 +104,7 @@ fn resume_checkpoint(path: &std::path::Path) -> Option<Run> {
         return load_checkpoint(path);
     }
     [
+        "arena-checkpoint-v7.txt",
         "arena-checkpoint-v6.txt",
         "arena-checkpoint-v5.txt",
         "arena-checkpoint-v4.txt",
@@ -481,10 +482,10 @@ fn choose_cache_reward(p: &ArenaPlay) -> CaseReward {
                 .iter()
                 .enumerate()
                 .filter(|&(i, g)| i >= 3 && g.unlock <= p.run.room + 4)
-                .map(|(i, _)| i as u8)
+                .map(|(i, _)| i as sparkshaft::gun_catalog::GunId)
                 .collect::<Vec<_>>();
             CaseReward::Gun(if pool.is_empty() {
-                (rng % 3) as u8
+                (rng % 3) as sparkshaft::gun_catalog::GunId
             } else {
                 pool[rng as usize % pool.len()]
             })
@@ -619,7 +620,7 @@ fn cache_token(stock: Option<CaseReward>) -> String {
     }
 }
 
-fn decode_cache_token(token: &str) -> Option<Option<CaseReward>> {
+fn decode_cache_token(token: &str, gun_count: usize) -> Option<Option<CaseReward>> {
     if token == "-" {
         return Some(None);
     }
@@ -633,7 +634,7 @@ fn decode_cache_token(token: &str) -> Option<Option<CaseReward>> {
     let n: u16 = amount.parse().ok()?;
     let item = match prefix {
         "s" if sparkshaft::magic_catalog::spell(n).is_some() => CaseReward::Spell(n),
-        "g" if usize::from(n) < sparkshaft::gun_catalog::GUNS.len() => CaseReward::Gun(n as u8),
+        "g" if usize::from(n) < gun_count => CaseReward::Gun(n),
         "b" if usize::from(n) < sparkshaft::supercraft::MASTERWORKS.len() => {
             CaseReward::Blueprint(n as usize)
         }
@@ -645,7 +646,11 @@ fn decode_cache_token(token: &str) -> Option<Option<CaseReward>> {
     (cache_token(Some(item)) == token).then_some(Some(item))
 }
 fn decode_checkpoint(src: &str) -> Option<Run> {
-    use sparkshaft::delve_build::RANKS;
+    decode_checkpoint_in_catalog(src, sparkshaft::gun_catalog::GUNS.len())
+}
+
+fn decode_checkpoint_in_catalog(src: &str, catalog_len: usize) -> Option<Run> {
+    use sparkshaft::{delve_build::RANKS, gun_catalog};
     if src.len() > 1024 {
         return None;
     }
@@ -658,9 +663,15 @@ fn decode_checkpoint(src: &str) -> Option<Run> {
         "sparkshaft-arena-5" => 5,
         "sparkshaft-arena-6" => 6,
         "sparkshaft-arena-7" => 7,
+        "sparkshaft-arena-8" => 8,
         _ => return None,
     };
     let v2 = v >= 2;
+    let gun_count = if v >= 8 {
+        catalog_len
+    } else {
+        catalog_len.min(gun_catalog::LEGACY_GUN_COUNT)
+    };
     let room: usize = parts.next()?.parse().ok()?;
     let route: u8 = parts.next()?.parse().ok()?;
     let hp = parts.next()?.parse().ok()?;
@@ -687,10 +698,7 @@ fn decode_checkpoint(src: &str) -> Option<Run> {
     let mut gun_ids = [0, 1, 2];
     if v >= 3 {
         for id in &mut gun_ids {
-            *id = parts.next()?.parse().ok()?;
-            if *id as usize >= sparkshaft::gun_catalog::GUNS.len() {
-                return None;
-            }
+            *id = gun_catalog::parse_id(parts.next()?, gun_count)?;
         }
     }
     let mut masters = [255; 3];
@@ -717,20 +725,24 @@ fn decode_checkpoint(src: &str) -> Option<Run> {
             return None;
         }
         for slot in &mut spare {
-            let item = parts.next()?.parse::<u8>().ok()?;
-            if item != 255 {
-                if item >= 30 {
-                    return None;
+            let token = parts.next()?;
+            *slot = if v >= 8 {
+                gun_catalog::parse_slot(token, gun_count)?
+            } else {
+                let old = token.parse::<u8>().ok()?;
+                if old == u8::MAX {
+                    None
+                } else {
+                    Some(gun_catalog::parse_id(token, gun_count)?)
                 }
-                *slot = Some(item);
-            }
+            };
         }
         (d, seed, loot)
     } else {
         (1, 0, false)
     };
     let pending = if v >= 5 {
-        decode_cache_token(parts.next()?)?
+        decode_cache_token(parts.next()?, gun_count)?
     } else {
         None
     };
@@ -757,7 +769,7 @@ fn decode_checkpoint(src: &str) -> Option<Run> {
     if v >= 7 {
         use sparkshaft::delve::inventory_arena::ArenaStoredGun;
         for (metadata, id) in spare_meta.iter_mut().zip(spare) {
-            *metadata = ArenaStoredGun::decode(parts.next()?, id)?;
+            *metadata = ArenaStoredGun::decode_in_catalog(parts.next()?, id, gun_count)?;
         }
     }
     if parts.next().is_some() {
@@ -838,7 +850,7 @@ fn checkpoint(run: &Run) -> String {
         .spare_gun_meta
         .map(|g| g.map_or_else(|| "-".into(), |g| g.encode()));
     format!(
-        "sparkshaft-arena-7 {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n",
+        "sparkshaft-arena-8 {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n",
         run.room,
         run.route,
         run.hp,
@@ -857,10 +869,10 @@ fn checkpoint(run: &Run) -> String {
         run.run_seed,
         u8::from(run.case_taken),
         run.upgrade_kits,
-        run.spare_guns[0].unwrap_or(255),
-        run.spare_guns[1].unwrap_or(255),
-        run.spare_guns[2].unwrap_or(255),
-        run.spare_guns[3].unwrap_or(255),
+        sparkshaft::gun_catalog::encode_slot(run.spare_guns[0]),
+        sparkshaft::gun_catalog::encode_slot(run.spare_guns[1]),
+        sparkshaft::gun_catalog::encode_slot(run.spare_guns[2]),
+        sparkshaft::gun_catalog::encode_slot(run.spare_guns[3]),
         cache_token(run.pending_case),
         run.mech_checkpoint(),
         run.mech_wave_cd,
@@ -2722,6 +2734,15 @@ fn sound(
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn legacy_checkpoint_body(src: &str) -> Vec<&str> {
+        let mut words = src.split_whitespace().collect::<Vec<_>>();
+        for slot in &mut words[19..23] {
+            if *slot == "-" {
+                *slot = "255";
+            }
+        }
+        words
+    }
     #[test]
     fn v3_v4_checkpoints_migrate_and_v5_preserves_seed_bag_and_claim() {
         let mut r = Run::new();
@@ -2742,7 +2763,12 @@ mod tests {
             (9, 13, 2, true)
         );
         assert_eq!(cur.spare_guns[1], Some(19));
-        let words = s.split_whitespace().collect::<Vec<_>>();
+        let mut words = s.split_whitespace().collect::<Vec<_>>();
+        for slot in &mut words[19..23] {
+            if *slot == "-" {
+                *slot = "255";
+            }
+        }
         let v4 = format!("sparkshaft-arena-4 {}", words[1..23].join(" "));
         let v4 = decode_checkpoint(&v4).unwrap();
         assert_eq!(
@@ -2756,7 +2782,7 @@ mod tests {
         assert!(!old.case_taken);
     }
     #[test]
-    fn v7_checkpoint_preserves_stowed_gun_and_v6_plain_loot_migrates() {
+    fn v8_checkpoint_preserves_stowed_gun_and_v6_plain_loot_migrates() {
         use sparkshaft::delve_forge::Item;
         let mut r = Run::new();
         r.resume_seeded(5, 0, 1, 15);
@@ -2772,12 +2798,7 @@ mod tests {
         let checkpoint_before = checkpoint(&r);
         let v6 = format!(
             "sparkshaft-arena-6 {}",
-            checkpoint_before
-                .split_whitespace()
-                .skip(1)
-                .take(27)
-                .collect::<Vec<_>>()
-                .join(" ")
+            legacy_checkpoint_body(&checkpoint_before)[1..28].join(" ")
         );
         let migrated = decode_checkpoint(&v6).unwrap();
         assert_eq!(migrated.spare_guns[2], Some(25));
@@ -2797,6 +2818,86 @@ mod tests {
         assert_eq!(read.spare_guns, [None, None, Some(25), None]);
     }
 
+    fn wide_id_case() -> Run {
+        let mut r = Run::new();
+        let found = (1..100_000).any(|seed| {
+            r.resume_seeded(7, 0, 1, seed);
+            r.has_case()
+        });
+        assert!(found);
+        assert!(r.fusion.open(6, false, false));
+        assert!(
+            r.fusion
+                .award_relic(sparkshaft::delve_forge::Item::RingEtching)
+        );
+        r.fusion.fuse_guns(1).unwrap();
+        r.fusion
+            .fuse_relic(1, sparkshaft::delve_forge::Item::RingEtching)
+            .unwrap();
+        r.fusion.claim_reserve(0).unwrap();
+        r.fusion.leave();
+        r
+    }
+
+    #[test]
+    fn v7_hybrid_and_fixed_case_migrate_without_reroll_or_loss() {
+        let mut r = wide_id_case();
+        r.gun_ids = [12, 20, 26];
+        r.masterguns[1] = 2;
+        r.spare_guns[0] = Some(24);
+        r.pending_case = Some(CaseReward::Gun(29));
+        r.bag_transfer(5, 1).unwrap();
+        let v8 = checkpoint(&r);
+        let v7 = format!(
+            "sparkshaft-arena-7 {}",
+            legacy_checkpoint_body(&v8)[1..].join(" ")
+        );
+        let migrated = decode_checkpoint(&v7).unwrap();
+        assert_eq!(migrated.pending_case, Some(CaseReward::Gun(29)));
+        assert_eq!(migrated.spare_gun_meta, r.spare_gun_meta);
+        assert_eq!(migrated.spare_guns, r.spare_guns);
+        assert_eq!(migrated.fusion.encode(), r.fusion.encode());
+        assert_eq!(checkpoint(&migrated), v8);
+        assert!(decode_checkpoint_in_catalog(&v7.replace("g29", "g255"), 300).is_none());
+    }
+
+    #[test]
+    fn v8_wide_ids_do_not_alias_empty_or_unlock_nonexistent_models() {
+        let mut r = wide_id_case();
+        r.gun_ids = [255, 279, 65535];
+        r.masterguns[1] = 2;
+        r.spare_guns[0] = Some(255);
+        r.pending_case = Some(CaseReward::Gun(279));
+        r.bag_transfer(5, 1).unwrap();
+        let v8 = checkpoint(&r);
+        assert!(decode_checkpoint(&v8).is_none()); // current catalog still only has 30 entries
+        assert!(decode_checkpoint_in_catalog(&v8, 280).is_none()); // 65535 not defined
+        let migrated = decode_checkpoint_in_catalog(&v8, 65_536).unwrap();
+        assert_eq!(migrated.pending_case, Some(CaseReward::Gun(279)));
+        assert_eq!(migrated.gun_ids, [255, 279, 65535]);
+        assert_eq!(migrated.spare_guns, [Some(255), Some(279), None, None]);
+        assert_eq!(migrated.spare_gun_meta, r.spare_gun_meta);
+        assert_eq!(migrated.masterguns, r.masterguns);
+        assert_eq!(checkpoint(&migrated), v8);
+        let words: Vec<_> = v8.split_whitespace().collect();
+        for (column, bad) in [
+            (9, "65536"),
+            (19, "-2"),
+            (21, "+255"),
+            (22, "0027"),
+            (23, "g65536"),
+            (29, "1.3.1.2.255.278.65535"),
+        ] {
+            let mut corrupt = words.clone();
+            corrupt[column] = bad;
+            assert!(
+                decode_checkpoint_in_catalog(&corrupt.join(" "), 65_536).is_none(),
+                "invalid token {bad} at column {column}"
+            );
+        }
+        let only_280 = v8.replace("65535", "279");
+        assert!(decode_checkpoint_in_catalog(&only_280, 280).is_some());
+    }
     #[test]
     fn equipment_panel_only_equips_confirmed_tools_and_never_rewrites_current_run() {
         let mut app = App::new();
@@ -2963,7 +3064,7 @@ mod cache_receipt_tests {
         assert_ne!(reserved, first);
         assert_eq!(p.run.pending_case, Some(CaseReward::Spell(reserved)));
         let written = checkpoint(&p.run);
-        assert!(written.starts_with("sparkshaft-arena-7 "));
+        assert!(written.starts_with("sparkshaft-arena-8 "));
         assert!(decode_checkpoint(&written.replace(&format!("s{reserved}"), "s150")).is_none());
         let mut reloaded = load_play(&[], None).unwrap();
         reloaded.run = decode_checkpoint(&written).unwrap();

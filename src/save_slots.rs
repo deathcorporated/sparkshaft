@@ -11,7 +11,7 @@ use std::{
 
 const ACTIVE: &str = "active-game-v1.txt";
 const SLOTS: &str = "profiles-v1";
-pub const ARENA: &str = "arena-checkpoint-v7.txt";
+pub const ARENA: &str = "arena-checkpoint-v8.txt";
 pub const TOWN: &str = "town-profile-v1.txt";
 pub const CLASSIC: &str = "checkpoint-v2.txt";
 

@@ -68,8 +68,13 @@ fn existing(base: &Path) {
     incumbent.spare_guns[0] = Some(8);
     let arena = checkpoint(&incumbent);
     fs::write(base.join(crate::save_slots::ARENA), &arena).unwrap();
-    let w: Vec<_> = arena.split_whitespace().collect();
-    for (v, end) in [(1, 7), (2, 9), (3, 15), (4, 23), (5, 24), (6, 28)] {
+    let mut w: Vec<_> = arena.split_whitespace().collect();
+    for slot in &mut w[19..23] {
+        if *slot == "-" {
+            *slot = "255";
+        }
+    }
+    for (v, end) in [(1, 7), (2, 9), (3, 15), (4, 23), (5, 24), (6, 28), (7, 32)] {
         let data = format!("sparkshaft-arena-{v} {}\n", w[1..end].join(" "));
         assert!(decode_checkpoint(&data).is_some());
         fs::write(base.join(format!("arena-checkpoint-v{v}.txt")), data).unwrap();
@@ -211,7 +216,7 @@ fn town_only_progress_still_requires_confirmation_and_failed_publish_keeps_it() 
     let dir = Sandbox::new();
     let root = &dir.0;
     existing(root);
-    for version in 1..=7 {
+    for version in 1..=8 {
         fs::remove_file(root.join(format!("arena-checkpoint-v{version}.txt"))).unwrap();
     }
     let mut app = app_for(root);

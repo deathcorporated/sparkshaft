@@ -62,6 +62,30 @@ macro_rules! gun {
     };
 }
 
+/// Stable ordinal in the ranged-weapon catalog. Not a chassis or masterwork ID.
+pub type GunId = u16;
+
+/// Versions 1–7 could write only the catalog shipped with those formats.
+pub const LEGACY_GUN_COUNT: usize = 30;
+
+pub fn parse_id(token: &str, catalog_len: usize) -> Option<GunId> {
+    let id: GunId = token.parse().ok()?;
+    (usize::from(id) < catalog_len).then_some(id)
+}
+
+/// Only v8 and newer use '-' for the empty value; every u16 can be a model.
+pub fn parse_slot(token: &str, catalog_len: usize) -> Option<Option<GunId>> {
+    if token == "-" {
+        return Some(None);
+    }
+    let id = parse_id(token, catalog_len)?;
+    (id.to_string() == token).then_some(Some(id))
+}
+
+pub fn encode_slot(id: Option<GunId>) -> String {
+    id.map_or_else(|| "-".into(), |id| id.to_string())
+}
+
 pub const GUNS: [GunSpec; 30] = [
     gun!("ИМПУЛЬС","Быстрый прямой одиночный выстрел.",0,0,13;
         ray(0.,0,Normal,1.0)),
@@ -171,3 +195,5 @@ mod tests {
         assert_eq!(GUNS.last().unwrap().unlock, 43);
     }
 }
+
+const _: () = assert!(GUNS.len() <= (GunId::MAX as usize) + 1);
