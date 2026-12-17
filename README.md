@@ -10,15 +10,15 @@
 
 Linux x86_64, glibc 2.35+, X11/XWayland, Vulkan и ALSA. Установка
 из GitHub без sudo, в том числе в Fish. Если предыдущая версия установлена штатным
-установщиком, команда переключит запуск на 0.7.1. Старые файлы и
+установщиком, команда переключит запуск на 0.8.0. Старые файлы и
 сохранения не удаляются.
 
 ```sh
-bash -c 'set -e; f=$(mktemp); trap "rm -f -- \"\$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/deathcorporated/sparkshaft/v0.7.1/install.sh -o "$f"; bash "$f"'
+bash -c 'set -e; f=$(mktemp); trap "rm -f -- \"\$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/deathcorporated/sparkshaft/v0.8.0/install.sh -o "$f"; bash "$f"'
 ```
 
 Запуск: `~/.local/bin/sparkshaft`. Можно и без установки:
-[скачай релиз 0.7.1](https://github.com/deathcorporated/sparkshaft/releases/tag/v0.7.1),
+[скачай релиз 0.8.0](https://github.com/deathcorporated/sparkshaft/releases/tag/v0.8.0),
 распакуй архив и запусти `./play.sh`.
 
 | Действие | Клавиши |
@@ -29,7 +29,9 @@ bash -c 'set -e; f=$(mktemp); trap "rm -f -- \"\$f\"" EXIT; curl -fsSL https://r
 | Рывок | Space или Shift. Расходует выносливость |
 | Сменить оружие | Tab или R |
 | Способности в бою | Q, E, 1, 2, 3 |
-| Выбрать награду или маршрут | Стрелки / 1–3, затем Enter |
+| Выбрать награду | Стрелки / 1–3, затем Enter |
+| Войти в дверь | Подойти, затем Enter или Space |
+| Инвентарь / предмет в комнате | I / F |
 | Пауза / звук | Esc / M |
 | Вход в посёлок | Enter на заставке, F рядом с жителем |
 | Гримуар / настройки | B в городе / O или F10 |
