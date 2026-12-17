@@ -4295,6 +4295,183 @@ mod story_input_tests {
         assert_eq!(fresh.controls.binding(Bind::Fire).primary, KeyP);
         std::fs::remove_dir_all(root).unwrap();
     }
+    #[test]
+    fn live_story_pointer_uses_fresh_focused_press_and_keeps_remapped_aim_priority() {
+        use KeyCode::*;
+        use sparkshaft::story_act::Witness;
+        fn frame(app: &mut App, key: Option<KeyCode>) {
+            let mut keys = ButtonInput::default();
+            if let Some(key) = key {
+                keys.press(key);
+            }
+            app.world_mut().insert_resource(keys);
+            app.world_mut()
+                .resource_mut::<Time>()
+                .advance_by(Duration::from_micros(16_667));
+            app.update();
+        }
+        fn state(app: &App) -> &ArenaPlay {
+            app.world().resource::<ArenaPlay>()
+        }
+        fn fresh(app: &mut App) {
+            let mut mouse = ButtonInput::default();
+            mouse.press(MouseButton::Left);
+            app.world_mut().insert_resource(mouse);
+        }
+        fn hold(app: &mut App) {
+            app.world_mut()
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .clear_just_pressed(MouseButton::Left);
+        }
+        for (episode, width, height, scale) in [
+            (Episode::Echo, 768, 432, 1.),
+            (Episode::Outpost, 1152, 648, 1.25),
+        ] {
+            let mut p = load_play(&[], None).unwrap();
+            assert!(!p.options.mouse_combat);
+            p.story_exp.echo_done = episode == Episode::Outpost;
+            p.roster = Roster::Warned(Witness::Print, Recipient::Foma);
+            p.run.resume_seeded(0, 0, 1, 11);
+            p.run.mode = Mode::Fork;
+            p.run.hp = 4;
+            let original = checkpoint(&p.run);
+            let mut app = App::new();
+            app.init_resource::<Time>()
+                .init_resource::<ButtonInput<KeyCode>>()
+                .insert_resource(p)
+                .add_systems(Update, update);
+            let mut window = Window {
+                resolution: WindowResolution::new(width, height).with_scale_factor_override(scale),
+                focused: true,
+                ..Default::default()
+            };
+            window.set_cursor_position(Some(Vec2::new(
+                window.width() * 290. / 384.,
+                window.height() * 120. / 216.,
+            )));
+            let window = app.world_mut().spawn((window, PrimaryWindow)).id();
+            fresh(&mut app);
+            frame(&mut app, Some(KeyF));
+            assert!(matches!(
+                state(&app).story_page,
+                Some(StoryPage::BattleOffer(_))
+            ));
+            frame(&mut app, Some(Enter));
+            hold(&mut app);
+            frame(&mut app, None);
+            assert_eq!(
+                state(&app).run.attack_count,
+                0,
+                "holding through the offer cannot shoot"
+            );
+            fresh(&mut app);
+            frame(&mut app, None);
+            assert_eq!(state(&app).run.attack_count, 0, "mouse disabled by default");
+            {
+                let mut p = app.world_mut().resource_mut::<ArenaPlay>();
+                p.options.mouse_combat = true;
+                p.options.auto_aim = true;
+                p.controls.set(Bind::AimUp, Some(KeyC), None).unwrap();
+                (p.run.px, p.run.py) = (160., 120.);
+                p.run.layout.cover.clear();
+                for e in &mut p.run.enemies {
+                    e.recovery = 250;
+                    (e.x, e.y) = (143., 150.);
+                }
+            }
+            hold(&mut app);
+            frame(&mut app, None);
+            assert_eq!(
+                state(&app).run.attack_count,
+                0,
+                "enabling a held button cannot shoot"
+            );
+            fresh(&mut app);
+            frame(&mut app, Some(KeyC));
+            assert_eq!(state(&app).run.aim, (0., -1.));
+            assert_eq!(state(&app).run.attack_count, 1);
+            hold(&mut app);
+            for _ in 0..25 {
+                frame(&mut app, None);
+            }
+            assert!(state(&app).run.attack_count > 1);
+            assert!(
+                state(&app).run.aim.0 > 0.96,
+                "logical pointer should aim to the right"
+            );
+            assert!(state(&app).mouse_armed);
+
+            frame(&mut app, Some(KeyO));
+            assert!(state(&app).settings_open);
+            assert!(!state(&app).mouse_armed);
+            let count = state(&app).run.attack_count;
+            fresh(&mut app);
+            frame(&mut app, None);
+            hold(&mut app);
+            frame(&mut app, Some(Escape));
+            for _ in 0..25 {
+                frame(&mut app, None);
+            }
+            assert!(state(&app).story_battle.is_some());
+            assert_eq!(
+                state(&app).run.attack_count,
+                count,
+                "settings click can't arm the scene"
+            );
+
+            fresh(&mut app);
+            frame(&mut app, None);
+            hold(&mut app);
+            assert!(state(&app).mouse_armed);
+            app.world_mut()
+                .entity_mut(window)
+                .get_mut::<Window>()
+                .unwrap()
+                .focused = false;
+            frame(&mut app, None);
+            assert!(!state(&app).mouse_armed);
+            app.world_mut()
+                .entity_mut(window)
+                .get_mut::<Window>()
+                .unwrap()
+                .focused = true;
+            let count = state(&app).run.attack_count;
+            for _ in 0..25 {
+                frame(&mut app, None);
+            }
+            assert_eq!(
+                state(&app).run.attack_count,
+                count,
+                "focus return does not reacquire held input"
+            );
+            fresh(&mut app);
+            frame(&mut app, None);
+            assert!(state(&app).mouse_armed);
+            app.world_mut()
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .release(MouseButton::Left);
+            frame(&mut app, None);
+            assert!(!state(&app).mouse_armed);
+
+            fresh(&mut app);
+            frame(&mut app, None);
+            hold(&mut app);
+            assert!(state(&app).mouse_armed);
+            app.world_mut()
+                .entity_mut(window)
+                .get_mut::<Window>()
+                .unwrap()
+                .set_cursor_position(None);
+            frame(&mut app, None);
+            assert!(
+                !state(&app).mouse_armed,
+                "leaving the window releases ownership"
+            );
+            frame(&mut app, Some(Escape));
+            assert!(state(&app).story_battle.is_none());
+            assert_eq!(checkpoint(&state(&app).run), original);
+        }
+    }
 }
 
 #[cfg(test)]
