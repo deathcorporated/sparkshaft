@@ -443,7 +443,7 @@ pub fn battle_offer(out: &mut [u8], case: sparkshaft::story_expeditions::Case) {
             "ENTER: ВОЙТИ    ESC: НЕ СЕЙЧАС",
         ],
     };
-    card(out, 83, case.title(), body);
+    card(out, 105, case.title(), body);
 }
 
 pub fn battle(
@@ -456,7 +456,15 @@ pub fn battle(
 ) {
     use sparkshaft::story_expeditions::{Episode, Phase};
     let (x, y) = fight.case.scene_spot();
-    let portal = matches!(fight.phase, Phase::Shielded | Phase::Grounded);
+    let portal = fight.case.episode == Episode::Outpost;
+    let terminal = error || matches!(fight.phase, Phase::Won | Phase::Lost);
+    if terminal {
+        for rgba in out.chunks_exact_mut(4) {
+            for channel in &mut rgba[..3] {
+                *channel = (u16::from(*channel) * 5 / 9) as u8;
+            }
+        }
+    }
     let power = match fight.phase {
         Phase::Grounded | Phase::Won => 0x82bfab,
         Phase::Shielded => 0x79dbe2,
@@ -551,14 +559,16 @@ pub fn battle(
             _ => &[],
         }
     };
-    card(
-        out,
-        if matches!(fight.phase, Phase::Won | Phase::Lost) {
-            83
-        } else {
-            37
-        },
-        fight.case.title(),
-        line,
-    );
+    if terminal {
+        card(out, 108, fight.case.title(), line);
+    } else if let Some(text) = line.first() {
+        // The normal HUD ends at y45. Keep one short line in the ceiling
+        // band before the interactive rail, instead of masking the HUD or
+        // guard silhouette with a duplicated chapter title.
+        let w = (text.chars().count() as i32 * 6 + 18).clamp(90, 318);
+        let left = (384 - w) / 2;
+        rect(out, left, 46, w, 11, 0x202b36);
+        font::seam(out, left, 46, w, 11, BRASS, 0x59381f);
+        font::label(out, text, left + 9, 48, 1, PAPER);
+    }
 }
