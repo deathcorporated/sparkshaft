@@ -2413,14 +2413,15 @@ mod cache_receipt_tests {
     use super::*;
     use crate::case_toast::{Item, Outcome};
     fn seeded_case(roll: u8) -> ArenaPlay {
+        let route = if roll == 4 { 3 } else { 0 };
         let mut p = load_play(&[], None).unwrap();
         let seed = (1..1000)
             .find(|&seed| {
-                p.run.resume_seeded(7, 0, 1, seed);
+                p.run.resume_seeded(7, route, 1, seed);
                 p.run.has_case() && p.run.chest_roll().0 == roll
             })
             .expect("seeded chest");
-        p.run.resume_seeded(7, 0, 1, seed);
+        p.run.resume_seeded(7, route, 1, seed);
         (p.run.px, p.run.py) = p.run.case_spot();
         p
     }
