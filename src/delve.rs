@@ -84,6 +84,9 @@ pub struct Input {
     pub select: Option<usize>,
     pub nav: i8,
     pub weapon_shift: i8,
+    pub melee_toggle: bool,
+    /// Optional exact pointer offset, ignored whenever an aim key is down.
+    pub pointer_aim: Option<(f32, f32)>,
     pub forge: bool,
     pub mech: bool,
     pub loot_scrap: bool,
@@ -186,6 +189,8 @@ pub enum CaseReward {
 
 pub struct Run {
     pub melee: melee::MeleeState,
+    pub melee_loadout: Option<melee::MeleeId>,
+    pub melee_active: bool,
     pub room: usize,
     pub route: u8,
     pub layout: Layout,
@@ -302,6 +307,8 @@ impl Run {
             special_room: 0,
             side_event: 255,
             melee: Default::default(),
+            melee_loadout: None,
+            melee_active: false,
             contour: Default::default(),
             mech: Default::default(),
             mech_wave_cd: 0,
@@ -1302,6 +1309,13 @@ impl Run {
         0.
     }
 
+    /// The heavy mining frame keeps its existing weapons and shockwave.
+    pub fn selected_melee(&self) -> Option<melee::MeleeId> {
+        (self.melee_active && !self.mech.mounted())
+            .then_some(self.melee_loadout)
+            .flatten()
+    }
+
     fn assist_reach(&self, i: Input) -> f32 {
         if let Some(slot) = i.spell {
             let reach = self.spell_assist_reach(slot);
@@ -1312,6 +1326,9 @@ impl Run {
             }
         }
         if i.fire {
+            if let Some(tool) = self.selected_melee() {
+                return tool.spec().outer + 5.;
+            }
             if self.weapon == 1 { 149. } else { 218. }
         } else {
             0.
@@ -1373,7 +1390,11 @@ impl Run {
             self.toggle_vent();
         }
         use crate::delve_build::Effect as Mod;
+        if i.melee_toggle && !self.mech.mounted() && self.melee_loadout.is_some() {
+            self.melee_active = !self.melee_active;
+        }
         if i.weapon_shift != 0 {
+            self.melee_active = false;
             let from = self.weapon;
             self.shift_weapon();
             if self.weapon != from && self.hero.signature(5) {
@@ -1404,7 +1425,15 @@ impl Run {
             *cd = cd.saturating_sub(1);
         }
         let movement = unit(i.dx.signum() as f32, i.dy.signum() as f32);
-        let pointing = unit(i.ax.signum() as f32, i.ay.signum() as f32);
+        let mut pointing = unit(i.ax.signum() as f32, i.ay.signum() as f32);
+        if pointing == (0., 0.)
+            && let Some((x, y)) = i.pointer_aim
+            && x.is_finite()
+            && y.is_finite()
+            && x.hypot(y) > 1.0
+        {
+            pointing = unit(x, y);
+        }
         if pointing != (0., 0.) {
             self.aim_manual = pointing;
         } else if movement != (0., 0.) && (!i.fire || self.auto_aim) {
@@ -1537,7 +1566,9 @@ impl Run {
                 }
             }
         }
-        if i.fire && self.shot_cd == 0 && self.dodge == 0 {
+        let selected_melee = self.selected_melee();
+        let suppress_ranged = self.melee_frame(selected_melee, i);
+        if i.fire && !suppress_ranged && self.shot_cd == 0 && self.dodge == 0 {
             self.attack_count = self.attack_count.saturating_add(1);
             let gun_id = self.active_gun_id();
             self.shoot(self.aim, s, false, gun_id);

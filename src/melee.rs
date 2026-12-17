@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Experimental keyboard melee simulation; nothing equips a melee tool yet.
+//! Timing-based mining tools with fixed commitment, reach, and recovery.
 use super::*;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -128,19 +128,19 @@ pub const MELEE: [MeleeSpec; 8] = [
 ];
 
 impl MeleeId {
+    pub const ALL: [Self; 8] = [
+        Self::RushDrill,
+        Self::Damper,
+        Self::ChainHook,
+        Self::Flywheel,
+        Self::Clamp,
+        Self::Quencher,
+        Self::Ram,
+        Self::FanTooth,
+    ];
+
     pub fn from_index(index: u16) -> Option<Self> {
-        [
-            Self::RushDrill,
-            Self::Damper,
-            Self::ChainHook,
-            Self::Flywheel,
-            Self::Clamp,
-            Self::Quencher,
-            Self::Ram,
-            Self::FanTooth,
-        ]
-        .get(index as usize)
-        .copied()
+        Self::ALL.get(index as usize).copied()
     }
     pub fn spec(self) -> &'static MeleeSpec {
         &MELEE[self as usize]

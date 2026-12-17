@@ -62,6 +62,7 @@ struct ArenaPlay {
     difficulty_progress: DifficultyProgress,
     loadout: u8,
     loadout_menu: Option<usize>,
+    melee_depot: melee_depot::Depot,
     last_permit: Option<u8>,
     resumed_checkpoint: bool,
     difficulty_choice: u8,
@@ -132,6 +133,7 @@ fn home(p: &mut ArenaPlay, message: Option<&'static str>) {
     p.story_save_error = false;
     p.watching = Observation::default();
     p.loadout_menu = None;
+    p.melee_depot.close();
     p.bag_open = false;
     p.bag_drag = None;
     p.bench_drag = None;
@@ -361,6 +363,7 @@ fn start_full_game(p: &mut ArenaPlay) -> std::io::Result<()> {
     p.story_save_error = false;
     p.loadout = 0;
     p.loadout_menu = None;
+    p.melee_depot = melee_depot::Depot::default();
     p.last_permit = None;
     p.resumed_checkpoint = false;
     p.difficulty_progress = DifficultyProgress::default();
@@ -469,6 +472,9 @@ fn enter_run(p: &mut ArenaPlay, act: TownAction, write_checkpoint: bool) {
     p.bag_drag = None;
     p.bench_drag = None;
     p.town_drag = None;
+    p.melee_depot.close();
+    p.run.melee_loadout = p.melee_depot.equipped;
+    p.run.melee_active = false;
     p.resumed_checkpoint = act == TownAction::Resume;
     p.last_permit = None;
     p.payout = false;
@@ -1252,6 +1258,7 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         .and_then(|p| std::fs::read_to_string(p.with_file_name(ACT_THREE_FILE)).ok())
         .and_then(|contents| Roster::decode(&contents))
         .unwrap_or_default();
+    let melee_depot = melee_depot::Depot::load(file.as_deref());
     Ok(ArenaPlay {
         data_root,
         run: Run::new(),
@@ -1283,6 +1290,7 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         difficulty_progress,
         loadout,
         loadout_menu: None,
+        melee_depot,
         last_permit: None,
         resumed_checkpoint: false,
         difficulty_choice: 1,
@@ -1660,6 +1668,18 @@ fn update(
     p.run.auto_aim = p.options.auto_aim;
     p.run.show_target = p.options.target_marker;
     p.run.ui_hints = p.options.hints;
+    if p.home
+        && melee_depot::controls(
+            &mut p,
+            keys.just_pressed(KeyL),
+            keys.just_pressed(Escape),
+            enter,
+            menu_dir,
+            pointer,
+        )
+    {
+        return;
+    }
     if p.home && field_loadout::controls(&mut p, &keys, enter) {
         return;
     }
@@ -1878,6 +1898,7 @@ fn update(
         p.pulse.weapon_shift = 1;
     }
     if p.run.mode == Mode::Fight {
+        p.pulse.melee_toggle |= keys.just_pressed(KeyY);
         if let Some(index) = [KeyQ, KeyE, Digit1, Digit2, Digit3]
             .into_iter()
             .position(|k| keys.just_pressed(k))
@@ -1967,8 +1988,12 @@ fn update(
             p.cues.push("forge-dash");
         }
         if p.run.attack_count != old_fire {
-            let cue = ["forge-impulse", "forge-fan", "forge-drill"]
-                [sparkshaft::gun_catalog::GUNS[p.run.active_gun_id()].chassis];
+            let cue = if p.run.selected_melee().is_some() {
+                "dash"
+            } else {
+                ["forge-impulse", "forge-fan", "forge-drill"]
+                    [sparkshaft::gun_catalog::GUNS[p.run.active_gun_id()].chassis]
+            };
             p.cues.push(cue);
         }
         if old_kills < p.run.kills {
@@ -2850,6 +2875,7 @@ fn compose(
             crate::field_guide::paint(out, guide);
         } else if !p.settings_open && p.difficulty_open.is_none() {
             field_loadout::paint(out, &p);
+            melee_depot::paint(out, &p);
             if let Some(page) = p.story_page {
                 if matches!(
                     page,
@@ -3387,6 +3413,9 @@ mod inventory_pointer;
 
 #[path = "inventory_smoke.rs"]
 mod inventory_smoke;
+
+#[path = "melee_depot.rs"]
+mod melee_depot;
 
 #[cfg(test)]
 mod story_input_tests {

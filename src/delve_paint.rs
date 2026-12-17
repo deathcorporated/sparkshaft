@@ -416,21 +416,26 @@ fn hud(c: &mut Canvas<'_>, r: &Run) {
         format!("{:02}/48", r.room + 1)
     };
     c.t(&room_text, 254, 7, 1, PAPER);
-    crate::ui_icons::draw(
-        c.0,
-        crate::ui_icons::Icon::Gun(r.active_gun_id()),
-        315,
-        7,
-        1,
-        false,
-    );
-    c.fit(
-        sparkshaft::gun_catalog::GUNS[r.active_gun_id()].name,
-        326,
-        7,
-        9,
-        GOLD,
-    );
+    if let Some(tool) = r.selected_melee() {
+        crate::melee_paint::draw(c.0, tool, (309., 11.), (1., 0.));
+        c.fit(tool.spec().name, 326, 7, 9, GOLD);
+    } else {
+        crate::ui_icons::draw(
+            c.0,
+            crate::ui_icons::Icon::Gun(r.active_gun_id()),
+            315,
+            7,
+            1,
+            false,
+        );
+        c.fit(
+            sparkshaft::gun_catalog::GUNS[r.active_gun_id()].name,
+            326,
+            7,
+            9,
+            GOLD,
+        );
+    }
     c.t(
         &format!("МОДУЛИ {:02}", r.build.owned_count()),
         254,
@@ -438,7 +443,17 @@ fn hud(c: &mut Canvas<'_>, r: &Run) {
         1,
         ICE,
     );
-    c.t("TAB", 350, 19, 1, MUTE);
+    c.t(
+        if r.selected_melee().is_some() {
+            "БЛИЖ."
+        } else {
+            "TAB"
+        },
+        350,
+        19,
+        1,
+        MUTE,
+    );
     for (slot, active) in r.hero.worn.iter().enumerate() {
         if let Some(i) = active {
             crate::ui_icons::draw(
@@ -1816,7 +1831,19 @@ pub fn paint_adjusted(out: &mut [u8], r: &Run, reduced: bool) {
         r.px + r.aim.0 * (7. - back) + r.aim.1 * 4.,
         r.py + r.aim.1 * (7. - back) - r.aim.0 * 4.,
     );
-    if r.active_gun_id() < 3 {
+    if let Some(tool) = r.selected_melee() {
+        let pose = r.melee.pose();
+        let dir = pose.map_or(r.aim, |p| p.aim);
+        let grip = (
+            r.px + dir.0 * 6. + dir.1 * 3.,
+            r.py + dir.1 * 6. - dir.0 * 3.,
+        );
+        crate::melee_paint::draw(c.0, tool, grip, dir);
+        if let Some(pose) = pose {
+            // Phase outlines encode a different shape even with reduced flashes.
+            crate::melee_paint::telegraph(c.0, (r.px, r.py), pose);
+        }
+    } else if r.active_gun_id() < 3 {
         gun_model(r, None).draw(c.0, held, r.aim, 0.66, true);
     } else {
         crate::gun_texture::draw(
@@ -1838,7 +1865,7 @@ pub fn paint_adjusted(out: &mut [u8], r: &Run, reduced: bool) {
             true,
         );
     }
-    if !reduced && r.recoil >= 5 {
+    if !reduced && r.selected_melee().is_none() && r.recoil >= 5 {
         let x = (held.0 + r.aim.0 * 15.0) as i32;
         let y = (held.1 + r.aim.1 * 15.0) as i32;
         if (59..201).contains(&y) {

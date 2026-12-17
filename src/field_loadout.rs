@@ -19,7 +19,7 @@ pub(super) fn prepare(run: &mut Run, id: u8, progress: DifficultyProgress) {
     run.equip_expedition_tool(Tool::for_tier(id));
 }
 
-fn free_walk(p: &ArenaPlay) -> bool {
+pub(super) fn free_walk(p: &ArenaPlay) -> bool {
     let t = &p.town;
     p.home
         && t.dialog.is_none()
