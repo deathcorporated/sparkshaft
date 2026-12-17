@@ -2,9 +2,13 @@
 //! A small relief vocabulary for the native HUD. Color is supplementary;
 //! every item is recognizable as a 7×7 monochrome pixel stamp.
 
+#[path = "spell_portraits.rs"]
+mod spell_portraits;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Icon {
     Spell(usize),
+    SpellId(u16),
     Gun(usize),
     Relic(usize),
     Artifact(usize),
@@ -221,6 +225,7 @@ const STAMINA: Glyph = art!(
 
 fn spec(icon: Icon) -> Option<(Glyph, [u8; 3])> {
     let paint = match icon {
+        Icon::SpellId(_) => return None,
         Icon::Spell(i) => (*SPELLS.get(i)?, [120, 214, 248]),
         Icon::Gun(i) => (*GUNS.get(i)?, [244, 202, 132]),
         Icon::Relic(i) => (
@@ -259,6 +264,17 @@ pub fn draw(out: &mut [u8], icon: Icon, x: i32, y: i32, scale: i32, muted: bool)
     }
     if !(-SIZE * scale..384).contains(&x) || !(-SIZE * scale..216).contains(&y) {
         return;
+    }
+    match icon {
+        Icon::SpellId(id) => {
+            spell_portraits::draw(out, usize::from(id), false, x, y, scale, muted);
+            return;
+        }
+        Icon::Relic(id) => {
+            spell_portraits::draw(out, id, true, x, y, scale, muted);
+            return;
+        }
+        _ => {}
     }
     let Some((rows, hue)) = spec(icon) else {
         return;

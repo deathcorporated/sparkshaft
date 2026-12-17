@@ -168,9 +168,7 @@ fn schools(c: &mut Canvas<'_>, h: &Town) {
         c.r(26, y, 332, 16, if active { 0x44404f } else { 0x2d2736 });
         c.r(26, y, 2, 16, if active { tone } else { 0x684d58 });
         let id = (i * 30) as u16;
-        if let Some(s) = spell(id) {
-            ui_icons::draw(c.0, Icon::Spell(s.icon as usize), 35, y + 4, 1, false);
-        }
+        ui_icons::draw(c.0, Icon::SpellId(id), 35, y + 4, 1, false);
         c.fit(
             &format!("{} {}", i + 1, SCHOOLS[i]),
             50,
@@ -237,8 +235,8 @@ fn grimoire(c: &mut Canvas<'_>, h: &Town, school: usize) {
             11,
             if *cell == Some(id) { GOLD } else { 0x614d59 },
         );
-        if let Some(p) = cell.and_then(spell) {
-            ui_icons::draw(c.0, Icon::Spell(p.icon as usize), x + 7, y + 2, 1, false);
+        if let Some(id) = *cell {
+            ui_icons::draw(c.0, Icon::SpellId(id), x + 7, y + 2, 1, false);
         } else {
             c.r(x + 8, y + 5, 5, 1, 0x6a6774);
         }
@@ -264,14 +262,7 @@ fn grimoire(c: &mut Canvas<'_>, h: &Town, school: usize) {
             if is_selected { 0x44404f } else { 0x2d2736 },
         );
         c.r(25, y, 2, 16, if is_selected { tone } else { 0x684d58 });
-        ui_icons::draw(
-            c.0,
-            Icon::Spell(s.icon as usize),
-            33,
-            y + 4,
-            1,
-            !eligible || gone,
-        );
+        ui_icons::draw(c.0, Icon::SpellId(sid), 33, y + 4, 1, !eligible || gone);
         c.fit(
             s.name,
             46,
@@ -352,8 +343,8 @@ fn grimoire(c: &mut Canvas<'_>, h: &Town, school: usize) {
         c.r(x, 178, 63, 12, if focus { 0x53434e } else { 0x302a39 });
         c.border(x, 178, 63, 12, if focus { GOLD } else { 0x6b515b });
         c.t(KEYS[slot], x + 4, 181, 1, if focus { GOLD } else { PAPER });
-        if let Some(s) = cell.and_then(spell) {
-            ui_icons::draw(c.0, Icon::Spell(s.icon as usize), x + 14, 180, 1, false);
+        if let Some((id, s)) = cell.and_then(|id| spell(id).map(|s| (id, s))) {
+            ui_icons::draw(c.0, Icon::SpellId(id), x + 14, 180, 1, false);
             c.fit(s.name, x + 24, 181, 6, if focus { PAPER } else { MUTE });
         } else {
             c.t("-", x + 17, 181, 1, MUTE);

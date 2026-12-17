@@ -1326,11 +1326,8 @@ fn spells(c: &mut Canvas<'_>, r: &Run) {
     c.r(0, 204, W, 12, INK);
     for (i, key) in SPELL_KEYS.iter().enumerate() {
         let x = 6 + i as i32 * 75;
-        let spec = r
-            .spellbook
-            .and_then(|book| book[i])
-            .and_then(sparkshaft::magic_catalog::spell);
-        let id = spec.map_or(i, |s| s.icon as usize);
+        let id = r.spellbook.and_then(|book| book[i]);
+        let spec = id.and_then(sparkshaft::magic_catalog::spell);
         let label = spec.map_or(
             if r.spellbook.is_some() {
                 "ПУСТО"
@@ -1353,14 +1350,13 @@ fn spells(c: &mut Canvas<'_>, r: &Run) {
         c.r(x, 205, 72, 10, if unlocked { 0x242431 } else { DARK });
         c.r(x, 205, 9, 10, if unlocked { 0x42565a } else { 0x322d3e });
         c.t(key, x + 2, 207, 1, col);
-        crate::ui_icons::draw(
-            c.0,
-            crate::ui_icons::Icon::Spell(id),
-            x + 11,
-            206,
-            1,
-            !unlocked,
-        );
+        if let Some(icon) = id.map(crate::ui_icons::Icon::SpellId).or_else(|| {
+            r.spellbook
+                .is_none()
+                .then_some(crate::ui_icons::Icon::Spell(i))
+        }) {
+            crate::ui_icons::draw(c.0, icon, x + 11, 206, 1, !unlocked);
+        }
         if cd > 0 && unlocked {
             c.fit(label, x + 21, 207, 6, col);
             c.t(&format!("{}", cd.div_ceil(60)), x + 60, 207, 1, PAPER);
