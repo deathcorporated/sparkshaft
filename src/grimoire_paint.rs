@@ -327,12 +327,14 @@ fn grimoire(c: &mut Canvas<'_>, h: &Town, school: usize) {
         } else {
             "СУМКА ПОЛНА".to_owned()
         };
-        c.fit(s.name, 220, 108, 23, GOLD);
-        c.wrap(s.desc, 220, 114, 23, 3, PAPER);
+        // The spell grid's lower row ends at y=112. Keep the name and
+        // three nine-pixel description lines beneath it and above the hotbar.
+        c.fit(s.name, 220, 114, 23, GOLD);
+        c.wrap(s.desc, 220, 123, 23, 3, PAPER);
         c.fit(
             &format!("РАНГ {} / ВЫНОСЛ. {}", s.tier, s.cost),
             220,
-            143,
+            150,
             23,
             ICE,
         );
@@ -343,11 +345,11 @@ fn grimoire(c: &mut Canvas<'_>, h: &Town, school: usize) {
                 s.radius as u32
             ),
             220,
-            153,
+            160,
             23,
             MUTE,
         );
-        c.fit(&label, 220, 165, 23, tone);
+        c.fit(&label, 220, 169, 23, tone);
     }
 
     for (slot, cell) in h.hero.slots.iter().enumerate() {

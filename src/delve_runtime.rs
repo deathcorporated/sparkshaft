@@ -92,6 +92,7 @@ struct ArenaPlay {
     settings_selected: usize,
     arcade_smoke: bool,
     inventory_smoke: bool,
+    update_smoke: bool,
     permits_smoke: bool,
     aim_smoke: bool,
     feedback_smoke: bool,
@@ -1119,6 +1120,7 @@ fn settings_update(
     p: &mut ArenaPlay,
     keys: &ButtonInput<KeyCode>,
     windows: &mut Query<&mut Window, With<PrimaryWindow>>,
+    screen: Option<(u32, u32)>,
 ) {
     use KeyCode::*;
     let nav = keys.any_just_pressed([ArrowDown, KeyS]) as i8
@@ -1147,8 +1149,8 @@ fn settings_update(
                 window.mode = window_mode(next.fullscreen);
             }
             if !next.fullscreen && (old.window_scale != next.window_scale || old.fullscreen) {
-                let scale = f32::from(next.window_scale);
-                window.resolution.set(384. * scale, 216. * scale);
+                let (w, h) = preferred_pixels(next.window_scale, screen);
+                window.resolution.set_physical_resolution(w, h);
             }
         }
     }
@@ -1164,11 +1166,13 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
     let aim_smoke = args.iter().any(|a| a == "--aim-render-smoke");
     let arcade_smoke = args.iter().any(|a| a == "--arcade-render-smoke");
     let inventory_smoke = args.iter().any(|a| a == "--inventory-render-smoke");
+    let update_smoke = args.iter().any(|a| a == "--update-render-smoke");
     let permits_smoke = args.iter().any(|a| a == "--permits-render-smoke");
     let feedback_smoke = args.iter().any(|a| a == "--feedback-render-smoke");
     let smoke = feedback_smoke
         || arcade_smoke
         || inventory_smoke
+        || update_smoke
         || permits_smoke
         || aim_smoke
         || town_smoke
@@ -1319,6 +1323,7 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         grimoire_smoke,
         arcade_smoke,
         inventory_smoke,
+        update_smoke,
         permits_smoke,
         aim_smoke,
         feedback_smoke,
@@ -1361,7 +1366,7 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
 pub fn run(args: &[String]) {
     if args.iter().any(|a| a == "--help") {
         println!(
-            "Искрошахта · Подземные узлы\nWASD движение | стрелки прицел | J огонь с автоприцелом | Space рывок | Tab/R оружие | Q E 1 2 3 способности\nEnter в город | F говорить / верстак | V аптечка | G снаряжение | L стойка / Y ближний бой | O настройки, C клавиши\n--classic: платформенный режим 0.2 | --arena-render-smoke / --town-render-smoke / --descent-render-smoke / --arcade-render-smoke / --permits-render-smoke / --inventory-render-smoke: автопрогон"
+            "Искрошахта · Подземные узлы\nWASD движение | стрелки прицел | J огонь с автоприцелом | Space рывок | Tab/R оружие | Q E 1 2 3 способности\nEnter в город | F говорить / верстак | V аптечка | G снаряжение | L стойка / Y ближний бой | O настройки, C клавиши\n--classic: платформенный режим 0.2 | --arena-render-smoke / --town-render-smoke / --descent-render-smoke / --arcade-render-smoke / --permits-render-smoke / --inventory-render-smoke / --update-render-smoke: автопрогон"
         );
         return;
     }
@@ -1414,7 +1419,7 @@ pub fn run(args: &[String]) {
         app.add_plugins(plugins);
     }
     if !smoke {
-        app.add_systems(Update, choose_pixel_window);
+        app.add_systems(Update, choose_preferred_window);
     }
     app.insert_resource(play)
         .add_systems(Startup, setup)
@@ -1422,6 +1427,37 @@ pub fn run(args: &[String]) {
     #[cfg(feature = "sound")]
     app.add_systems(Update, sound.after(update));
     app.run();
+}
+
+fn preferred_pixels(scale: u8, screen: Option<(u32, u32)>) -> (u32, u32) {
+    let preferred = u32::from(scale.clamp(2, 4));
+    let actual = screen.map_or(preferred, |(w, h)| {
+        preferred.min(hi_canvas::fit_window(w, h).0 / 384)
+    });
+    (384 * actual, 216 * actual)
+}
+
+fn choose_preferred_window(
+    p: Res<ArenaPlay>,
+    monitors: Query<&Monitor, With<PrimaryMonitor>>,
+    mut windows: Query<&mut Window, With<PrimaryWindow>>,
+    mut chosen: Local<bool>,
+) {
+    if *chosen {
+        return;
+    }
+    let (Ok(monitor), Ok(mut window)) = (monitors.single(), windows.single_mut()) else {
+        return;
+    };
+    if window.mode != WindowMode::Windowed {
+        return;
+    }
+    let (w, h) = preferred_pixels(
+        p.options.window_scale,
+        Some((monitor.physical_width, monitor.physical_height)),
+    );
+    window.resolution.set_physical_resolution(w, h);
+    *chosen = true;
 }
 
 pub(crate) fn choose_pixel_window(
@@ -1513,11 +1549,14 @@ fn update(
     time: Res<Time>,
     mut exit: MessageWriter<AppExit>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
+    monitors: Query<&Monitor, With<PrimaryMonitor>>,
 ) {
     p.shot = None;
     p.cues.clear();
     if p.smoke {
-        if p.inventory_smoke {
+        if p.update_smoke {
+            update_smoke::advance(&mut p, &mut exit);
+        } else if p.inventory_smoke {
             inventory_smoke::advance(&mut p, &mut exit);
         } else if p.permits_smoke {
             permits_smoke::advance(&mut p, &mut exit);
@@ -1619,7 +1658,11 @@ fn update(
     }
     if p.settings_open {
         let q = &mut *p;
-        settings_update(q, &keys, &mut windows);
+        let screen = monitors
+            .single()
+            .ok()
+            .map(|m| (m.physical_width, m.physical_height));
+        settings_update(q, &keys, &mut windows, screen);
         return;
     }
     if let Some(scope) = p.difficulty_open {
@@ -3356,6 +3399,13 @@ mod tests {
         assert!(settings_keys(&mut opts, &mut row, 1, 0, true));
         assert!(!opts.hints);
         assert!(settings_keys(&mut opts, &mut row, 1, 0, true));
+        assert!(opts.mouse_combat);
+        assert!(settings_keys(&mut opts, &mut row, 1, -1, false));
+        assert_eq!(opts.window_scale, 2);
+        assert_eq!(preferred_pixels(4, Some((1366, 768))), (1152, 648));
+        assert_eq!(preferred_pixels(2, Some((1920, 1080))), (768, 432));
+        assert!(!settings_keys(&mut opts, &mut row, 1, 0, true));
+        assert!(settings_keys(&mut opts, &mut row, 1, 0, true));
         assert_eq!(opts, initial);
         assert_eq!(window_mode(opts.fullscreen), WindowMode::Windowed);
     }
@@ -3712,3 +3762,10 @@ mod story_input_tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "update_013_qa.rs"]
+mod update_013_qa;
+
+#[path = "update_smoke.rs"]
+mod update_smoke;
