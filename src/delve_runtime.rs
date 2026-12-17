@@ -3190,7 +3190,7 @@ fn compose(
             field_loadout::paint(out, &p);
             melee_depot::paint(out, &p);
             if let Some(battle) = &p.story_battle {
-                story_act_paint::battle(out, battle, p.story_save_error);
+                story_act_paint::battle(out, battle, &p.run, p.story_save_error);
             } else if let Some(page) = p.story_page {
                 // Keep the speaker and place in view, but mute the old NPC
                 // prompts while the story modal owns keyboard focus.
@@ -3932,6 +3932,95 @@ mod story_input_tests {
             assert!(!dir.join(crate::save_slots::ARENA).exists());
             std::fs::remove_dir_all(dir).unwrap();
         }
+    }
+    #[test]
+    fn optional_battles_keep_old_run_and_roundtrip_their_separate_progress() {
+        use sparkshaft::story_act::Witness;
+        let args = ["sparkshaft".to_string()];
+        let root = std::env::temp_dir().join(format!("sparkshaft-story45-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut p = load_play(&args, Some(root.clone())).unwrap();
+        assert!(set_story(&mut p, StoryAct::Resolved(StoryChoice::KeepIt)));
+        assert!(set_relay(&mut p, Relay::Reported));
+        assert!(set_roster(
+            &mut p,
+            Roster::Warned(Witness::Lamp, Recipient::Sonya)
+        ));
+        let mut old = Run::default();
+        old.resume_seeded(0, 0, 1, 234);
+        old.mode = Mode::Fork;
+        old.hp = 3;
+        old.kills = 12;
+        let snapshot = checkpoint(&old);
+        super::super::save_to(&root.join(crate::save_slots::ARENA), &snapshot).unwrap();
+        p.run = old;
+        for episode in [Episode::Echo, Episode::Outpost] {
+            assert!(tap(&mut p, KeyCode::KeyF));
+            assert!(
+                matches!(p.story_page, Some(StoryPage::BattleOffer(case)) if case.episode == episode)
+            );
+            assert!(tap(&mut p, KeyCode::Enter));
+            assert!(p.cues.contains(&"story-signal"));
+            assert_eq!(
+                p.run.trial,
+                Some(sparkshaft::story_expeditions::STORY_TRIAL)
+            );
+            let mut escape = ButtonInput::default();
+            escape.press(KeyCode::Escape);
+            assert!(battle_controls(&mut p, &escape, false, 1. / 60.));
+            assert_eq!(checkpoint(&p.run), snapshot);
+            assert!(!root.join(episode.file()).exists());
+
+            assert!(tap(&mut p, KeyCode::KeyF));
+            assert!(tap(&mut p, KeyCode::Enter));
+            let case = p.story_battle.as_ref().unwrap().case;
+            let (x, y) = case.scene_spot();
+            (p.run.px, p.run.py) = (x as f32, y as f32);
+            p.run
+                .enemies
+                .truncate(if episode == Episode::Outpost { 1 } else { 0 });
+            assert!(battle_controls(
+                &mut p,
+                &ButtonInput::default(),
+                false,
+                1. / 60.
+            ));
+            p.run.enemies.clear();
+            assert!(battle_controls(
+                &mut p,
+                &ButtonInput::default(),
+                false,
+                1. / 60.
+            ));
+            assert_eq!(p.story_battle.as_ref().unwrap().phase, StoryPhase::Won);
+            assert!(
+                episode.completed(&std::fs::read_to_string(root.join(episode.file())).unwrap())
+            );
+            let mut frame = vec![0; crate::hi_canvas::WIDTH * crate::hi_canvas::HEIGHT * 4];
+            story_act_paint::battle(&mut frame, p.story_battle.as_ref().unwrap(), &p.run, false);
+            assert!(
+                frame
+                    .chunks_exact(4)
+                    .any(|px| px == [0xe6, 0xbe, 0x80, 255])
+            );
+            assert!(battle_controls(
+                &mut p,
+                &ButtonInput::default(),
+                true,
+                1. / 60.
+            ));
+            assert_eq!(checkpoint(&p.run), snapshot);
+            assert_eq!(
+                std::fs::read_to_string(root.join(crate::save_slots::ARENA)).unwrap(),
+                snapshot
+            );
+        }
+        assert!(available_battle(&p).is_none());
+        assert_eq!(
+            load_play(&args, Some(root.clone())).unwrap().story_exp,
+            p.story_exp
+        );
+        std::fs::remove_dir_all(root).unwrap();
     }
 }
 

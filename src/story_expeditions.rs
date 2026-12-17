@@ -231,3 +231,109 @@ impl Battle {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn steer(b: &mut Battle, r: &mut Run, waypoint: (i32, i32)) {
+        for _ in 0..180 {
+            let (dx, dy) = (waypoint.0 as f32 - r.px, waypoint.1 as f32 - r.py);
+            if dx.abs() <= 3. && dy.abs() <= 3. {
+                return;
+            }
+            b.step(
+                r,
+                Input {
+                    dx: if dx.abs() > 3. { dx.signum() as i8 } else { 0 },
+                    dy: if dy.abs() > 3. { dy.signum() as i8 } else { 0 },
+                    ..Input::default()
+                },
+            );
+        }
+        assert!(
+            near(r, waypoint, 19.),
+            "walk stopped at ({}, {})",
+            r.px,
+            r.py
+        );
+    }
+
+    #[test]
+    fn echo_requires_clear_then_physical_inspection_and_encodes_its_own_completion() {
+        for (witness, recipient) in [
+            (Witness::Print, Recipient::Sonya),
+            (Witness::Lamp, Recipient::Foma),
+        ] {
+            let case = Case {
+                episode: Episode::Echo,
+                witness,
+                recipient,
+            };
+            let (mut b, mut r) = Battle::start(case);
+            assert_eq!(r.enemies.len(), 3);
+            assert_eq!(b.phase, Phase::Sweep);
+            // Exercise actual shot/collision updates before speeding up the test.
+            r.enemies[0].x = 192.;
+            r.enemies[0].y = 153.;
+            let original = r.enemies[0].hp;
+            for _ in 0..40 {
+                b.step(
+                    &mut r,
+                    Input {
+                        ax: 0,
+                        ay: -1,
+                        fire: true,
+                        ..Input::default()
+                    },
+                );
+            }
+            assert!(r.enemies[0].hp < original);
+            r.enemies.clear();
+            b.step(&mut r, Input::default());
+            assert_eq!(b.phase, Phase::Inspect);
+            assert_eq!(r.mode, Mode::Fight);
+            steer(&mut b, &mut r, (192, 82));
+            steer(&mut b, &mut r, case.scene_spot());
+            assert_eq!(b.phase, Phase::Won);
+            assert!(Episode::Echo.completed(Episode::Echo.encode()));
+            assert!(!Episode::Outpost.completed(Episode::Echo.encode()));
+        }
+    }
+
+    #[test]
+    fn outpost_guard_stays_shielded_until_the_physical_pad_is_reached() {
+        for recipient in [Recipient::Sonya, Recipient::Foma] {
+            let case = Case {
+                episode: Episode::Outpost,
+                witness: Witness::Lamp,
+                recipient,
+            };
+            let (mut b, mut r) = Battle::start(case);
+            r.enemies.truncate(1);
+            r.enemies[0].x = 192.;
+            r.enemies[0].y = 151.;
+            for _ in 0..30 {
+                b.step(
+                    &mut r,
+                    Input {
+                        ax: 0,
+                        ay: -1,
+                        fire: true,
+                        ..Input::default()
+                    },
+                );
+            }
+            assert_ne!(r.attack_count, 0);
+            assert!(r.enemies[0].hp > 1000);
+            assert_eq!(b.phase, Phase::Shielded);
+            steer(&mut b, &mut r, (192, 82));
+            steer(&mut b, &mut r, case.scene_spot());
+            assert_eq!(b.phase, Phase::Grounded);
+            assert_eq!(r.enemies[0].max_hp, 12);
+            r.enemies.clear();
+            b.step(&mut r, Input::default());
+            assert_eq!(b.phase, Phase::Won);
+        }
+    }
+}

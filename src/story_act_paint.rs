@@ -443,7 +443,12 @@ pub fn battle_offer(out: &mut [u8], case: sparkshaft::story_expeditions::Case) {
     card(out, 83, case.title(), body);
 }
 
-pub fn battle(out: &mut [u8], fight: &sparkshaft::story_expeditions::Battle, error: bool) {
+pub fn battle(
+    out: &mut [u8],
+    fight: &sparkshaft::story_expeditions::Battle,
+    run: &sparkshaft::delve::Run,
+    error: bool,
+) {
     use sparkshaft::story_expeditions::{Episode, Phase};
     let (x, y) = fight.case.scene_spot();
     let portal = matches!(fight.phase, Phase::Shielded | Phase::Grounded);
@@ -460,7 +465,41 @@ pub fn battle(out: &mut [u8], fight: &sparkshaft::story_expeditions::Battle, err
         }
     } else {
         rect(out, x - 35, y - 2, 70, 2, 0x704f38);
-        rect(out, x - 8, y - 3, 16, 4, power);
+        if fight.phase == Phase::Won {
+            rect(out, x - 5, y - 4, 10, 6, 0x152932);
+            rect(out, x - 8, y - 6, 3, 7, power);
+        } else {
+            rect(out, x - 8, y - 3, 16, 4, power);
+        }
+    }
+    if let Some(guard) = run.enemies.first().filter(|e| portal && e.hp > 0) {
+        let (gx, gy) = (guard.x as i32, guard.y as i32);
+        if fight.phase == Phase::Shielded {
+            // Square brackets and a diagonal plate make the shield legible
+            // independently of colour. No flashing or effect intensity change.
+            for side in [-1, 1] {
+                let edge = gx + side * 15;
+                rect(out, edge, gy - 8, 2, 16, power);
+                rect(
+                    out,
+                    if side < 0 { edge } else { edge - 3 },
+                    gy - 8,
+                    5,
+                    2,
+                    power,
+                );
+                rect(
+                    out,
+                    if side < 0 { edge } else { edge - 3 },
+                    gy + 6,
+                    5,
+                    2,
+                    power,
+                );
+            }
+            rect(out, gx - 3, gy - 15, 7, 4, 0x3c585a);
+        }
+        font::label(out, "ОБРАТЧИК", gx.saturating_sub(23), gy + 13, 1, PAPER);
     }
     let line: &[&str] = if error {
         &[
