@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Brass-framed, keyboard-first title and expedition controls.
 use crate::font;
+use sparkshaft::difficulty_progress::DifficultyProgress;
 
 const W: usize = 384;
 const H: usize = 216;
@@ -93,6 +94,7 @@ pub fn difficulty(
     confirm: bool,
     full: bool,
     failed: bool,
+    progress: &DifficultyProgress,
 ) {
     if out.len() < W * H * 4 {
         return;
@@ -106,16 +108,41 @@ pub fn difficulty(
     for n in 1..=9 {
         let x = 35 + usize::from(n - 1) * 35;
         let active = n == selected;
+        let locked = !progress.unlocked(n);
+        let cleared = progress.cleared(n);
         c.rect(x, 60, 33, 24, if active { ICE } else { BRASS });
         c.rect(x + 1, 61, 31, 22, if active { STEEL } else { INK });
         c.label(
-            x + 12,
+            x + 3,
             65,
             &(char::from(b'0' + n)).to_string(),
             2,
-            if active { ICE } else { PAPER },
+            if locked {
+                MUTE
+            } else if active {
+                ICE
+            } else {
+                PAPER
+            },
         );
+        if locked {
+            c.rect(x + 20, 70, 8, 6, MUTE);
+            c.rect(x + 22, 67, 4, 4, MUTE);
+            c.rect(x + 23, 68, 2, 2, INK);
+            c.rect(x + 23, 72, 2, 2, INK);
+        } else if cleared {
+            c.rect(x + 20, 68, 7, 6, GOLD);
+            c.rect(x + 22, 75, 3, 2, GOLD);
+            c.rect(x + 21, 77, 5, 1, GOLD);
+        }
     }
+    c.label(
+        35,
+        86,
+        "ФИНАЛ НА ПРЕДЫДУЩЕЙ СЛОЖНОСТИ СНИМАЕТ ЗАМОК",
+        1,
+        PAPER,
+    );
 
     let hazards = [
         (1, "1-3: БОЛЬШЕ ВРАГОВ, ЗДОРОВЬЯ И УРОНА"),
@@ -125,7 +152,7 @@ pub fn difficulty(
         (9, "9: ГРАВИТАЦИОННОЕ ПРИТЯЖЕНИЕ"),
     ];
     for (index, (threshold, caption)) in hazards.into_iter().enumerate() {
-        let y = 93 + index * 12;
+        let y = 97 + index * 11;
         let active = selected >= threshold;
         c.rect(37, y + 2, 3, 3, if active { ICE } else { STEEL });
         c.label(46, y, caption, 1, if active { PAPER } else { MUTE });
@@ -175,6 +202,94 @@ pub fn difficulty(
     }
 }
 
+/// One signed entry in the town loadout manifest. Entry zero is always the
+/// base kit. The runtime enforces eligibility and owns actual equipment.
+pub struct ToolRow {
+    pub title: &'static str,
+    pub detail: &'static str,
+    pub unlocked: bool,
+}
+
+pub fn tools_hint(out: &mut [u8]) {
+    if out.len() < W * H * 4 {
+        return;
+    }
+    let mut c = Canvas(out);
+    c.rect(247, 191, 128, 10, INK);
+    c.label(249, 192, "G: ИНСТРУМЕНТЫ", 1, ICE);
+}
+
+pub fn tools(out: &mut [u8], selected: usize, equipped: usize, rows: &[ToolRow]) {
+    if out.len() < W * H * 4 {
+        return;
+    }
+    let mut c = Canvas(out);
+    c.plate(17, 19, 350, 178);
+    c.label(28, 31, "ДОПУСКИ И СНАРЯЖЕНИЕ", 2, GOLD);
+    c.label(
+        28,
+        51,
+        "ОДИН ИНСТРУМЕНТ НА ВЫЛАЗКУ. G В БОЮ: АКТИВАЦИЯ",
+        1,
+        PAPER,
+    );
+    for (i, row) in rows.iter().take(10).enumerate() {
+        let x = 28 + 171 * (i / 5);
+        let y = 64 + 15 * (i % 5);
+        if selected == i {
+            c.rect(x - 2, y - 3, 164, 13, STEEL);
+        }
+        let name: String = row.title.chars().take(21).collect();
+        let mark = if i == equipped {
+            "+"
+        } else if row.unlocked {
+            " "
+        } else {
+            "X"
+        };
+        c.label(x, y, mark, 1, GOLD);
+        c.label(x + 13, y, &name, 1, if row.unlocked { PAPER } else { MUTE });
+    }
+    if let Some(row) = rows.get(selected) {
+        for (line, text) in wrap_detail(row.detail, 51).into_iter().take(3).enumerate() {
+            c.label(
+                28,
+                143 + line * 9,
+                &text,
+                1,
+                if row.unlocked { ICE } else { PAPER },
+            );
+        }
+    }
+    c.label(
+        28,
+        181,
+        "СТРЕЛКИ: ВЫБОР   ENTER: НАДЕТЬ   G / ESC: НАЗАД",
+        1,
+        GOLD,
+    );
+}
+
+fn wrap_detail(text: &str, limit: usize) -> Vec<String> {
+    let mut result = vec![String::new()];
+    for word in text.split_whitespace() {
+        let row = result.last_mut().unwrap();
+        let n = word.chars().count();
+        if n > limit {
+            continue;
+        }
+        if row.is_empty() {
+            row.push_str(word);
+        } else if row.chars().count() + 1 + n <= limit {
+            row.push(' ');
+            row.push_str(word);
+        } else {
+            result.push(word.to_owned());
+        }
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,9 +307,33 @@ mod tests {
         let mut novice = backdrop.clone();
         let mut expert = backdrop.clone();
         let mut warning = backdrop.clone();
-        difficulty(&mut novice, 1, false, false, false, false);
-        difficulty(&mut expert, 9, false, false, false, false);
-        difficulty(&mut warning, 9, true, true, false, false);
+        difficulty(
+            &mut novice,
+            1,
+            false,
+            false,
+            false,
+            false,
+            &DifficultyProgress::default(),
+        );
+        difficulty(
+            &mut expert,
+            9,
+            false,
+            false,
+            false,
+            false,
+            &DifficultyProgress::default(),
+        );
+        difficulty(
+            &mut warning,
+            9,
+            true,
+            true,
+            false,
+            false,
+            &DifficultyProgress::default(),
+        );
         assert_ne!(novice, expert);
         assert_ne!(expert, warning);
         assert_eq!(&warning[..4], &backdrop[..4]);
