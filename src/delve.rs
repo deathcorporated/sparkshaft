@@ -32,6 +32,8 @@ mod feedback_flow;
 pub mod inventory_arena;
 #[path = "mech.rs"]
 pub mod mech;
+#[path = "ranged_wave_a.rs"]
+mod ranged_wave_a;
 #[path = "side_contour.rs"]
 pub mod side_contour;
 pub use arena_difficulty::Hazard;
@@ -1830,6 +1832,13 @@ impl Run {
         let age = match motion {
             Motion::Return => 104,
             Motion::Stall => 85,
+            Motion::Switchback | Motion::Glider => 50,
+            Motion::Dogleg
+            | Motion::Ratchet
+            | Motion::FaultPulse
+            | Motion::Fracture
+            | Motion::Skim => 60,
+            Motion::TimedPulse => 20,
             _ => [85, 33, 78][frame],
         };
         let bounce = s
@@ -2070,6 +2079,10 @@ impl Run {
             return true;
         }
         p.elapsed = p.elapsed.saturating_add(1);
+        if let Some(v) = ranged_wave_a::velocity(p) {
+            (p.vx, p.vy) = v;
+            return true;
+        }
         let d = match p.motion {
             Motion::Swerve => {
                 let d = rotate(p.heading, (p.elapsed as f32 * 0.21).sin() * 0.72);
@@ -2154,6 +2167,10 @@ impl Run {
             if !self.projectile_motion(&mut p) {
                 continue;
             }
+            if !p.hostile && p.motion == Motion::TimedPulse && p.elapsed == 11 {
+                self.area(p.x, p.y, 18., 2, None);
+                continue;
+            }
             if self.expedition_projectile(&mut p) {
                 continue;
             }
@@ -2168,6 +2185,26 @@ impl Run {
                 && !cx
                 && !cy;
             if wall_x || wall_y || cx || cy || corner {
+                if !p.hostile && !wall_x && !wall_y && (cx || cy || corner) {
+                    match p.motion {
+                        Motion::FaultPulse => {
+                            self.area(p.x, p.y, 21., 2, None);
+                            continue;
+                        }
+                        Motion::Fracture => {
+                            self.fracture_cover(&p, s, cx || corner, cy || corner);
+                            continue;
+                        }
+                        Motion::Skim if !p.bounced => {
+                            if ranged_wave_a::slide(&mut p, cx, cy, corner) {
+                                self.effect(p.x, p.y, 5., 9, 0);
+                                kept.push(p);
+                            }
+                            continue;
+                        }
+                        _ => {}
+                    }
+                }
                 if p.bounce == 0 {
                     match p.motion {
                         Motion::Burst => self.projectile_burst(&p, s, None),

@@ -28,6 +28,14 @@ fn motion_name(motion: Motion) -> &'static str {
         Motion::Reflect => "РИКОШЕТ",
         Motion::Burst => "ВЗРЫВ",
         Motion::Ghost => "СКВОЗЬ СТЕНЫ",
+        Motion::Switchback => "РЕВЕРС",
+        Motion::Dogleg => "СТУПЕНЬ",
+        Motion::Ratchet => "РИТМ",
+        Motion::TimedPulse => "ТАЙМЕР",
+        Motion::FaultPulse => "ЗАРЯД У СТЕНЫ",
+        Motion::Fracture => "СКОЛ",
+        Motion::Skim => "ВДОЛЬ ГРАНИ",
+        Motion::Glider => "ПЛАНЁР",
     }
 }
 

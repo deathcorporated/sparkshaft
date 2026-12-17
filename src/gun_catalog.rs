@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Thirty authored fantasy weapon blueprints. Relics and run modules are not
+//! Authored fantasy weapon blueprints. Relics and run modules are not
 //! weapons and never affect this count. A donated pattern combines with a
 //! blueprint's own volley; chips/relics layer independently through combat.
 
@@ -22,6 +22,22 @@ pub enum Motion {
     Burst,
     /// Passes through cover independently of run upgrades.
     Ghost,
+    /// Pauses, reverses along its original direction and travels past the shooter.
+    Switchback,
+    /// A short perpendicular leg changes the offset without teleporting.
+    Dogleg,
+    /// Repeated fast/slow steps, unlike a single Stall.
+    Ratchet,
+    /// Detonates after a fixed flight time, not when it hits something.
+    TimedPulse,
+    /// Discharges only against actual arena cover, never the outside rim.
+    FaultPulse,
+    /// Leaves two reflected paths after making contact with arena cover.
+    Fracture,
+    /// Continues parallel to the first cover it brushes.
+    Skim,
+    /// Loses forward speed and arcs down in screen-space, without chasing a target.
+    Glider,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -86,7 +102,7 @@ pub fn encode_slot(id: Option<GunId>) -> String {
     id.map_or_else(|| "-".into(), |id| id.to_string())
 }
 
-pub const GUNS: [GunSpec; 30] = [
+pub const GUNS: [GunSpec; 38] = [
     gun!("ИМПУЛЬС","Быстрый прямой одиночный выстрел.",0,0,13;
         ray(0.,0,Normal,1.0)),
     gun!("ВЕЕР","Прямой заряд и два боковых луча.",0,1,18;
@@ -155,6 +171,24 @@ pub const GUNS: [GunSpec; 30] = [
         ray(0.,0,Pierce,1.20),ray(-0.52,0,Reflect,1.),ray(0.52,0,Reflect,1.),
         ray(-0.24,9,Seek,1.04),ray(0.24,9,Seek,1.04),
         ray(-0.85,18,Return,0.94),ray(0.85,18,Return,0.94)),
+    // Wave A begins after the original IDs. Unlocks interleave with those older
+    // models so the new mechanics arrive during a run, not only after its finale.
+    gun!("КОНТРХОД","Замирает, разворачивается и простреливает путь позади точки выстрела.",7,0,26;
+        ray(0.,0,Switchback,1.0)),
+    gun!("КОЛЕНО","Заряд делает поперечный шаг и уходит по параллельной линии.",12,0,23;
+        ray(0.,0,Dogleg,1.04)),
+    gun!("ХРАПОВИК","Две дорожки ускоряются короткими рывками в разном такте.",16,1,29;
+        ray(-0.15,0,Ratchet,0.90),ray(0.13,5,Ratchet,0.90)),
+    gun!("СВЕЧА","Импульс разрывается по таймеру в воздухе; удар о стену его гасит.",20,0,31;
+        ray(0.,0,TimedPulse,0.93)),
+    gun!("ПЛИТА","Удар об укрытие даёт всплеск перед стеной; край комнаты его не запускает.",24,2,32;
+        ray(0.,0,FaultPulse,1.02)),
+    gun!("СКОЛЬЩИК","Укрытие откалывает два отражённых осколка по разным углам.",29,1,34;
+        ray(0.,0,Fracture,1.07)),
+    gun!("РЕБРО","Первое касание укрытия переводит заряд вдоль грани.",35,1,29;
+        ray(0.,0,Skim,1.01)),
+    gun!("ПАРУС","Заряды замедляются и спускаются по дуге без самонаведения.",41,2,36;
+        ray(-0.34,0,Glider,0.96),ray(-0.51,8,Glider,1.12)),
 ];
 
 #[cfg(test)]
@@ -163,7 +197,7 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
-    fn thirty_blueprints_have_distinct_mechanical_signatures() {
+    fn blueprints_have_distinct_mechanical_signatures() {
         let mut names = HashSet::new();
         let mut patterns = HashSet::new();
         for (i, spec) in GUNS.iter().enumerate() {
@@ -188,11 +222,11 @@ mod tests {
             if i < 3 {
                 assert_eq!(spec.unlock, 0);
                 assert_eq!(spec.chassis, i);
-            } else {
+            } else if i != LEGACY_GUN_COUNT {
                 assert!(spec.unlock > GUNS[i - 1].unlock);
             }
         }
-        assert_eq!(GUNS.last().unwrap().unlock, 43);
+        assert_eq!(GUNS[LEGACY_GUN_COUNT - 1].unlock, 43);
     }
 }
 
