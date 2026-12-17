@@ -345,7 +345,7 @@ impl Run {
             kind = EventKind::Hit;
         }
         self.battle_pairs.sequence = self.battle_pairs.sequence.saturating_add(1);
-        let Some(s) = &mut self.battle_pairs.state else {
+        let Some(mut state) = self.battle_pairs.state.take() else {
             return;
         };
         let event = CombatEvent {
@@ -357,8 +357,9 @@ impl Run {
             target: n.map(|i| i as u64),
             origin: Origin::Weapon,
         };
-        if let Some(proc) = s.observe(event) {
-            self.apply_pair(proc);
+        let applied = state.observe_if_applied(event, |proc| self.apply_pair(proc));
+        self.battle_pairs.state = Some(state);
+        if let Some(proc) = applied {
             self.battle_pairs.receipt = Some(PairReceipt {
                 tick: event.tick,
                 units,
@@ -366,30 +367,43 @@ impl Run {
             });
         }
     }
-    fn apply_pair(&mut self, proc: Proc) {
-        let n = proc.target as usize;
-        let Some(e) = self.enemies.get_mut(n) else {
-            return;
+    fn apply_pair(&mut self, proc: Proc) -> bool {
+        let Ok(n) = usize::try_from(proc.target) else {
+            return false;
         };
+        let Some(e) = self.enemies.get_mut(n) else {
+            return false;
+        };
+        if e.hp <= 0 {
+            return false;
+        }
         let pos = (e.x, e.y);
-        match proc.effect {
+        let applied = match proc.effect {
             Effect::Stagger { ticks } if !guardian(e.kind) => {
+                let changed = e.windup > 0 || e.recovery < u16::from(ticks);
                 e.windup = 0;
                 e.recovery = e.recovery.max(u16::from(ticks));
+                changed
             }
             Effect::Repulse { strength } if !guardian(e.kind) => {
                 let d = unit(e.x - self.px, e.y - self.py);
-                let r = e.radius();
+                let radius = e.radius();
                 for _ in 0..strength.min(8) {
-                    move_body(&self.layout.cover, &mut e.x, &mut e.y, d.0, d.1, r);
+                    move_body(&self.layout.cover, &mut e.x, &mut e.y, d.0, d.1, radius);
                 }
+                pos != (e.x, e.y)
             }
             Effect::Echo { damage } | Effect::Cut { bonus: damage } => {
-                self.damage_raw(n, i16::from(damage))
+                let hp = e.hp;
+                self.damage_raw(n, i16::from(damage));
+                self.enemies[n].hp < hp
             }
-            _ => return,
+            _ => false,
+        };
+        if applied {
+            self.effect(pos.0, pos.1, 10., 15, 5);
         }
-        self.effect(pos.0, pos.1, 10., 15, 5);
+        applied
     }
 }
 

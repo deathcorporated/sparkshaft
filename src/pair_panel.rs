@@ -243,8 +243,8 @@ fn dir_card(c: &mut Canvas<'_>, y: i32, role: Role, line: Option<PairDirection>)
         );
         c.fit(
             match rule.target {
-                FollowTarget::Any => "2. ПОПАДИ ВТОРЫМ ОРУЖИЕМ",
-                FollowTarget::Same => "2. ПОПАДИ В ТУ ЖЕ ЦЕЛЬ",
+                FollowTarget::Any => "2. БЕЙ ЖИВУЮ ЦЕЛЬ ВТОРЫМ",
+                FollowTarget::Same => "2. БЕЙ ТУ ЖЕ ЖИВУЮ ЦЕЛЬ",
             },
             x + 7,
             y + 27,

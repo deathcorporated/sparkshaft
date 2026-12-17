@@ -367,6 +367,17 @@ impl State {
     }
 
     pub fn observe(&mut self, event: CombatEvent) -> Option<Proc> {
+        self.observe_if_applied(event, |_| true)
+    }
+
+    /// Commit the cooldown only after the consumer actually applies the effect.
+    /// Rejected effects preserve the original window, but the weapon event ID
+    /// is still spent; a duplicate callback cannot reattempt it.
+    pub fn observe_if_applied(
+        &mut self,
+        event: CombatEvent,
+        apply: impl FnOnce(Proc) -> bool,
+    ) -> Option<Proc> {
         if event.origin != Origin::Weapon
             || event.revision != self.revision
             || event.tick < self.last_tick
@@ -390,17 +401,21 @@ impl State {
                 && (open.rule.target == FollowTarget::Any || event.target == open.target)
                 && let Some(target) = event.target
             {
-                self.opportunity = None;
-                self.next_ready = event
-                    .tick
-                    .saturating_add(Tick::from(open.rule.cooldown_ticks));
-                return Some(Proc {
+                let proc = Proc {
                     opener: open.opener,
                     follow: event.role,
                     target,
                     effect: open.rule.effect,
                     title: open.rule.title,
-                });
+                };
+                if !apply(proc) {
+                    return None;
+                }
+                self.opportunity = None;
+                self.next_ready = event
+                    .tick
+                    .saturating_add(Tick::from(open.rule.cooldown_ticks));
+                return Some(proc);
             }
             // Neither hand can keep an existing window alive by repeating its opener.
             return None;
