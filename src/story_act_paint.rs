@@ -72,7 +72,7 @@ pub fn paint(out: &mut [u8], page: Page, act: Act, save_error: bool) {
                 "ФОМА / МЕДНАЯ МЕМБРАНА",
                 &[
                     "ПОСЛЕ БОЯ ИЩИ МЕДНЫЙ ЗНАК У ВХОДА.",
-                    "ПОДОЙДИ И НАЖМИ F.",
+                    "ПОДОЙДИ И ВЗАИМОДЕЙСТВУЙ С ПОСТОМ.",
                     "ESC: ЗАКРЫТЬ",
                 ],
             ),
@@ -106,15 +106,16 @@ pub fn paint(out: &mut [u8], page: Page, act: Act, save_error: bool) {
     card(out, 82, title, lines);
 }
 
-pub fn marker(out: &mut [u8], near: bool, reward_open: bool) {
+pub fn marker(out: &mut [u8], near: bool, reward_open: bool, key: &str) {
     let (x, y) = STATION;
     rect(out, x - 8, y - 14, 17, 11, 0x121b24);
     rect(out, x - 6, y - 13, 13, 8, 0x8e633e);
     rect(out, x - 4, y - 12, 9, 6, BRASS);
     rect(out, x - 2, y - 11, 5, 4, 0x342725);
     rect(out, x, y - 10, 1, 2, PAPER);
+    let action = format!("{key}: ПРОСЛУШАТЬ МЕМБРАНУ");
     let label = if near {
-        "F: ПРОСЛУШАТЬ МЕМБРАНУ"
+        action.as_str()
     } else if reward_open {
         "МЕДНЫЙ ПОСТ У ВХОДА: ПОСЛЕ ВЫБОРА"
     } else {
@@ -123,21 +124,15 @@ pub fn marker(out: &mut [u8], near: bool, reward_open: bool) {
     card(out, 113, "ВТОРОЙ СВИСТОК", &[label]);
 }
 
-pub fn prompt(out: &mut [u8], second: bool) {
+pub fn prompt(out: &mut [u8], second: bool, key: &str) {
     rect(out, 65, 169, 253, 12, 0x24313b);
     font::seam(out, 65, 169, 253, 12, BRASS, 0x59381f);
-    font::label(
-        out,
-        if second {
-            "F: НУЛЕВАЯ ЖИЛА"
-        } else {
-            "F: ПРОПУЩЕННЫЙ ВТОРОЙ СВИСТОК"
-        },
-        76,
-        171,
-        1,
-        PAPER,
-    );
+    let title = if second {
+        "НУЛЕВАЯ ЖИЛА"
+    } else {
+        "ПРОПУЩЕННЫЙ ВТОРОЙ СВИСТОК"
+    };
+    font::label(out, &format!("{key}: {title}"), 76, 171, 1, PAPER);
 }
 
 pub fn relay_page(out: &mut [u8], page: Page, act: Act, relay: Relay, save_error: bool) {
@@ -162,8 +157,8 @@ pub fn relay_page(out: &mut [u8], page: Page, act: Act, relay: Relay, save_error
         (Page::RelayFoma, Relay::Seeking | Relay::Returning) => (
             "ФОМА / СМЕННАЯ СХЕМА",
             &[
-                "В ПЕРВЫХ КОМНАТАХ: F У МЕДНОГО КАТУШЕЧНИКА.",
-                "ПОТОМ F У ГОЛУБОЙ ПЛИТЫ НА ДРУГОМ КОНЦЕ.",
+                "В ПЕРВЫХ КОМНАТАХ НАЙДИ МЕДНУЮ КАТУШКУ.",
+                "ПОТОМ ЗАЗЕМЛИ ЛИНИЮ У ГОЛУБОЙ ПЛИТЫ.",
                 "ЕСЛИ ВЕРНЁШЬСЯ ПОЗЖЕ, ЛИНИЯ БУДЕТ ЖДАТЬ.",
                 "ESC: К СМЕНЕ",
             ],
@@ -186,7 +181,7 @@ pub fn relay_page(out: &mut [u8], page: Page, act: Act, relay: Relay, save_error
             &[
                 "[МЕДНОЕ КОЛЬЦО ДЁРГАЕТСЯ. ГУЛ ВОЗВРАЩАЕТСЯ.]",
                 "ЛИНИЯ ОТБРОСИЛА ИМПУЛЬС ОБРАТНО.",
-                "ИДИ К ГОЛУБОЙ ПЛИТЕ. F: ЗАЗЕМЛИТЬ.",
+                "ИДИ К ГОЛУБОЙ ПЛИТЕ. ЗАЗЕМЛИ ЛИНИЮ.",
                 "ENTER / ESC: ПРОДОЛЖИТЬ",
             ],
         ),
@@ -212,7 +207,7 @@ pub fn relay_page(out: &mut [u8], page: Page, act: Act, relay: Relay, save_error
     card(out, 81, title, lines)
 }
 
-pub fn relay_marker(out: &mut [u8], choice: Choice, relay: Relay, near: Option<Device>) {
+pub fn relay_marker(out: &mut [u8], choice: Choice, relay: Relay, near: Option<Device>, key: &str) {
     let active = relay == Relay::Returning;
     let (left_x, y) = Relay::spot(Choice::SoundIt, Device::Exciter);
     rect(
@@ -249,19 +244,21 @@ pub fn relay_marker(out: &mut [u8], choice: Choice, relay: Relay, near: Option<D
             }
         }
     }
+    let excite = format!("{key}: ПОДАТЬ ИМПУЛЬС");
+    let ground = format!("{key}: ЗАЗЕМЛИТЬ");
     let prompt = match near {
-        Some(Device::Exciter) => "F: ПОДАТЬ ИМПУЛЬС",
-        Some(Device::Ground) => "F: ЗАЗЕМЛИТЬ",
+        Some(Device::Exciter) => excite.as_str(),
+        Some(Device::Ground) => ground.as_str(),
         None if active => "ОБРАТНЫЙ ИМПУЛЬС: К ГОЛУБОЙ ПЛИТЕ",
         None => "ПРОВЕРКА ЛИНИИ: К МЕДНОЙ КАТУШКЕ",
     };
     card(out, 113, "НУЛЕВАЯ ЖИЛА", &[prompt]);
 }
 
-pub fn roster_prompt(out: &mut [u8]) {
+pub fn roster_prompt(out: &mut [u8], key: &str) {
     rect(out, 65, 169, 253, 12, 0x24313b);
     font::seam(out, 65, 169, 253, 12, BRASS, 0x59381f);
-    font::label(out, "F: ПОСЛЕДНИЙ НАРЯД", 76, 171, 1, PAPER);
+    font::label(out, &format!("{key}: ПОСЛЕДНИЙ НАРЯД"), 76, 171, 1, PAPER);
 }
 
 pub fn roster_markers(out: &mut [u8], near: Option<Witness>, ticks: u8) {
@@ -371,9 +368,9 @@ pub fn roster_page(out: &mut [u8], page: Page, roster: Roster, save_error: bool)
             "ПОСЛЕДНИЙ НАРЯД",
             &[
                 if target == Recipient::Sonya {
-                    "ПРЕДУПРЕДИ СОНЮ: F В РАЗГОВОРЕ."
+                    "ПРЕДУПРЕДИ СОНЮ В РАЗГОВОРЕ."
                 } else {
-                    "ПРЕДУПРЕДИ ФОМУ: F В РАЗГОВОРЕ."
+                    "ПРЕДУПРЕДИ ФОМУ В РАЗГОВОРЕ."
                 },
                 "ESC: ПРОДОЛЖИТЬ",
             ],
@@ -399,19 +396,25 @@ pub fn roster_page(out: &mut [u8], page: Page, roster: Roster, save_error: bool)
     card(out, 83, name, body);
 }
 
-pub fn battle_portal(out: &mut [u8], case: sparkshaft::story_expeditions::Case, near: bool) {
+pub fn battle_portal(
+    out: &mut [u8],
+    case: sparkshaft::story_expeditions::Case,
+    near: bool,
+    key: &str,
+) {
     let (x, y) = sparkshaft::story_expeditions::PORTAL;
     rect(out, x - 10, y - 19, 21, 14, 0x233944);
     font::seam(out, x - 10, y - 19, 21, 14, BRASS, 0x342627);
     for u in [-6, -1, 4] {
         rect(out, x + u, y - 14, 2, 5, 0x9fe4df);
     }
+    let action = format!("{key}: ПОДОЙТИ К ФОРПОСТУ");
     card(
         out,
         113,
         case.title(),
         &[if near {
-            "F: ПОДОЙТИ К ФОРПОСТУ"
+            action.as_str()
         } else {
             "СЮЖЕТНЫЙ ЛЮК У ВХОДА / МОЖНО ПРОЙТИ МИМО"
         }],
@@ -448,6 +451,7 @@ pub fn battle(
     fight: &sparkshaft::story_expeditions::Battle,
     run: &sparkshaft::delve::Run,
     error: bool,
+    fire: &str,
 ) {
     use sparkshaft::story_expeditions::{Episode, Phase};
     let (x, y) = fight.case.scene_spot();
@@ -501,6 +505,8 @@ pub fn battle(
         }
         font::label(out, "ОБРАТЧИК", gx.saturating_sub(23), gy + 13, 1, PAPER);
     }
+    let sweep = format!("УБЕРИ ДОЗОР. {fire}: ОГОНЬ. ESC: НАЗАД.");
+    let ground = format!("[КАБЕЛЬ ГАСНЕТ.] ЩИТ СНЯТ. {fire}: ОГОНЬ.");
     let line: &[&str] = if error {
         &[
             "ЗАПИСЬ НЕ УДАЛАСЬ. ENTER: ПОВТОРИТЬ.",
@@ -512,7 +518,7 @@ pub fn battle(
                 "ПОСТ НЕ ЗАЧИЩЕН. БОЕВАЯ СМЕНА ЦЕЛА.",
                 "ENTER / ESC: ВЕРНУТЬСЯ",
             ],
-            (Episode::Echo, Phase::Sweep) => &["УБЕРИ ДОЗОР. WASD / J: БОЙ. ESC: НАЗАД"],
+            (Episode::Echo, Phase::Sweep) => &[sweep.as_str()],
             (Episode::Echo, Phase::Inspect) => &["БОЙ СТИХ. ПОДОЙДИ К ПОДСВЕЧЕННОМУ ПРОВОДУ."],
             (Episode::Echo, Phase::Won) if fight.case.witness == Witness::Print => &[
                 "[ЗА ЖЕТОНОМ: МЕДНЫЙ МОСТИК МЕЖДУ ЖИЛАМИ.]",
@@ -525,7 +531,7 @@ pub fn battle(
                 "ENTER: ВЕРНУТЬСЯ К СМЕНЕ",
             ],
             (Episode::Outpost, Phase::Shielded) => &["ЩИТ ДЕРЖИТСЯ. ШАГНИ НА ГОЛУБУЮ ПЛИТУ."],
-            (Episode::Outpost, Phase::Grounded) => &["[КАБЕЛЬ ГАСНЕТ.] ЩИТ СНЯТ. J: ОГОНЬ."],
+            (Episode::Outpost, Phase::Grounded) => &[ground.as_str()],
             (Episode::Outpost, Phase::Won) if fight.case.recipient == Recipient::Sonya => &[
                 "СОНЯ СТАВИТ НА КАРТЕ ЗНАК: ПРОХОД СВОБОДЕН.",
                 "ИМЯ ДЕЖУРНОГО ВОЗВРАЩЕНО В НАРЯД.",

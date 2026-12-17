@@ -3187,6 +3187,7 @@ fn compose(
                 crate::case_toast::paint(out, &p.run, toast, p.options.reduced);
             }
         }
+        let story_key = |action| crate::controls::key_label(p.controls.binding(action).primary);
         decorate(
             out,
             panel,
@@ -3199,7 +3200,13 @@ fn compose(
             field_loadout::paint(out, &p);
             melee_depot::paint(out, &p);
             if let Some(battle) = &p.story_battle {
-                story_act_paint::battle(out, battle, &p.run, p.story_save_error);
+                story_act_paint::battle(
+                    out,
+                    battle,
+                    &p.run,
+                    p.story_save_error,
+                    story_key(Bind::Fire),
+                );
             } else if let Some(page) = p.story_page {
                 // Keep the speaker and place in view, but mute the old NPC
                 // prompts while the story modal owns keyboard focus.
@@ -3221,9 +3228,9 @@ fn compose(
                     story_act_paint::paint(out, page, p.story, p.story_save_error);
                 }
             } else if p.home && roster_npc(&p).is_some() {
-                story_act_paint::roster_prompt(out);
+                story_act_paint::roster_prompt(out, story_key(Bind::TownTalk));
             } else if p.home && p.town.dialog == Some(0) && !p.town.whistle_page {
-                story_act_paint::prompt(out, p.story.ending().is_some());
+                story_act_paint::prompt(out, p.story.ending().is_some(), story_key(Bind::TownTalk));
             } else if !p.home
                 && !p.bag_open
                 && !p.run.bench_ui
@@ -3234,6 +3241,7 @@ fn compose(
                     out,
                     p.story.can_listen(&p.run),
                     p.run.mode == Mode::Reward,
+                    story_key(Bind::ForkInteract),
                 );
             } else if !p.home
                 && !p.bag_open
@@ -3247,6 +3255,7 @@ fn compose(
                     choice,
                     p.relay,
                     p.relay.nearby(p.story, &p.run),
+                    story_key(Bind::ForkInteract),
                 );
             } else if !p.home
                 && !p.bag_open
@@ -3256,7 +3265,12 @@ fn compose(
             {
                 story_act_paint::roster_markers(out, p.roster.near(&p.run), p.watching.ticks);
             } else if let Some(case) = available_battle(&p) {
-                story_act_paint::battle_portal(out, case, case.near_portal(&p.run));
+                story_act_paint::battle_portal(
+                    out,
+                    case,
+                    case.near_portal(&p.run),
+                    story_key(Bind::ForkInteract),
+                );
             }
         }
     }
@@ -4006,7 +4020,13 @@ mod story_input_tests {
                 episode.completed(&std::fs::read_to_string(root.join(episode.file())).unwrap())
             );
             let mut frame = vec![0; crate::hi_canvas::WIDTH * crate::hi_canvas::HEIGHT * 4];
-            story_act_paint::battle(&mut frame, p.story_battle.as_ref().unwrap(), &p.run, false);
+            story_act_paint::battle(
+                &mut frame,
+                p.story_battle.as_ref().unwrap(),
+                &p.run,
+                false,
+                "J",
+            );
             assert!(
                 frame
                     .chunks_exact(4)
@@ -4029,6 +4049,199 @@ mod story_input_tests {
             load_play(&args, Some(root.clone())).unwrap().story_exp,
             p.story_exp
         );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn live_story_battles_respect_remaps_settings_and_fresh_profile_scope() {
+        use KeyCode::*;
+        use sparkshaft::story_act::Witness;
+        let root =
+            std::env::temp_dir().join(format!("sparkshaft-014-story-remap-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut cfg = Controls::default();
+        for (action, key) in [
+            (Bind::Fire, KeyP),
+            (Bind::MoveRight, KeyT),
+            (Bind::AimLeft, KeyC),
+            (Bind::Tool, KeyZ),
+            (Bind::ForkInteract, KeyU),
+            (Bind::TownTalk, KeyN),
+        ] {
+            cfg.set(action, Some(key), None)
+                .unwrap_or_else(|err| panic!("{action:?}: {err}"));
+        }
+        cfg.save(&root).unwrap();
+        let controls_bytes = std::fs::read(root.join(crate::controls::FILE_NAME)).unwrap();
+
+        fn live(app: &mut App, key: Option<KeyCode>) {
+            let mut keys = ButtonInput::default();
+            if let Some(key) = key {
+                keys.press(key);
+            }
+            app.world_mut().insert_resource(keys);
+            app.world_mut()
+                .resource_mut::<Time>()
+                .advance_by(Duration::from_micros(16_667));
+            app.update();
+        }
+        fn view(app: &App) -> &ArenaPlay {
+            app.world().resource::<ArenaPlay>()
+        }
+        fn action(app: &mut App) {
+            live(app, Some(KeyF));
+            assert!(
+                view(app).story_page.is_none(),
+                "old field key is not accepted"
+            );
+            live(app, Some(KeyU));
+            assert!(matches!(
+                view(app).story_page,
+                Some(StoryPage::BattleOffer(_))
+            ));
+            live(app, Some(Enter));
+            assert!(view(app).story_battle.is_some());
+        }
+
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(load_play(&[], Some(root.clone())).unwrap())
+            .add_systems(Update, update);
+        {
+            let mut p = app.world_mut().resource_mut::<ArenaPlay>();
+            p.home = true;
+            p.town.dialog = Some(0);
+        }
+        live(&mut app, Some(KeyF));
+        assert!(view(&app).story_page.is_none());
+        live(&mut app, Some(KeyN));
+        assert_eq!(view(&app).story_page, Some(StoryPage::Foma));
+        live(&mut app, Some(Escape));
+        let snapshot = {
+            let mut p = app.world_mut().resource_mut::<ArenaPlay>();
+            p.home = false;
+            p.options.auto_aim = false;
+            assert!(set_story(&mut p, StoryAct::Resolved(StoryChoice::KeepIt)));
+            assert!(set_relay(&mut p, Relay::Reported));
+            assert!(set_roster(
+                &mut p,
+                Roster::Warned(Witness::Lamp, Recipient::Sonya)
+            ));
+            p.run.resume_seeded(0, 0, 1, 817);
+            p.run.mode = Mode::Fork;
+            p.run.hp = 3;
+            p.run.kills = 7;
+            let bytes = checkpoint(&p.run);
+            super::super::save_to(p.file.as_ref().unwrap(), &bytes).unwrap();
+            p.title_resumable = true;
+            bytes
+        };
+
+        for ep in [Episode::Echo, Episode::Outpost] {
+            action(&mut app);
+            assert_eq!(view(&app).story_battle.as_ref().unwrap().case.episode, ep);
+            let baseline = view(&app).run.attack_count;
+            live(&mut app, Some(KeyJ));
+            live(&mut app, Some(ControlLeft));
+            assert_eq!(view(&app).run.attack_count, baseline);
+            live(&mut app, Some(KeyP));
+            assert_eq!(view(&app).run.attack_count, baseline + 1);
+            let x = view(&app).run.px;
+            live(&mut app, Some(KeyD));
+            assert_eq!(view(&app).run.px, x);
+            live(&mut app, Some(KeyT));
+            assert!(view(&app).run.px > x);
+            live(&mut app, Some(KeyC));
+            assert!(view(&app).run.aim.0 < -0.8);
+            app.world_mut()
+                .resource_mut::<ArenaPlay>()
+                .run
+                .equip_expedition_tool(Some(Tool::Cover));
+            live(&mut app, Some(KeyG));
+            assert!(!view(&app).run.tool_used());
+            live(&mut app, Some(KeyZ));
+            assert!(view(&app).run.tool_used());
+
+            let sound = view(&app).muted;
+            live(&mut app, Some(KeyM));
+            assert_eq!(view(&app).muted, !sound);
+            let ticks = view(&app).run.tick;
+            live(&mut app, Some(KeyO));
+            assert!(view(&app).settings_open);
+            live(&mut app, Some(KeyP));
+            assert_eq!(
+                view(&app).run.tick,
+                ticks,
+                "settings pauses pocket simulation"
+            );
+            live(&mut app, Some(Escape));
+            assert!(!view(&app).settings_open);
+            assert!(
+                view(&app).story_battle.is_some(),
+                "first Esc closes settings only"
+            );
+            live(&mut app, Some(Escape));
+            assert!(view(&app).story_battle.is_none());
+            assert_eq!(checkpoint(&view(&app).run), snapshot);
+            assert!(!root.join(ep.file()).exists());
+
+            action(&mut app);
+            {
+                let mut p = app.world_mut().resource_mut::<ArenaPlay>();
+                let (x, y) = p.story_battle.as_ref().unwrap().case.scene_spot();
+                (p.run.px, p.run.py) = (x as f32, y as f32);
+                p.run
+                    .enemies
+                    .truncate(if ep == Episode::Outpost { 1 } else { 0 });
+            }
+            live(&mut app, None);
+            app.world_mut()
+                .resource_mut::<ArenaPlay>()
+                .run
+                .enemies
+                .clear();
+            live(&mut app, None);
+            assert_eq!(
+                view(&app).story_battle.as_ref().unwrap().phase,
+                StoryPhase::Won
+            );
+            assert!(ep.completed(&std::fs::read_to_string(root.join(ep.file())).unwrap()));
+            live(&mut app, Some(Enter));
+            assert_eq!(checkpoint(&view(&app).run), snapshot);
+        }
+
+        {
+            let mut p = app.world_mut().resource_mut::<ArenaPlay>();
+            p.run = Run::new();
+            p.home = false;
+        }
+        live(&mut app, Some(KeyN));
+        live(&mut app, Some(Enter));
+        live(&mut app, Some(Escape));
+        assert_eq!(crate::save_slots::active(&root).unwrap(), root);
+        assert!(view(&app).story_exp.outpost_done);
+        live(&mut app, Some(KeyN));
+        live(&mut app, Some(Enter));
+        live(&mut app, Some(Enter));
+        let active = crate::save_slots::active(&root).unwrap();
+        assert_ne!(active, root);
+        for ep in [Episode::Echo, Episode::Outpost] {
+            assert!(
+                root.join(ep.file()).is_file(),
+                "old profile retired, not overwritten"
+            );
+            assert!(!active.join(ep.file()).exists());
+        }
+        let fresh = load_play(&[], Some(root.clone())).unwrap();
+        assert_eq!(fresh.story, StoryAct::Unheard);
+        assert_eq!(fresh.relay, Relay::Dormant);
+        assert_eq!(fresh.roster, Roster::Unheard);
+        assert_eq!(fresh.story_exp, StoryExpeditions::default());
+        assert_eq!(
+            std::fs::read(root.join(crate::controls::FILE_NAME)).unwrap(),
+            controls_bytes
+        );
+        assert_eq!(fresh.controls.binding(Bind::Fire).primary, KeyP);
         std::fs::remove_dir_all(root).unwrap();
     }
 }
