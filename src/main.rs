@@ -9,6 +9,7 @@ mod font;
 mod forge_bench_art;
 mod forge_visual;
 mod grimoire_paint;
+mod hi_canvas;
 mod gun_texture;
 mod options_paint;
 mod paint;

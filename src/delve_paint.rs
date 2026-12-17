@@ -44,6 +44,11 @@ impl Canvas<'_> {
         if w <= 0 || h <= 0 {
             return;
         }
+        if crate::hi_canvas::is_native(self.0) {
+            use crate::hi_canvas::{Canvas, SCALE};
+            Canvas::new(self.0).rect(x * SCALE, y * SCALE, w * SCALE, h * SCALE, c);
+            return;
+        }
         let c = [(c >> 16) as u8, (c >> 8) as u8, c as u8, 255];
         for v in y.max(0)..(y + h).min(H) {
             for u in x.max(0)..(x + w).min(W) {
@@ -88,6 +93,10 @@ impl Canvas<'_> {
         }
     }
     fn t(&mut self, s: &str, x: i32, y: i32, scale: i32, col: C) {
+        if crate::hi_canvas::is_native(self.0) {
+            font::label(self.0, s, x, y, scale, col);
+            return;
+        }
         for (i, ch) in s.chars().flat_map(char::to_uppercase).enumerate() {
             for (j, m) in font::glyph(ch).into_iter().enumerate() {
                 for k in 0..5 {
