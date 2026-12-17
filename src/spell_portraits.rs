@@ -248,6 +248,25 @@ pub(super) fn draw(
                         mix(tint, [255, 237, 197], 5)
                     } else if native && (floor && fy == 0 || right && fx == 0) {
                         mix(tint, [26, 28, 48], 5)
+                    } else if native
+                        && scale >= 3
+                        && top
+                        && dy == scale + 1
+                        && dx >= scale
+                        && fx >= scale
+                    {
+                        // Thin enamel lip, plus a recessed metallic shoulder at card zoom.
+                        mix(tint, [224, 232, 241], 6)
+                    } else if native
+                        && scale >= 3
+                        && floor
+                        && fy < scale
+                        && dx > scale
+                        && fx > scale
+                    {
+                        mix(tint, [33, 39, 67], 6)
+                    } else if native && scale >= 3 && top && side && dy == dx && dx <= scale + 2 {
+                        mix(tint, [240, 216, 182], 4)
                     } else {
                         tint
                     };

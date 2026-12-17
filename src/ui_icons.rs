@@ -2,6 +2,8 @@
 //! A small relief vocabulary for the native HUD. Color is supplementary;
 //! every item is recognizable as a 7×7 monochrome pixel stamp.
 
+#[path = "item_portraits.rs"]
+mod item_portraits;
 #[path = "spell_portraits.rs"]
 mod spell_portraits;
 
@@ -15,6 +17,8 @@ pub enum Icon {
     Coin,
     Medkit,
     Blueprint,
+    UpgradeKit,
+    Supplies,
     Contract,
     Stamina,
 }
@@ -243,6 +247,7 @@ fn spec(icon: Icon) -> Option<(Glyph, [u8; 3])> {
         Icon::Artifact(i) => (*ARTIFACTS.get(i)?, [168, 237, 191]),
         Icon::Coin => (COIN, [253, 207, 123]),
         Icon::Medkit => (MEDKIT, [247, 145, 147]),
+        Icon::UpgradeKit | Icon::Supplies => return None,
         Icon::Blueprint => (BLUEPRINT, [138, 197, 250]),
         Icon::Contract => (CONTRACT, [246, 200, 150]),
         Icon::Stamina => (STAMINA, [243, 229, 131]),
@@ -263,6 +268,31 @@ pub fn draw(out: &mut [u8], icon: Icon, x: i32, y: i32, scale: i32, muted: bool)
         return;
     }
     if !(-SIZE * scale..384).contains(&x) || !(-SIZE * scale..216).contains(&y) {
+        return;
+    }
+    if let Some(item) = match icon {
+        Icon::Blueprint if scale >= 3 => Some(item_portraits::Item::Blueprint),
+        Icon::UpgradeKit => Some(item_portraits::Item::UpgradeKit),
+        Icon::Supplies => Some(item_portraits::Item::Supplies),
+        _ => None,
+    } {
+        item_portraits::draw(out, item, x, y, scale, muted);
+        return;
+    }
+    if let Icon::Gun(id) = icon
+        && id < GUNS.len()
+        && scale == 4
+        && !muted
+    {
+        crate::gun_texture::draw(
+            out,
+            id,
+            (x as f32 + 4.5, y as f32 + 13.5),
+            (1., 0.),
+            0.74,
+            0,
+            0,
+        );
         return;
     }
     match icon {
@@ -420,5 +450,69 @@ mod tests {
         draw(&mut lit, Icon::Spell(140), 0, 0, 1, false);
         draw(&mut lit[..8], Icon::Coin, i32::MIN, i32::MAX, 1, false);
         assert_eq!(lit, old);
+    }
+}
+
+#[cfg(test)]
+mod color_tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn all_full_color_spell_and_relic_plates_are_visually_distinct() {
+        for (d, scale) in [(1, 1), (4, 1), (4, 4)] {
+            let w = 384 * d;
+            let size = 7 * scale * d;
+            let mut out = vec![0; w * 216 * d * 4];
+            let mut silhouettes = BTreeSet::new();
+            let mut full = BTreeSet::new();
+            for icon in (0..150).map(Icon::SpellId).chain((0..7).map(Icon::Relic)) {
+                out.fill(0);
+                draw(&mut out, icon, 0, 0, scale as i32, false);
+                let mut pixels = Vec::new();
+                for y in 0..size {
+                    pixels.extend_from_slice(&out[y * w * 4..(y * w + size) * 4]);
+                }
+                let colors: BTreeSet<_> = pixels
+                    .chunks_exact(4)
+                    .filter(|p| p[3] != 0)
+                    .map(|p| [p[0], p[1], p[2]])
+                    .collect();
+                assert!(colors.len() >= 3, "{icon:?} at {d}x/{scale}");
+                if matches!(icon, Icon::SpellId(_)) {
+                    assert!(
+                        silhouettes
+                            .insert(pixels.chunks_exact(4).map(|p| p[3]).collect::<Vec<_>>())
+                    );
+                }
+                assert!(full.insert(pixels), "{icon:?} at {d}x/{scale}");
+            }
+            assert_eq!(full.len(), 157);
+        }
+    }
+
+    #[test]
+    fn loot_plates_are_separate_and_guns_fit_their_full_card() {
+        let w = 1536usize;
+        let mut out = vec![0; w * 864 * 4];
+        let mut seen = BTreeSet::new();
+        for icon in [Icon::Blueprint, Icon::UpgradeKit, Icon::Supplies]
+            .into_iter()
+            .chain((0..30).map(Icon::Gun))
+        {
+            out.fill(0);
+            draw(&mut out, icon, 10, 10, 4, false);
+            let mut painted = Vec::new();
+            for (i, p) in out.chunks_exact(4).enumerate().filter(|(_, p)| p[3] != 0) {
+                let (x, y) = (i % w, i / w);
+                assert!(
+                    (40..152).contains(&x) && (40..152).contains(&y),
+                    "{icon:?} overflow at {x},{y}"
+                );
+                painted.push((i, p[0], p[1], p[2]));
+            }
+            assert!(painted.len() > 400, "{icon:?}");
+            assert!(seen.insert(painted));
+        }
     }
 }
