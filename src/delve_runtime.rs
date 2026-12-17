@@ -53,6 +53,7 @@ struct ArenaPlay {
     bag_open: bool,
     bag_choice: usize,
     bag_notice: Option<&'static str>,
+    loot_toast: Option<crate::case_toast::Toast>,
     payout: bool,
     options: sparkshaft::options::Options,
     settings_file: Option<PathBuf>,
@@ -97,6 +98,7 @@ fn resume_checkpoint(path: &std::path::Path) -> Option<Run> {
 }
 fn home(p: &mut ArenaPlay, message: Option<&'static str>) {
     p.home = true;
+    p.loot_toast = None;
     p.town.reset_ui(message);
     p.town.resumable = p.file.as_deref().and_then(resume_checkpoint).is_some();
     p.title_resumable = p.town.resumable;
@@ -353,39 +355,73 @@ fn save_field(p: &ArenaPlay) {
         warn!("Could not save room inventory: {err}");
     }
 }
+fn reserve_case_reward(
+    p: &mut ArenaPlay,
+    preferred: crate::case_toast::Item,
+    amount: u16,
+) -> crate::case_toast::Item {
+    use crate::case_toast::Item;
+    let cap = sparkshaft::hero_progress::Progress::threshold(30);
+    let hp = p.run.max_hp().saturating_sub(p.run.hp).min(2);
+    let xp = cap.saturating_sub(p.town.hero.xp).min(35);
+    let tokens = 9999u16.saturating_sub(p.town.profile.tokens).min(amount);
+    match preferred {
+        Item::Health(_) if hp > 0 => Item::Health(hp),
+        Item::Experience(_) if xp > 0 => Item::Experience(xp),
+        _ if tokens > 0 => Item::Tokens(tokens),
+        _ if xp > 0 => Item::Experience(xp),
+        _ if hp > 0 => Item::Health(hp),
+        _ => Item::Tokens(0),
+    }
+}
+fn apply_case_resource(p: &mut ArenaPlay, item: crate::case_toast::Item) -> (bool, bool) {
+    use crate::case_toast::Item;
+    match item {
+        Item::Health(n) if n > 0 => {
+            p.run.hp += n;
+            (true, false)
+        }
+        Item::Experience(n) if n > 0 => {
+            p.town.hero.xp += n;
+            (true, true)
+        }
+        Item::Tokens(n) if n > 0 => {
+            p.town.profile.tokens += n;
+            (true, true)
+        }
+        _ => (false, false),
+    }
+}
 fn resolve_case(p: &mut ArenaPlay) -> bool {
+    use crate::case_toast::{Item, Outcome, Toast};
     let a = std::mem::take(&mut p.run.case_action);
-    if p.run.case_taken || !p.run.has_case() {
+    // A repeat interaction only finishes the animation, never samples a reward.
+    if a == 1
+        && p.loot_toast
+            .as_mut()
+            .is_some_and(|toast| toast.skip(&p.run, p.options.reduced))
+    {
+        return false;
+    }
+    if p.run.case_taken || !p.run.has_case() || a == 0 {
         return false;
     }
     let (mut drop, rng) = p.run.chest_roll();
     if drop == 0 && p.town.hero.school.is_none() {
         drop = 5;
     }
-    let mut persistent = false;
-    let consumed = match drop {
+    let (item, fallback) = match drop {
         0 => {
-            let hero = &mut p.town.hero;
+            let hero = &p.town.hero;
             let base = u16::from(hero.school.unwrap()) * 30;
             let tier = usize::from(hero.tier()) * 10;
             let available = (0..tier)
                 .map(|k| base + ((rng as usize + k) % tier) as u16)
                 .find(|&id| !hero.knows(id) && !hero.is_scrapped(id));
-            if let Some(id) = available {
-                if a == 2 {
-                    persistent = hero.scrap(id);
-                } else {
-                    persistent = hero.learn(id);
-                }
-                p.run.field_notice = if persistent { 3 } else { 6 };
-                persistent
-            } else {
-                let cap = sparkshaft::hero_progress::Progress::threshold(30);
-                hero.xp = hero.xp.saturating_add(35).min(cap);
-                p.run.field_notice = 8;
-                persistent = true;
-                true
-            }
+            available.map_or(
+                (reserve_case_reward(p, Item::Experience(0), 3), true),
+                |id| (Item::Spell(id), false),
+            )
         }
         1 => {
             let pool = sparkshaft::gun_catalog::GUNS
@@ -399,48 +435,79 @@ fn resolve_case(p: &mut ArenaPlay) -> bool {
             } else {
                 pool[rng as usize % pool.len()]
             };
-            let taken = p.run.place_found_gun(id);
-            p.run.field_notice = if taken { 2 } else { 7 };
-            taken
+            (Item::Gun(id), false)
         }
         2 => {
             let n = (0..3)
                 .map(|i| (rng as usize + i) % 3)
                 .find(|&i| p.town.master.recipes & (1 << i) == 0);
-            if let Some(n) = n {
-                p.town.master.recipes |= 1 << n;
-                p.run.field_notice = 4;
-            } else {
-                p.town.profile.tokens = p.town.profile.tokens.saturating_add(5).min(9999);
-                p.run.field_notice = 8;
-            }
-            p.run.master_stock = p.town.master.clone();
-            persistent = true;
-            true
+            n.map_or((reserve_case_reward(p, Item::Tokens(0), 5), true), |id| {
+                (Item::Blueprint(id), false)
+            })
         }
-        3 => {
-            if p.run.upgrade_kits < 4 {
+        3 => (Item::Coupler, false),
+        4 => (reserve_case_reward(p, Item::Health(0), 3), true),
+        _ => (reserve_case_reward(p, Item::Tokens(0), 3), true),
+    };
+    let (received, persistent, outcome) = if fallback {
+        let (received, persistent) = apply_case_resource(p, item);
+        (
+            received,
+            persistent,
+            if received {
+                Outcome::Received
+            } else {
+                Outcome::NoEffect
+            },
+        )
+    } else {
+        match item {
+            Item::Spell(id) => {
+                let hero = &mut p.town.hero;
+                let before_xp = hero.xp;
+                let at_cap = before_xp >= sparkshaft::hero_progress::Progress::threshold(30);
+                let before_full = !hero.bag.contains(&None);
+                if a == 2 && before_full && at_cap {
+                    (false, false, Outcome::NoEffect)
+                } else if a == 2 && hero.scrap(id) {
+                    (
+                        true,
+                        true,
+                        Outcome::Scrapped(hero.xp.saturating_sub(before_xp)),
+                    )
+                } else if a != 2 && hero.learn(id) {
+                    (true, true, Outcome::Received)
+                } else {
+                    (false, false, Outcome::Full)
+                }
+            }
+            Item::Gun(id) => {
+                let got = p.run.place_found_gun(id);
+                (
+                    got,
+                    false,
+                    if got {
+                        Outcome::Received
+                    } else {
+                        Outcome::Full
+                    },
+                )
+            }
+            Item::Blueprint(id) => {
+                p.town.master.recipes |= 1 << id;
+                p.run.master_stock = p.town.master.clone();
+                (true, true, Outcome::Received)
+            }
+            Item::Coupler if p.run.upgrade_kits < 4 => {
                 p.run.upgrade_kits += 1;
-                p.run.field_notice = 5;
-                true
-            } else {
-                p.run.field_notice = 7;
-                false
+                (true, false, Outcome::Received)
             }
-        }
-        4 => {
-            p.run.hp = (p.run.hp + 2).min(p.run.max_hp());
-            p.run.field_notice = 8;
-            true
-        }
-        _ => {
-            p.town.profile.tokens = p.town.profile.tokens.saturating_add(3).min(9999);
-            p.run.field_notice = 8;
-            persistent = true;
-            true
+            Item::Coupler => (false, false, Outcome::Full),
+            _ => unreachable!("non-resource cache reward"),
         }
     };
-    if consumed {
+    p.loot_toast = Some(Toast::new(&p.run, item, outcome, p.options.reduced));
+    if received {
         p.run.case_taken = true;
         p.cues.push("upgrade");
         save_field(p);
@@ -791,6 +858,7 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         bag_open: false,
         bag_choice: 0,
         bag_notice: None,
+        loot_toast: None,
         town_smoke,
         descent_smoke,
         smoke,
@@ -1239,6 +1307,14 @@ fn update(
         p.pulse.nav = menu_next as i8 - menu_back as i8;
     }
     let axis = |plus, minus| keys.pressed(plus) as i8 - keys.pressed(minus) as i8;
+    if keys.just_pressed(KeyF) {
+        let p = &mut *p;
+        if let Some(toast) = &mut p.loot_toast
+            && toast.skip(&p.run, p.options.reduced)
+        {
+            p.pulse.forge = false;
+        }
+    }
     let previous_room = p.run.room;
     let previous_route = p.run.route;
     let previous_mode = p.run.mode;
@@ -1268,6 +1344,9 @@ fn update(
         p.run.step(i);
         if p.run.case_action != 0 {
             town_dirty |= resolve_case(&mut p);
+        }
+        if p.loot_toast.is_some_and(|toast| !toast.current(&p.run)) {
+            p.loot_toast = None;
         }
         if p.run.field_notice == 1
             && (old_field != 1 || empty_before && p.run.fusion.slots.iter().all(Option::is_some))
@@ -1624,9 +1703,12 @@ fn smoke_feedback(p: &mut ArenaPlay, exit: &mut MessageWriter<AppExit>) {
             let (x, y) = p.run.case_spot();
             if p.run.case_taken {
                 assert_eq!(p.run.upgrade_kits, 1);
-                p.bag_open = true;
-                p.bag_choice = 4;
-                Some("spark-feedback-bag.png")
+                let toast = p.loot_toast.as_mut().expect("case produced a receipt");
+                assert_eq!(toast.item, crate::case_toast::Item::Coupler);
+                assert_eq!(toast.outcome, crate::case_toast::Outcome::Received);
+                assert!(toast.visible(&p.run));
+                toast.skip(&p.run, false);
+                Some("spark-feedback-case-loot.png")
             } else {
                 if (p.run.px - x).hypot(p.run.py - y) < 22. {
                     p.run.step(Input {
@@ -1641,13 +1723,19 @@ fn smoke_feedback(p: &mut ArenaPlay, exit: &mut MessageWriter<AppExit>) {
             }
         }
         9 => {
-            p.bag_open = false;
-            p.run.resume_seeded(2, 0, 9, 13);
-            p.run.invuln = 600;
-            p.stage = 10;
-            None
+            p.bag_open = true;
+            p.bag_choice = 4;
+            Some("spark-feedback-bag.png")
         }
         10 => {
+            p.bag_open = false;
+            p.run.resume_seeded(2, 0, 9, 13);
+            assert!(!p.loot_toast.as_ref().unwrap().visible(&p.run));
+            p.run.invuln = 600;
+            p.stage = 11;
+            None
+        }
+        11 => {
             if p.run.hazards.iter().any(|h| h.warn > 0) {
                 Some("spark-feedback-hazards.png")
             } else {
@@ -1655,9 +1743,9 @@ fn smoke_feedback(p: &mut ArenaPlay, exit: &mut MessageWriter<AppExit>) {
                 None
             }
         }
-        11 => {
+        12 => {
             println!(
-                "Difficulty 9, four world doors, rainbow entry, physical workshop, double-slot refill, deterministic case, and bag rendered."
+                "Difficulty 9, four world doors, rainbow entry, physical workshop, double-slot refill, deterministic case receipt, and bag rendered."
             );
             exit.write(AppExit::Success);
             return;
@@ -2120,8 +2208,12 @@ fn compose(
                 );
             } else if p.bag_open {
                 crate::feedback_menu::bag(out, &p.run, p.bag_choice, p.bag_notice);
-            } else if !p.settings_open && !p.home && p.run.mode == Mode::Title {
+            } else if !p.home && p.run.mode == Mode::Title {
                 crate::feedback_menu::title(out, p.title_selected, p.title_resumable);
+            } else if !p.home
+                && let Some(toast) = &p.loot_toast
+            {
+                crate::case_toast::paint(out, &p.run, toast, p.options.reduced);
             }
         }
         decorate(
@@ -2315,3 +2407,64 @@ mod tests {
 #[cfg(test)]
 #[path = "new_game_tests.rs"]
 mod new_game_tests;
+
+#[cfg(test)]
+mod cache_receipt_tests {
+    use super::*;
+    use crate::case_toast::{Item, Outcome};
+    fn seeded_case(roll: u8) -> ArenaPlay {
+        let mut p = load_play(&[], None).unwrap();
+        let seed = (1..1000)
+            .find(|&seed| {
+                p.run.resume_seeded(7, 0, 1, seed);
+                p.run.has_case() && p.run.chest_roll().0 == roll
+            })
+            .expect("seeded chest");
+        p.run.resume_seeded(7, 0, 1, seed);
+        (p.run.px, p.run.py) = p.run.case_spot();
+        p
+    }
+    fn open(p: &mut ArenaPlay) {
+        p.run.step(Input {
+            forge: true,
+            ..Default::default()
+        });
+        resolve_case(p);
+    }
+    #[test]
+    fn same_coupler_after_capacity_clears_and_skip_never_duplicates() {
+        let mut p = seeded_case(3);
+        p.run.upgrade_kits = 4;
+        open(&mut p);
+        let full = p.loot_toast.unwrap();
+        assert_eq!((full.item, full.outcome), (Item::Coupler, Outcome::Full));
+        assert!(!p.run.case_taken);
+        open(&mut p); // F skips the reel without taking another result.
+        assert_eq!(p.run.upgrade_kits, 4);
+        assert!(!p.run.case_taken);
+        p.run.upgrade_kits -= 1;
+        open(&mut p);
+        assert_eq!(p.run.upgrade_kits, 4);
+        assert!(p.run.case_taken);
+        assert_eq!(p.loot_toast.unwrap().item, full.item);
+        open(&mut p);
+        assert_eq!(p.run.upgrade_kits, 4);
+    }
+    #[test]
+    fn full_health_gives_actual_tokens_and_all_caps_hold_the_packet() {
+        let mut p = seeded_case(4);
+        p.run.hp = p.run.max_hp();
+        p.town.profile.tokens = 9999;
+        p.town.hero.xp = sparkshaft::hero_progress::Progress::threshold(30);
+        open(&mut p);
+        assert_eq!(p.loot_toast.unwrap().item, Item::Tokens(0));
+        assert_eq!(p.loot_toast.unwrap().outcome, Outcome::NoEffect);
+        assert!(!p.run.case_taken);
+        p.loot_toast = None;
+        p.town.profile.tokens -= 3;
+        open(&mut p);
+        assert_eq!(p.town.profile.tokens, 9999);
+        assert!(p.run.case_taken);
+        assert_eq!(p.loot_toast.unwrap().item, Item::Tokens(3));
+    }
+}

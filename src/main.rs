@@ -1,5 +1,6 @@
 use sparkshaft::delve;
 mod bestiary_paint;
+mod case_toast;
 #[path = "../tools/delve-bot.rs"]
 mod delve_bot;
 mod delve_paint;
