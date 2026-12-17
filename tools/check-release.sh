@@ -48,7 +48,7 @@ if [[ -n "${1:-}" ]]; then
         mkdir -- "$tmp/runtime" "$tmp/data"
         chmod 700 -- "$tmp/runtime"
         (cd -- "$tmp"; XDG_RUNTIME_DIR="$tmp/runtime" XDG_DATA_HOME="$tmp/data" timeout 180 "$bundle/play.sh" --arena-render-smoke)
-        for shot in title combat draft fork transit arrival stacked spell pause; do
+        for shot in title combat draft fork transit arrival stacked forge charge burst wreck spell pause; do
             test -s "$bundle/spark-arena-$shot.png"
         done
         test -z "$(find "$tmp/data" -type f -print -quit)"

@@ -474,12 +474,143 @@ fn progress_marks(c: &mut Canvas<'_>, r: &Run) {
         }
     }
 }
+fn gun_model(r: &Run, with: Option<usize>) -> crate::forge_visual::DisplayGun {
+    let mut ranks = r.build.stats().levels;
+    if let Some(chip) = with.and_then(|i| CHIPS.get(i)) {
+        ranks[chip.effect as usize] = chip.tier as u8;
+    }
+    let (part, relic, pattern_marks, relic_marks) =
+        r.active_gun().map_or((None, None, 0, 0), |g| {
+            let other = g.patterns & !(1 << g.weapon.index());
+            (
+                (other != 0).then(|| other.trailing_zeros() as u8),
+                (g.relics != 0).then(|| g.relics.trailing_zeros() as u8),
+                other,
+                g.relics,
+            )
+        });
+    crate::forge_visual::DisplayGun {
+        frame: r.weapon,
+        ranks,
+        part,
+        relic,
+        pattern_marks,
+        relic_marks,
+        tick: r.tick,
+    }
+}
+
+fn smith(c: &mut Canvas<'_>, r: &Run) {
+    c.dim();
+    let remaining = r.fusion.remaining();
+    let col = if r.bench_burst > 0 { ICE } else { GOLD };
+    c.plate(17, 42, 350, 155, col);
+    c.center("МЕДНЫЙ ВЕРСТАК", 192, 51, 2, col);
+    c.center(
+        &format!(
+            "СЛИЯНИЙ {}/3  ·  АКТИВНО: {}",
+            remaining,
+            WEAPON_NAMES[r.weapon.min(2)]
+        ),
+        192,
+        70,
+        1,
+        PAPER,
+    );
+    c.r(145, 82, 1, 86, 0x76504d);
+    crate::forge_bench_art::draw(c.0, 82, 122, remaining, r.tick, r.bench_burst);
+    if r.bench_burst > 0 {
+        c.t(
+            if r.bench_burst > 35 {
+                "ДАВЛЕНИЕ РАСТЁТ"
+            } else {
+                "КОРПУС РАСПАЛСЯ"
+            },
+            160,
+            112,
+            1,
+            ICE,
+        );
+        c.t("СЛИЯНИЕ СОХРАНЕНО", 160, 129, 1, PAPER);
+    } else if remaining == 0 {
+        c.t("ВЕРСТАК ИСЧЕРПАН", 160, 112, 1, ICE);
+        c.t("ВСЁ СОБРАННОЕ У ТЕБЯ", 160, 129, 1, PAPER);
+    } else {
+        let held = r.fusion.held_relics();
+        let free = r.fusion.slots.iter().any(Option::is_none);
+        let labels = [
+            "СЛИТЬ ДВЕ ПУШКИ",
+            "ВПАЯТЬ КОЛЬЦО",
+            "ВПАЯТЬ ПЕЧАТЬ",
+            "ВПАЯТЬ ИСКРУ",
+            "ВЗЯТЬ БУР ИЗ РЕЗЕРВА",
+        ];
+        let ready = [
+            !free,
+            held & 1 != 0,
+            held & 2 != 0,
+            held & 4 != 0,
+            free && r.fusion.reserve().is_some(),
+        ];
+        for (i, label) in labels.into_iter().enumerate() {
+            let y = 87 + i as i32 * 14;
+            let focus = i == r.bench_cursor;
+            if focus {
+                c.r(153, y - 2, 202, 12, 0x40313d);
+            }
+            c.t(
+                &format!("{} {}", i + 1, label),
+                159,
+                y,
+                1,
+                if focus {
+                    GOLD
+                } else if ready[i] {
+                    PAPER
+                } else {
+                    MUTE
+                },
+            );
+            if !ready[i] {
+                c.t("×", 343, y, 1, RED);
+            }
+        }
+    }
+    let line = match r.bench_notice {
+        1 => "СОБРАНО",
+        2 => "НУЖНА РЕЛИКВИЯ",
+        3 => "НЕ ХВАТАЕТ ДЕТАЛИ. ЗАРЯД НЕ ПОТРАЧЕН.",
+        _ => "TAB ВЫБИРАЕТ ОСНОВУ. ВТОРАЯ ПУШКА СТАНЕТ ЧАСТЬЮ ПЕРВОЙ.",
+    };
+    gun_model(r, None).rail(c.0, 41, 151);
+    c.center(
+        line,
+        192,
+        168,
+        1,
+        if r.bench_notice >= 2 { RED } else { PAPER },
+    );
+    c.center(
+        if r.bench_burst > 0 {
+            "АВАРИЙНЫЙ СБРОС ДАВЛЕНИЯ"
+        } else if remaining == 0 {
+            "ENTER / F НАЗАД"
+        } else {
+            "1-5 / СТРЕЛКИ, ENTER СЛИТЬ, F НАЗАД"
+        },
+        192,
+        184,
+        1,
+        ICE,
+    );
+}
+
 fn draft(c: &mut Canvas<'_>, r: &Run) {
     c.dim();
     c.plate(21, 43, 342, 153, ICE);
     heading(
         c,
-        "ВЕРСТАК",
+        "МОДУЛИ",
         "МОДУЛИ СКЛАДЫВАЮТСЯ. НИЧЕГО НЕ ЗАМЕНЯЕТСЯ.",
         ICE,
     );
@@ -534,7 +665,8 @@ fn draft(c: &mut Canvas<'_>, r: &Run) {
                     },
                 );
             }
-            c.wrap(item.desc, x + 6, 119, 15, 4, MUTE);
+            c.wrap(item.desc, x + 6, 119, 15, 3, MUTE);
+            gun_model(r, Some(i)).draw(c.0, ((x + 55) as f32, 143.), (1., 0.), 0.74, false);
         } else {
             c.t("НЕТ МОДУЛЯ", x + 7, 107, 1, MUTE);
         }
@@ -562,6 +694,10 @@ fn draft(c: &mut Canvas<'_>, r: &Run) {
     }
 }
 fn forks(c: &mut Canvas<'_>, r: &Run) {
+    if r.bench_ui {
+        smith(c, r);
+        return;
+    }
     c.dim();
     c.plate(21, 43, 342, 153, GOLD);
     let next = delve_layout::room(r.room + 1, 0);
@@ -594,7 +730,17 @@ fn forks(c: &mut Canvas<'_>, r: &Run) {
                 ICE,
             );
         }
-        c.center("ENTER ВОЙТИ", 192, 177, 1, col);
+        c.center(
+            if r.forge_available() {
+                "ENTER ВОЙТИ / F ВЕРСТАК"
+            } else {
+                "ENTER ВОЙТИ"
+            },
+            192,
+            177,
+            1,
+            col,
+        );
         return;
     }
     heading(
@@ -635,7 +781,17 @@ fn forks(c: &mut Canvas<'_>, r: &Run) {
         c.center(&format!("{} {}", n + 1, labels[n]), x + 52, 117, 1, col);
         c.wrap(details[n], x + 8, 132, 15, 3, PAPER);
     }
-    c.center("1-3 ИЛИ СТРЕЛКИ / ENTER ВОЙТИ", 192, 177, 1, PAPER);
+    c.center(
+        if r.forge_available() {
+            "ENTER ВОЙТИ / F ВЕРСТАК"
+        } else {
+            "1-3 ИЛИ СТРЕЛКИ / ENTER ВОЙТИ"
+        },
+        192,
+        177,
+        1,
+        PAPER,
+    );
 }
 fn contract(c: &mut Canvas<'_>, r: &Run, mode: &Mode) {
     c.dim();
@@ -825,6 +981,12 @@ pub fn paint(out: &mut [u8], r: &Run) {
             );
         }
     }
+    if r.dodge > 0 {
+        for (i, (x, y)) in r.trail.iter().copied().enumerate().rev() {
+            let glow = [0x658eaa, 0x57758b, 0x43566d, 0x374756][i];
+            c.circle(x as i32, y as i32, (6 - i) as i32, glow, true);
+        }
+    }
     miner(
         &mut c,
         r.px as i32,
@@ -834,6 +996,20 @@ pub fn paint(out: &mut [u8], r: &Run) {
         r.dodge > 0,
         r.invuln > 0,
     );
+    let back = (r.recoil as f32 / 7.).powi(2) * 3.;
+    let held = (
+        r.px + r.aim.0 * (7. - back) + r.aim.1 * 4.,
+        r.py + r.aim.1 * (7. - back) - r.aim.0 * 4.,
+    );
+    gun_model(r, None).draw(c.0, held, r.aim, 0.66, true);
+    if r.recoil >= 5 {
+        let x = (held.0 + r.aim.0 * 15.0) as i32;
+        let y = (held.1 + r.aim.1 * 15.0) as i32;
+        if (59..201).contains(&y) {
+            c.circle(x, y, (r.recoil - 3) as i32, 0xfbce93, false);
+            c.p(x, y, PAPER);
+        }
+    }
     for b in &r.shots {
         let (x, y) = (b.x as i32, b.y as i32);
         let col = if b.hostile { RED } else { ICE };

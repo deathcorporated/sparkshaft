@@ -1,3 +1,4 @@
+use crate::delve_forge::{FusedGun, Fusion, FusionError, Item};
 // SPDX-License-Identifier: GPL-3.0-only
 use crate::{
     delve_build::{Build, Stats},
@@ -48,6 +49,7 @@ pub struct Input {
     pub select: Option<usize>,
     pub nav: i8,
     pub weapon_shift: i8,
+    pub forge: bool,
     pub spell: Option<usize>,
 }
 
@@ -120,6 +122,15 @@ pub struct Run {
     pub kills: u32,
     pub attack_count: u32,
     pub weapon: usize,
+    pub fusion: Fusion,
+    pub bench_ui: bool,
+    pub bench_cursor: usize,
+    pub bench_burst: u8,
+    pub bench_notice: u8,
+    pub craft_count: u32,
+    pub recoil: u8,
+    pub trail: [(f32, f32); 4],
+    relic_spell_spark: bool,
     pub spells_unlocked: u8,
     pub spell_cooldown: [u16; 5],
     pub last_spell_reward: Option<usize>,
@@ -162,6 +173,15 @@ impl Run {
             kills: 0,
             attack_count: 0,
             weapon: 0,
+            fusion: Fusion::default(),
+            bench_ui: false,
+            bench_cursor: 0,
+            bench_burst: 0,
+            bench_notice: 0,
+            craft_count: 0,
+            recoil: 0,
+            trail: [(192., 180.); 4],
+            relic_spell_spark: false,
             spells_unlocked: 0,
             spell_cooldown: [0; 5],
             last_spell_reward: None,
@@ -204,6 +224,13 @@ impl Run {
         self.stamina = STAMINA;
         self.stamina_delay = 0;
         self.echo = None;
+        self.relic_spell_spark = false;
+        self.fusion.leave();
+        self.bench_ui = false;
+        self.bench_burst = 0;
+        self.bench_notice = 0;
+        self.recoil = 0;
+        self.trail = [(self.px, self.py); 4];
         self.last_spell_reward = None;
         self.offers = [None; 3];
         self.enemies = self
@@ -269,6 +296,7 @@ impl Run {
                     self.shots.clear();
                     self.echo = None;
                     self.grant_spell();
+                    self.grant_forge_relic();
                     if self.room + 1 == ROOM_COUNT {
                         self.mode = Mode::Won;
                     } else {
@@ -310,6 +338,20 @@ impl Run {
                 }
             }
             Mode::Fork => {
+                if self.bench_ui {
+                    self.bench_step(i);
+                    return;
+                }
+                if i.forge
+                    && self
+                        .fusion
+                        .open(self.room + 1, self.route == 1, self.layout.boss)
+                {
+                    self.bench_ui = true;
+                    self.bench_cursor = 0;
+                    self.bench_notice = 0;
+                    return;
+                }
                 if i.escape {
                     self.paused = Mode::Fork;
                     self.mode = Mode::Pause;
@@ -373,6 +415,119 @@ impl Run {
                     break;
                 }
             }
+        }
+    }
+
+    pub fn forge_available(&self) -> bool {
+        Fusion::qualifies(self.room + 1, self.route == 1, self.layout.boss)
+    }
+
+    pub fn active_gun(&self) -> Option<FusedGun> {
+        self.fusion
+            .slots
+            .iter()
+            .flatten()
+            .copied()
+            .find(|g| g.weapon.index() == self.weapon)
+    }
+
+    fn shift_weapon(&mut self) {
+        let [a, b] = self.fusion.slots;
+        self.weapon = match (a, b) {
+            (Some(a), Some(b)) => {
+                if a.weapon.index() == self.weapon {
+                    b.weapon.index()
+                } else {
+                    a.weapon.index()
+                }
+            }
+            (Some(g), None) | (None, Some(g)) => g.weapon.index(),
+            _ => 0,
+        };
+    }
+
+    fn sync_weapon(&mut self) {
+        if self.active_gun().is_none() {
+            self.shift_weapon();
+        }
+    }
+
+    fn grant_forge_relic(&mut self) {
+        let placed = self.room + 1;
+        if !(self.layout.boss || self.route == 1 && placed >= 2) {
+            return;
+        }
+        for (gate, relic) in [
+            (2, Item::RingEtching),
+            (16, Item::MarkSeal),
+            (29, Item::SpellSpark),
+        ] {
+            if placed >= gate && self.fusion.award_relic(relic) {
+                break;
+            }
+        }
+    }
+
+    fn bench_step(&mut self, i: Input) {
+        if self.bench_burst > 0 {
+            self.bench_burst -= 1;
+            return;
+        }
+        if i.forge || i.escape {
+            self.bench_ui = false;
+            self.fusion.leave();
+            return;
+        }
+        if self.fusion.remaining() == 0 {
+            if i.confirm {
+                self.bench_ui = false;
+                self.fusion.leave();
+            }
+            return;
+        }
+        if i.weapon_shift != 0 {
+            self.shift_weapon();
+        }
+        if let Some(n) = i.select.filter(|n| *n < 5) {
+            self.bench_cursor = n;
+        } else if i.nav != 0 {
+            self.bench_cursor = (self.bench_cursor as i8 + i.nav.signum()).rem_euclid(5) as usize;
+        }
+        if !i.confirm {
+            return;
+        }
+        let slot = self
+            .fusion
+            .slots
+            .iter()
+            .position(|g| g.is_some_and(|g| g.weapon.index() == self.weapon))
+            .unwrap_or(0);
+        let result = match self.bench_cursor {
+            0 => self.fusion.fuse_guns(slot),
+            1 => self.fusion.fuse_relic(slot, Item::RingEtching),
+            2 => self.fusion.fuse_relic(slot, Item::MarkSeal),
+            3 => self.fusion.fuse_relic(slot, Item::SpellSpark),
+            _ => {
+                let free = self.fusion.slots.iter().position(Option::is_none);
+                self.bench_notice = if free.is_some_and(|n| self.fusion.claim_reserve(n).is_ok()) {
+                    1
+                } else {
+                    3
+                };
+                return;
+            }
+        };
+        match result {
+            Ok(outcome) => {
+                self.craft_count = self.craft_count.saturating_add(1);
+                self.bench_notice = 1;
+                self.sync_weapon();
+                if outcome.blue_burst {
+                    self.bench_burst = 60;
+                }
+            }
+            Err(FusionError::MissingRelic) => self.bench_notice = 2,
+            Err(_) => self.bench_notice = 3,
         }
     }
 
@@ -503,10 +658,24 @@ impl Run {
 
     fn fight(&mut self, i: Input) {
         use crate::delve_build::Effect as Mod;
-        let s = self.build.stats();
         if i.weapon_shift != 0 {
-            self.weapon = (self.weapon as i8 + i.weapon_shift.signum()).rem_euclid(3) as usize;
+            self.shift_weapon();
         }
+        self.recoil = self.recoil.saturating_sub(1);
+        self.trail.rotate_right(1);
+        self.trail[0] = (self.px, self.py);
+        let mut s = self.build.stats();
+        let gun = self.active_gun();
+        let relics = gun.map_or(0, |g| g.relics);
+        if relics & 1 != 0 {
+            s.bounce = s.bounce.max(1);
+            s.pulse = true;
+        }
+        if relics & 2 != 0 {
+            s.mark = true;
+            s.chain = true;
+        }
+
         for cd in &mut self.spell_cooldown {
             *cd = cd.saturating_sub(1);
         }
@@ -566,12 +735,40 @@ impl Run {
         );
 
         if let Some(slot) = i.spell {
+            let old = self.spell_cooldown.get(slot).copied();
             self.cast(slot, s);
+            if relics & 4 != 0
+                && old == Some(0)
+                && self.spell_cooldown.get(slot).is_some_and(|c| *c > 0)
+            {
+                self.relic_spell_spark = true;
+            }
         }
         if i.fire && self.shot_cd == 0 && self.dodge == 0 {
             self.attack_count = self.attack_count.saturating_add(1);
             self.shoot(self.aim, s, false, self.weapon);
-            self.shot_cd = [13, 18, 24][self.weapon];
+            self.recoil = 7;
+            let donors = gun.map_or(0, |g| g.patterns & !(1 << self.weapon));
+            for donor in 0..3 {
+                if donors & (1 << donor) == 0 {
+                    continue;
+                }
+                let (x, y) = (self.px, self.py);
+                match donor {
+                    1 => {
+                        for angle in [-0.31, 0.31] {
+                            self.friendly(x, y, rotate(self.aim, angle), s, true, false, 1);
+                        }
+                    }
+                    2 => self.friendly(x, y, self.aim, s, true, false, 2),
+                    _ => self.friendly(x, y, rotate(self.aim, 0.15), s, true, false, 0),
+                }
+            }
+            if self.relic_spell_spark && relics & 4 != 0 {
+                self.friendly(self.px, self.py, rotate(self.aim, -0.15), s, true, true, 0);
+                self.relic_spell_spark = false;
+            }
+            self.shot_cd = [13, 18, 24][self.weapon] + donors.count_ones() as u16 * 3;
             if s.echo && self.attack_count % u32::from(7 - s.level(Mod::Echo).min(6)) == 0 {
                 self.echo = Some((7, self.aim, self.weapon));
             }
@@ -1095,6 +1292,25 @@ fn steer(cover: &[Rect], (x, y): (f32, f32), (tx, ty): (f32, f32), r: f32) -> (f
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fused_weapon_shoots_donor_fan_and_takes_the_relic() {
+        let mut r = Run::new();
+        assert!(r.fusion.open(2, true, false));
+        assert!(r.fusion.award_relic(Item::RingEtching));
+        r.fusion.fuse_guns(0).unwrap();
+        r.fusion.fuse_relic(0, Item::RingEtching).unwrap();
+        r.enter(2, 0);
+        r.step(Input {
+            fire: true,
+            ay: -1,
+            ..Input::default()
+        });
+        let p: Vec<_> = r.shots.iter().filter(|s| !s.hostile).collect();
+        assert_eq!(p.len(), 3);
+        assert!(p.iter().any(|s| s.vx < -0.5) && p.iter().any(|s| s.vx > 0.5));
+        assert!(p.iter().all(|s| s.bounce > 0));
+    }
+
     use super::*;
     use crate::delve_build::Effect as Mod;
 

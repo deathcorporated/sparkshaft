@@ -6,6 +6,8 @@
 mod delve;
 #[path = "../src/delve_build.rs"]
 mod delve_build;
+#[path="../src/delve_forge.rs"]
+mod delve_forge;
 #[path = "../src/delve_layout.rs"]
 mod delve_layout;
 

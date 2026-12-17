@@ -4,6 +4,8 @@ mod delve_bot;
 mod delve_paint;
 mod delve_runtime;
 mod font;
+mod forge_bench_art;
+mod forge_visual;
 mod paint;
 mod pixel;
 use bevy::{

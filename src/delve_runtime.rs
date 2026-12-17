@@ -49,9 +49,11 @@ fn decode_checkpoint(src: &str) -> Option<Run> {
         return None;
     }
     let mut parts = src.split_whitespace();
-    if parts.next()? != "sparkshaft-arena-1" {
-        return None;
-    }
+    let v2 = match parts.next()? {
+        "sparkshaft-arena-1" => false,
+        "sparkshaft-arena-2" => true,
+        _ => return None,
+    };
     let room: usize = parts.next()?.parse().ok()?;
     let route = parts.next()?.parse().ok()?;
     let hp = parts.next()?.parse().ok()?;
@@ -62,7 +64,24 @@ fn decode_checkpoint(src: &str) -> Option<Run> {
     }
     let mut build = Build::default();
     let mask = parts.next()?;
-    if mask.len() != build.owned.len() || parts.next().is_some() {
+    if mask.len() != build.owned.len() {
+        return None;
+    }
+    let forge = if v2 {
+        Some(sparkshaft::delve_forge::Fusion::decode(parts.next()?)?)
+    } else {
+        None
+    };
+    let post_clear = if v2 {
+        match parts.next()? {
+            "1" => true,
+            "0" => false,
+            _ => return None,
+        }
+    } else {
+        false
+    };
+    if parts.next().is_some() {
         return None;
     }
     for (flag, n) in build.owned.iter_mut().zip(mask.bytes()) {
@@ -72,16 +91,34 @@ fn decode_checkpoint(src: &str) -> Option<Run> {
             _ => return None,
         };
     }
-    if build.owned_count() > room
+    let earned_depth = room + usize::from(post_clear);
+    if build.owned_count() > earned_depth
         || build.owned.iter().enumerate().any(|(i, b)| {
-            *b && (Build::unlock_room(i).is_none_or(|gate| gate > room)
+            *b && (Build::unlock_room(i).is_none_or(|gate| gate > earned_depth)
                 || (i % RANKS != 0 && !build.owned[i - 1]))
         })
     {
         return None;
     }
     let mut run = Run::from_checkpoint(room, route, build, hp)?;
-    run.weapon = weapon;
+    if let Some(forge) = forge {
+        run.fusion = forge;
+    }
+    if post_clear {
+        run.enemies.clear();
+        run.mode = Mode::Fork;
+    }
+    run.weapon = if run
+        .fusion
+        .slots
+        .iter()
+        .flatten()
+        .any(|g| g.weapon.index() == weapon)
+    {
+        weapon
+    } else {
+        run.fusion.slots.iter().flatten().next()?.weapon.index()
+    };
     run.spells_unlocked = spells;
     Some(run)
 }
@@ -94,15 +131,22 @@ fn checkpoint(run: &Run) -> String {
         .map(|b| if *b { '1' } else { '0' })
         .collect();
     format!(
-        "sparkshaft-arena-1 {} {} {} {} {} {}\n",
-        run.room, run.route, run.hp, run.weapon, run.spells_unlocked, bits
+        "sparkshaft-arena-2 {} {} {} {} {} {} {} {}\n",
+        run.room,
+        run.route,
+        run.hp,
+        run.weapon,
+        run.spells_unlocked,
+        bits,
+        run.fusion.encode(),
+        u8::from(run.mode == Mode::Fork)
     )
 }
 
 pub fn run(args: &[String]) {
     if args.iter().any(|a| a == "--help") {
         println!(
-            "Искрошахта · Подземные узлы\nWASD движение | стрелки прицел | J огонь | Space рывок | Tab/R оружие | Q E 1 2 3 способности\nEnter продолжить | N новая смена | 1–3 выбор в меню | Esc пауза | M звук\n--classic: платформенный режим 0.2 | --arena-render-smoke: автопрогон арен"
+            "Искрошахта · Подземные узлы\nWASD движение | стрелки прицел | J огонь | Space рывок | Tab/R оружие | Q E 1 2 3 способности\nEnter продолжить | N новая смена | 1–3 выбор в меню | Esc пауза | M звук | F верстак где доступен\n--classic: платформенный режим 0.2 | --arena-render-smoke: автопрогон арен"
         );
         return;
     }
@@ -110,7 +154,7 @@ pub fn run(args: &[String]) {
     let file = if smoke {
         None
     } else {
-        super::save_path().map(|p| p.with_file_name("arena-checkpoint-v1.txt"))
+        super::save_path().map(|p| p.with_file_name("arena-checkpoint-v2.txt"))
     };
     let assets = std::env::current_exe()
         .ok()
@@ -227,7 +271,17 @@ fn update(
             exit.write(AppExit::Success);
             return;
         }
-        if enter && let Some(run) = p.file.as_deref().and_then(load_checkpoint) {
+        if enter
+            && let Some(run) = p.file.as_deref().and_then(|path| {
+                load_checkpoint(path).or_else(|| {
+                    if path.exists() {
+                        None
+                    } else {
+                        load_checkpoint(&path.with_file_name("arena-checkpoint-v1.txt"))
+                    }
+                })
+            })
+        {
             p.run = run;
             return;
         }
@@ -238,6 +292,12 @@ fn update(
     p.pulse.confirm |= enter || (p.run.mode == Mode::Title && keys.just_pressed(KeyN));
     p.pulse.dodge |= keys.any_just_pressed([Space, ShiftLeft, ShiftRight]);
     p.pulse.escape |= keys.just_pressed(Escape);
+    if keys.just_pressed(KeyF) {
+        p.pulse.forge = true;
+    }
+    if p.run.bench_ui && keys.any_just_pressed([Tab, KeyR]) {
+        p.pulse.weapon_shift = 1;
+    }
     if p.run.mode == Mode::Fight {
         if let Some(index) = [KeyQ, KeyE, Digit1, Digit2, Digit3]
             .into_iter()
@@ -248,7 +308,7 @@ fn update(
         if keys.any_just_pressed([Tab, KeyR]) {
             p.pulse.weapon_shift = 1;
         }
-    } else if let Some(i) = [Digit1, Digit2, Digit3]
+    } else if let Some(i) = [Digit1, Digit2, Digit3, Digit4, Digit5]
         .into_iter()
         .position(|k| keys.just_pressed(k))
     {
@@ -263,6 +323,7 @@ fn update(
     let previous_room = p.run.room;
     let previous_route = p.run.route;
     let previous_mode = p.run.mode;
+    let previous_forge = (p.run.craft_count, p.run.fusion.reserve());
     p.lag += time.delta_secs_f64().min(0.10);
     while p.lag >= 1.0 / 60.0 {
         p.lag -= 1.0 / 60.0;
@@ -273,6 +334,8 @@ fn update(
         i.ay = axis(ArrowDown, ArrowUp);
         i.fire = keys.any_pressed([KeyJ, KeyX, ControlLeft]);
         let old_hp = p.run.hp;
+        let old_craft = p.run.craft_count;
+        let old_burst = p.run.bench_burst;
         let old_dodge = p.run.dodge;
         let old_fire = p.run.attack_count;
         let old_kills = p.run.kills;
@@ -281,13 +344,13 @@ fn update(
         let old_total = p.run.build.owned.iter().filter(|b| **b).count();
         p.run.step(i);
         if p.run.hp < old_hp {
-            p.cues.push("hit");
+            p.cues.push("forge-hit");
         }
         if old_dodge == 0 && p.run.dodge > 0 {
-            p.cues.push("dash");
+            p.cues.push("forge-dash");
         }
         if p.run.attack_count != old_fire {
-            let cue = ["shot1", "shot4", "shot9"][p.run.weapon.min(2)];
+            let cue = ["forge-impulse", "forge-fan", "forge-drill"][p.run.weapon.min(2)];
             p.cues.push(cue);
         }
         if old_kills < p.run.kills {
@@ -299,10 +362,16 @@ fn update(
             .zip(old_spell_cd)
             .any(|(&n, o)| n > o)
         {
-            p.cues.push("shot11");
+            p.cues.push("forge-cast");
         }
         if old_spells != p.run.spells_unlocked {
             p.cues.push("upgrade");
+        }
+        if old_craft != p.run.craft_count && p.run.bench_burst == 0 {
+            p.cues.push("forge-confirm");
+        }
+        if old_burst > 35 && p.run.bench_burst == 35 {
+            p.cues.push("forge-shatter");
         }
         if old_total < p.run.build.owned.iter().filter(|b| **b).count() {
             p.cues.push("upgrade");
@@ -319,6 +388,14 @@ fn update(
         {
             warn!("Could not save arena checkpoint: {err}");
         }
+    }
+    if p.run.mode == Mode::Fork
+        && p.run.bench_ui
+        && (p.run.craft_count, p.run.fusion.reserve()) != previous_forge
+        && let Some(file) = &p.file
+        && let Err(err) = super::save_to(file, &checkpoint(&p.run))
+    {
+        warn!("Could not save forged equipment: {err}");
     }
     if p.run.mode == Mode::Won
         && previous_mode != Mode::Won
@@ -369,13 +446,23 @@ fn smoke(p: &mut ArenaPlay, exit: &mut MessageWriter<AppExit>) {
                 "spark-arena-stacked.png",
             ),
             7 => (
-                now == Mode::Fight && p.run.spell_cooldown[0] > 0,
+                p.run.bench_ui && p.run.fusion.remaining() == 3,
+                "spark-arena-forge.png",
+            ),
+            8 => (p.run.bench_burst == 46, "spark-arena-charge.png"),
+            9 => (p.run.bench_burst == 25, "spark-arena-burst.png"),
+            10 => (
+                p.run.bench_ui && p.run.craft_count == 3 && p.run.bench_burst == 0,
+                "spark-arena-wreck.png",
+            ),
+            11 => (
+                now == Mode::Fight && p.run.spell_cooldown[0] > 0 && p.run.attack_count > 0,
                 "spark-arena-spell.png",
             ),
-            8 => (now == Mode::Pause, "spark-arena-pause.png"),
+            12 => (now == Mode::Pause, "spark-arena-pause.png"),
             _ => {
                 println!(
-                    "Arena render: combat, two stacked drafts, elite route and reward, spell cast, keyboard pause."
+                    "Forge render: elite clear, invalid craft free, three successful fusions, charge and blue burst, carried blend and spell, pause."
                 );
                 exit.write(AppExit::Success);
                 return;
@@ -387,21 +474,66 @@ fn smoke(p: &mut ArenaPlay, exit: &mut MessageWriter<AppExit>) {
             p.shot = Some(file);
             return;
         }
-        let i = if p.stage == 8 {
+        let i = if p.stage == 12 {
             Input {
                 escape: true,
+                ..default()
+            }
+        } else if (7..=10).contains(&p.stage) {
+            if !p.run.bench_ui {
+                Input {
+                    forge: true,
+                    ..default()
+                }
+            } else if p.run.bench_burst > 0 {
+                Input::default()
+            } else {
+                let active = p.run.active_gun().unwrap();
+                let step = match (
+                    p.run.craft_count,
+                    p.run.bench_notice,
+                    p.run.fusion.reserve(),
+                ) {
+                    (0, 0, _) => Some(3), // Invalid: room 2 does not award SpellSpark.
+                    (0, 2, _) => {
+                        assert_eq!(p.run.fusion.remaining(), 3);
+                        Some(0)
+                    }
+                    (1, _, _) => {
+                        assert_eq!(active.patterns, 3);
+                        Some(1)
+                    }
+                    (2, _, Some(_)) => Some(4), // Retrieve a donor without charging the bench.
+                    (2, _, None) => {
+                        assert_eq!(p.run.fusion.remaining(), 1);
+                        Some(0)
+                    }
+                    _ => None,
+                };
+                Input {
+                    select: step,
+                    confirm: step.is_some(),
+                    ..default()
+                }
+            }
+        } else if p.stage == 11 && p.run.bench_ui {
+            assert_eq!(p.run.active_gun().unwrap().patterns, 7);
+            assert_eq!(p.run.active_gun().unwrap().relics, 1);
+            Input {
+                forge: true,
+                ..default()
+            }
+        } else if p.stage == 11 && now == Mode::Fight {
+            assert_ne!(p.run.spells_unlocked & 1, 0);
+            Input {
+                spell: Some(0),
+                fire: true,
                 ..default()
             }
         } else if now == Mode::Fork && p.run.room == 0 {
             Input {
                 select: Some(1),
                 confirm: true,
-                ..default()
-            }
-        } else if p.stage == 7 && now == Mode::Fight {
-            assert_ne!(p.run.spells_unlocked & 1, 0, "early elite did not award Q");
-            Input {
-                spell: Some(0),
                 ..default()
             }
         } else {
@@ -474,7 +606,7 @@ mod tests {
             assert!(b.take(chip, n));
         }
         let mut r = Run::from_checkpoint(4, 1, b, 5).unwrap();
-        r.weapon = 2;
+        r.weapon = 1;
         r.spells_unlocked = 1;
         let s = checkpoint(&r);
         let read = decode_checkpoint(&s).unwrap();
@@ -486,11 +618,11 @@ mod tests {
                 read.weapon,
                 read.spells_unlocked
             ),
-            (4, 1, 5, 2, 1)
+            (4, 1, 5, 1, 1)
         );
         assert_eq!(read.build.owned, r.build.owned);
-        assert!(decode_checkpoint(&s.replacen("4 1 5 2 1", "4 1 5 3 1", 1)).is_none());
-        assert!(decode_checkpoint(&s.replacen("4 1 5 2 1", "47 1 5 2 32", 1)).is_none());
+        assert!(decode_checkpoint(&s.replacen("4 1 5 1 1", "4 1 5 3 1", 1)).is_none());
+        assert!(decode_checkpoint(&s.replacen("4 1 5 1 1", "47 1 5 2 32", 1)).is_none());
         assert!(decode_checkpoint("sparkshaft-v2 1 4 legacy").is_none());
     }
 }
