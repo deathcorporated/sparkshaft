@@ -4,6 +4,8 @@
 extern crate self as sparkshaft;
 #[path = "../src/delve.rs"]
 mod delve;
+#[path = "../src/synergy.rs"]
+mod synergy;
 #[path = "delve-bot.rs"]
 mod delve_bot;
 #[path = "../src/delve_build.rs"]

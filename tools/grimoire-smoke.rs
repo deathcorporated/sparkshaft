@@ -17,6 +17,8 @@ mod bestiary_waves;
 mod bot;
 #[path = "../src/delve.rs"]
 mod delve;
+#[path = "../src/synergy.rs"]
+mod synergy;
 #[path = "../src/delve_atelier.rs"]
 mod delve_atelier;
 #[path = "../src/delve_build.rs"]

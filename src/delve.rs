@@ -96,7 +96,6 @@ pub struct Input {
     pub loot_scrap: bool,
     pub spell: Option<usize>,
     pub tool: bool,
-    pub melee_toggle: bool,
     pub pair_cycle: bool,
 }
 
