@@ -2,8 +2,8 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 case "${1:-}" in
-    ""|--package|--package-render) ;;
-    *) printf 'Usage: %s [--package|--package-render]\n' "$0" >&2; exit 2 ;;
+    ""|--package|--package-render|--arena-package-render) ;;
+    *) printf 'Usage: %s [--package|--package-render|--arena-package-render]\n' "$0" >&2; exit 2 ;;
 esac
 cargo fmt --all -- --check
 cargo test --locked --no-default-features
@@ -14,6 +14,8 @@ rustc --edition 2024 tools/keyboard-smoke.rs -o "$tmp/keyboard-smoke"
 "$tmp/keyboard-smoke"
 rustc --edition 2024 -O tools/geometry-smoke.rs -o "$tmp/geometry-smoke"
 "$tmp/geometry-smoke"
+rustc --edition 2024 -O tools/delve-smoke.rs -o "$tmp/delve-smoke"
+"$tmp/delve-smoke"
 bash -n play.sh
 bash -n package.sh
 bash -n tools/cloud-env.sh
@@ -40,6 +42,14 @@ if [[ -n "${1:-}" ]]; then
         (cd -- "$tmp"; XDG_RUNTIME_DIR="$tmp/runtime" XDG_DATA_HOME="$tmp/data" timeout 180 "$bundle/play.sh" --render-smoke)
         for shot in title combat workbench fork transit jump pause; do
             test -s "$bundle/spark-$shot.png"
+        done
+        test -z "$(find "$tmp/data" -type f -print -quit)"
+    elif [[ "$1" == --arena-package-render ]]; then
+        mkdir -- "$tmp/runtime" "$tmp/data"
+        chmod 700 -- "$tmp/runtime"
+        (cd -- "$tmp"; XDG_RUNTIME_DIR="$tmp/runtime" XDG_DATA_HOME="$tmp/data" timeout 180 "$bundle/play.sh" --arena-render-smoke)
+        for shot in title combat draft fork transit arrival stacked spell pause; do
+            test -s "$bundle/spark-arena-$shot.png"
         done
         test -z "$(find "$tmp/data" -type f -print -quit)"
     fi

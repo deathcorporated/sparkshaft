@@ -1,0 +1,927 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Hardware-inspired pixel readout and top-down mining chambers.
+use crate::font;
+use sparkshaft::{
+    delve::{Mode, Run, SPELL_COOLDOWNS, SPELL_COST, SPELL_DESC, SPELL_NAMES, WEAPON_NAMES},
+    delve_build::{CHIP_COUNT, CHIPS, RANKS},
+    delve_layout::{self, Rect},
+};
+
+const W: i32 = 384;
+const H: i32 = 216;
+type C = u32;
+const INK: C = 0x100e19;
+const DARK: C = 0x191724;
+const MUTE: C = 0xa7a1a1;
+const PAPER: C = 0xffeed3;
+const GOLD: C = 0xffc478;
+const ICE: C = 0x8ce9e7;
+const RED: C = 0xff7468;
+const VIOLET: C = 0xd4a5ff;
+const ROUTE: [C; 3] = [ICE, RED, GOLD];
+const SPELL_KEYS: [&str; 5] = ["Q", "E", "1", "2", "3"];
+const SPELL_HUD: [&str; 5] = ["ОТБОЙ", "МАЯК", "ПРИЗМА", "СТЯЖКА", "РЕСТАРТ"];
+const MODULE_TONES: [C; 10] = [
+    ICE, GOLD, VIOLET, 0x82b9ff, 0x6cbda3, 0xe29dc5, RED, 0xffd49a, 0xff9a64, 0xa9a2ff,
+];
+const THEMES: [[C; 7]; 4] = [
+    [
+        0x33262e, 0x44333b, 0x221b28, 0x5d4650, 0x725556, 0xc45d57, 0xffa777,
+    ],
+    [
+        0x22363d, 0x2d4750, 0x162732, 0x38575c, 0x45646b, 0x54aeb3, 0x9de8d0,
+    ],
+    [
+        0x463632, 0x574139, 0x29212a, 0x755446, 0x8b674b, 0xc68a55, 0xffc77d,
+    ],
+    [
+        0x312c42, 0x423753, 0x1e1a31, 0x574865, 0x69597c, 0x9a6fba, 0xeab6fc,
+    ],
+];
+struct Canvas<'a>(&'a mut [u8]);
+impl Canvas<'_> {
+    fn r(&mut self, x: i32, y: i32, w: i32, h: i32, c: C) {
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        let c = [(c >> 16) as u8, (c >> 8) as u8, c as u8, 255];
+        for v in y.max(0)..(y + h).min(H) {
+            for u in x.max(0)..(x + w).min(W) {
+                let a = ((v * W + u) * 4) as usize;
+                self.0[a..a + 4].copy_from_slice(&c);
+            }
+        }
+    }
+    fn p(&mut self, x: i32, y: i32, col: C) {
+        self.r(x, y, 1, 1, col)
+    }
+    fn border(&mut self, x: i32, y: i32, w: i32, h: i32, col: C) {
+        self.r(x + 1, y, w - 2, 1, col);
+        self.r(x + 1, y + h - 1, w - 2, 1, col);
+        self.r(x, y + 1, 1, h - 2, col);
+        self.r(x + w - 1, y + 1, 1, h - 2, col);
+    }
+    fn line(&mut self, a: (i32, i32), b: (i32, i32), col: C, dash: bool) {
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let n = dx.abs().max(dy.abs()).max(1);
+        for i in 0..=n {
+            if !dash || i % 6 < 3 {
+                self.p(a.0 + dx * i / n, a.1 + dy * i / n, col);
+            }
+        }
+    }
+    fn circle(&mut self, x: i32, y: i32, r: i32, col: C, dashed: bool) {
+        let r = r.clamp(1, 90);
+        for b in -r..=r {
+            let a = ((r * r - b * b) as f32).sqrt().round() as i32;
+            if !dashed || b.rem_euclid(5) < 3 {
+                self.p(x + a, y + b, col);
+                self.p(x - a, y + b, col);
+            }
+        }
+        for a in -r..=r {
+            let b = ((r * r - a * a) as f32).sqrt().round() as i32;
+            if !dashed || a.rem_euclid(5) < 3 {
+                self.p(x + a, y + b, col);
+                self.p(x + a, y - b, col);
+            }
+        }
+    }
+    fn t(&mut self, s: &str, x: i32, y: i32, scale: i32, col: C) {
+        for (i, ch) in s.chars().flat_map(char::to_uppercase).enumerate() {
+            for (j, m) in font::glyph(ch).into_iter().enumerate() {
+                for k in 0..5 {
+                    if m & (16 >> k) != 0 {
+                        self.r(
+                            x + (i as i32 * 6 + k) * scale,
+                            y + j as i32 * scale,
+                            scale,
+                            scale,
+                            col,
+                        );
+                    }
+                }
+            }
+        }
+    }
+    fn center(&mut self, s: &str, x: i32, y: i32, scale: i32, c: C) {
+        self.t(
+            s,
+            x - (s.chars().count() as i32 * 6 * scale - 1) / 2,
+            y,
+            scale,
+            c,
+        );
+    }
+    fn fit(&mut self, s: &str, x: i32, y: i32, n: usize, c: C) {
+        let s: String = if s.chars().count() > n {
+            s.chars()
+                .take(n.saturating_sub(2))
+                .chain(['.', '.'])
+                .collect()
+        } else {
+            s.to_owned()
+        };
+        self.t(&s, x, y, 1, c);
+    }
+    fn wrap(&mut self, s: &str, x: i32, y: i32, n: usize, lines: usize, c: C) {
+        let mut line = String::new();
+        let mut row = 0;
+        for word in s.split_whitespace() {
+            if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > n {
+                self.fit(&line, x, y + row * 9, n, c);
+                line.clear();
+                row += 1;
+            }
+            if row >= lines as i32 {
+                return;
+            }
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+        }
+        if !line.is_empty() {
+            self.fit(&line, x, y + row * 9, n, c);
+        }
+    }
+    fn dim(&mut self) {
+        for p in self.0.chunks_exact_mut(4) {
+            for rgb in &mut p[..3] {
+                *rgb = (*rgb as u16 * 3 / 8) as u8;
+            }
+        }
+    }
+    fn plate(&mut self, x: i32, y: i32, w: i32, h: i32, col: C) {
+        self.r(x - 3, y + 3, w + 5, h + 2, INK);
+        self.r(x, y, w, h, DARK);
+        self.border(x, y, w, h, col);
+        self.r(x + 1, y + 1, w - 2, 2, 0x352a36);
+        for x in [x + 3, x + w - 5] {
+            self.r(x, y + 4, 2, 2, col);
+            self.r(x, y + h - 5, 2, 2, col);
+        }
+    }
+}
+fn mix(a: C, b: C, num: u32, den: u32) -> C {
+    let mut c = 0;
+    for k in [0, 8, 16] {
+        c |= ((((a >> k) & 255) * (den - num) + ((b >> k) & 255) * num) / den) << k;
+    }
+    c
+}
+fn code(x: i32, y: i32, z: usize) -> u32 {
+    let k = (x as u32).wrapping_mul(79631)
+        ^ (y as u32).wrapping_mul(56457)
+        ^ (z as u32).wrapping_mul(33223);
+    (k ^ (k >> 13)).wrapping_mul(0x136951b5) ^ (k >> 7)
+}
+fn gate(c: &mut Canvas<'_>, x: i32, y: i32, open: bool, col: C, t: u32) {
+    c.r(x - 20, y + 13, 40, 4, INK);
+    c.r(x - 17, y, 34, 14, 0x45323a);
+    c.r(x - 15, y, 30, 3, 0x8c665e);
+    c.r(x - 13, y + 3, 26, 12, INK);
+    for a in [-15, 13] {
+        c.r(x + a, y + 3, 3, 13, 0x745255);
+        c.r(x + a, y + 4, 1, 9, 0xc6a090);
+        c.p(x + a + 1, y + 12, col);
+    }
+    if open {
+        c.r(x - 9, y + 10, 18, 3, mix(INK, col, 1, 3));
+        c.r(x - 5, y + 11, 10, 1, col);
+        for k in 0..4 {
+            let yy = y + 4 + (t as i32 / 4 + k * 3).rem_euclid(10);
+            c.p(x + (k * 7) % 17 - 8, yy, col);
+        }
+    } else {
+        c.r(x - 12, y + 5, 24, 7, 0x49404a);
+        for a in (-11..11).step_by(4) {
+            c.r(x + a, y + 7, 2, 4, 0x75616a);
+        }
+        c.r(x - 3, y + 7, 6, 4, INK);
+        c.r(x - 2, y + 8, 4, 2, col);
+    }
+}
+fn terrain(c: &mut Canvas<'_>, zone: usize, room: usize, t: u32, open: bool) {
+    let [base, tile, soil, wall, face, metal, lamp] = THEMES[zone];
+    c.r(0, 0, W, H, INK);
+    c.r(4, 48, 376, 164, wall);
+    c.r(8, 50, 368, 157, soil);
+    c.r(14, 56, 356, 148, base);
+    for j in 0..10 {
+        let y = 57 + 15 * j;
+        for i in 0..22 {
+            let x = 16 + i * 16;
+            let n = code(i + room as i32 * 2, j, zone);
+            c.r(x, y, 15, 14, mix(base, tile, n % 5, 7));
+            if n & 3 == 0 {
+                c.r(x + 2 + (n % 10) as i32, y + 4, 2, 1, tile);
+            }
+            if n % 31 == 0 {
+                c.line((x + 3, y + 2), (x + 8, y + 7), soil, false);
+                c.line((x + 8, y + 7), (x + 6, y + 11), soil, false);
+            }
+        }
+    }
+    for yy in [79, 172] {
+        for i in 0..3 {
+            let xx = 35 + i * 136 + (room % 3) as i32 * 8;
+            let grate = mix(soil, face, 2, 7);
+            c.r(xx, yy, 27, 6, soil);
+            c.border(xx, yy, 27, 6, grate);
+            for k in (3..24).step_by(4) {
+                c.r(xx + k, yy + 1, 2, 4, grate);
+                c.p(xx + k + 1, yy + 1, mix(grate, metal, 1, 6));
+            }
+        }
+    }
+    for i in 0..22 {
+        let x = 16 + i * 16;
+        let y = if (i + zone as i32) % 3 == 0 { 51 } else { 52 };
+        c.r(x, y, 15, 4, face);
+        c.r(x, y, 14, 1, mix(face, lamp, 1, 5));
+        c.r(x, 204, 15, 3, face);
+    }
+    for (x, y) in [(25, 62), (358, 62), (25, 197), (358, 197)] {
+        for k in (3..12).rev() {
+            let col = mix(base, lamp, (12 - k) as u32, 18);
+            c.r(x - k, y - k / 2, 2 * k, k, col);
+        }
+        c.r(x - 3, y - 3, 6, 6, INK);
+        c.r(x - 2, y - 2, 4, 3, metal);
+        c.p(
+            x,
+            y - 1,
+            if (t / 7 + x as u32) % 4 == 0 {
+                PAPER
+            } else {
+                lamp
+            },
+        );
+    }
+    for x in [9, 373] {
+        c.r(x, 55, 2, 146, face);
+        for y in (58..203).step_by(14) {
+            c.r(x, y, 2, 4, wall);
+            c.p(x + 1, y, metal);
+        }
+    }
+    gate(c, 192, 46, open, if open { ICE } else { RED }, t);
+    c.r(176, 197, 32, 1, wall);
+    for x in (179..205).step_by(6) {
+        c.r(x, 199, 3, 3, metal);
+    }
+}
+fn cover(c: &mut Canvas<'_>, r: &Rect, zone: usize, n: usize) {
+    let Rect { x, y, w, h } = *r;
+    let [_, _, soil, wall, face, metal, lamp] = THEMES[zone];
+    c.r(x + 3, y + 3, w + 2, h, soil);
+    c.r(x, y, w, h, INK);
+    c.r(x + 1, y + 1, w - 2, h - 2, wall);
+    c.r(x + 2, y + 2, w - 4, (h - 7).max(1), face);
+    c.r(x + 3, y + 2, w - 6, 1, mix(face, lamp, 1, 3));
+    c.r(x + 2, y + h - 5, w - 4, 2, soil);
+    if n % 3 == 0 && w > 12 && h > 10 {
+        for row in (y + 5..y + h - 6).step_by(4) {
+            c.r(x + 4, row, w - 8, 2, wall);
+            c.r(x + 4, row, w - 8, 1, metal);
+        }
+    } else {
+        for col in (x + 5..x + w - 5).step_by(8) {
+            c.r(col, y + 5, 3, 1, metal);
+            c.p(col, y + h - 6, metal);
+        }
+    }
+}
+fn miner(c: &mut Canvas<'_>, x: i32, y: i32, aim: (f32, f32), tick: u32, dash: bool, inv: bool) {
+    c.r(x - 6, y + 5, 12, 3, 0x1b1721);
+    let coat = if inv && tick % 8 < 4 { ICE } else { 0xdb5a57 };
+    let step = ((tick / 7) % 3) as i32 - 1;
+    c.r(x - 6, y - 5, 12, 10, INK);
+    c.r(x - 5, y - 3, 10, 7, coat);
+    c.r(x - 5, y - 3, 2, 6, 0xffad6e);
+    c.r(x + 3, y - 1, 2, 4, 0x833e55);
+    c.r(x - 5, y + 4 - step, 4, 4, INK);
+    c.r(x + 1, y + 4 + step, 4, 4, INK);
+    c.r(x - 4, y + 4 - step, 2, 2, 0xc78665);
+    c.r(x + 2, y + 4 + step, 2, 2, 0xc78665);
+    c.r(x - 5, y - 10, 10, 7, INK);
+    c.r(x - 4, y - 10, 8, 2, 0xffbd72);
+    c.r(x - 4, y - 8, 8, 4, 0x9c6267);
+    c.r(x - 2, y - 8, 5, 2, ICE);
+    c.p(x + 1, y - 9, PAPER);
+    let (a, b) = ((aim.0 * 8.0) as i32, (aim.1 * 8.0) as i32);
+    c.line((x + a / 2, y + b / 2 - 2), (x + a, y + b - 2), INK, false);
+    c.line(
+        (x + a / 2, y + b / 2 - 3),
+        (x + a, y + b - 3),
+        0xaebda8,
+        false,
+    );
+    c.p(x + a, y + b - 3, ICE);
+    if dash {
+        c.circle(x, y, 10, ICE, true);
+        for i in [3, 6, 10] {
+            c.p(x - a * i / 5, y - b * i / 5 + 2, ICE);
+        }
+    }
+}
+fn enemy(
+    c: &mut Canvas<'_>,
+    x: i32,
+    y: i32,
+    kind: u8,
+    flash: bool,
+    weak: bool,
+    marked: bool,
+    t: u32,
+) {
+    let boss = kind >= 4;
+    let w = if boss { 14 } else { 8 };
+    let b = ((t / 8 + kind as u32) % 3 == 1) as i32;
+    let a = match kind {
+        0 => 0xd76365,
+        1 => 0x7d9ecc,
+        2 => 0xc18bbc,
+        3 => 0xa2ad7c,
+        _ => 0xc65b82,
+    };
+    let a = if flash {
+        RED
+    } else if weak {
+        GOLD
+    } else {
+        a
+    };
+    c.r(x - w, y + 4, w * 2, 4, INK);
+    c.r(x - w, y - 5 + b, w * 2, 10, INK);
+    c.r(x - w + 2, y - 7 + b, w * 2 - 4, 12, INK);
+    c.r(x - w + 2, y - 4 + b, w * 2 - 4, 8, a);
+    c.r(x - w + 4, y - 6 + b, w * 2 - 8, 10, a);
+    c.r(x - w + 3, y - 4 + b, w * 2 - 6, 1, mix(a, PAPER, 2, 5));
+    c.r(x - w + 3, y + 2 + b, w * 2 - 6, 2, mix(a, INK, 2, 3));
+    c.r(x - 4, y - 3 + b, 8, 4, 0x3c2334);
+    c.r(x - 3, y - 2 + b, 2, 2, if marked { ICE } else { PAPER });
+    c.r(x + 2, y - 2 + b, 2, 2, if marked { ICE } else { PAPER });
+    match kind {
+        0 => {
+            c.r(x - w + 1, y + 1, 2, 4, a);
+            c.r(x + w - 3, y + 1, 2, 4, a);
+        }
+        1 => {
+            for v in [x - w - 2, x + w - 2] {
+                c.r(v, y - 1, 4, 3, a);
+                c.p(v + 1, y, GOLD);
+            }
+        }
+        2 => {
+            c.r(x - 3, y - 9 + b, 1, 5, a);
+            c.r(x + 3, y - 9 + b, 1, 5, a);
+        }
+        3 => {
+            c.r(x - w - 2, y - 5, 2, 12, a);
+            c.r(x + w, y - 5, 2, 12, a);
+        }
+        _ => {
+            for v in [x - w + 2, x + w - 5] {
+                c.r(v, y - 12, 3, 15, a);
+                c.r(v, y - 12, 2, 3, GOLD);
+            }
+            c.r(x - 4, y - 8, 8, 2, ICE);
+        }
+    }
+    if marked {
+        c.circle(x, y, w + 3, ICE, true);
+    }
+}
+fn hud(c: &mut Canvas<'_>, r: &Run) {
+    c.r(0, 0, W, 45, INK);
+    c.r(0, 44, W, 1, 0x684958);
+    c.t("ИСКРОШАХТА", 10, 7, 1, GOLD);
+    c.fit(r.layout.title, 10, 19, 25, PAPER);
+    c.t(
+        if r.layout.boss {
+            "БОСС"
+        } else if r.layout.rest {
+            "ПРИВАЛ"
+        } else {
+            "КОНТУР"
+        },
+        10,
+        32,
+        1,
+        ROUTE[r.route.min(2) as usize],
+    );
+    for i in 0..6 {
+        let col = if i < r.hp as i32 { RED } else { 0x482733 };
+        let x = 170 + i * 11;
+        c.r(x, 8, 7, 5, col);
+        c.r(x + 1, 7, 5, 7, col);
+        if i < r.hp as i32 {
+            c.r(x + 1, 8, 2, 1, PAPER);
+        }
+    }
+    c.t("РЫВОК", 170, 19, 1, MUTE);
+    c.r(206, 19, 37, 7, 0x343042);
+    let st = (r.stamina.clamp(0.0, 100.0) * 0.35) as i32;
+    c.r(207, 20, st, 5, if r.stamina < 35.0 { GOLD } else { ICE });
+    c.t(&format!("{:02}/48", r.room + 1), 254, 7, 1, PAPER);
+    c.t(
+        WEAPON_NAMES[r.weapon.min(WEAPON_NAMES.len() - 1)],
+        326,
+        7,
+        1,
+        GOLD,
+    );
+    c.t(
+        &format!("МОДУЛИ {:02}", r.build.owned_count()),
+        254,
+        19,
+        1,
+        ICE,
+    );
+    c.t("TAB", 350, 19, 1, MUTE);
+
+    for i in 0..48 {
+        let x = 72 + i * 6 + i / 12 * 3;
+        let col = if i == r.room as i32 {
+            PAPER
+        } else if i < r.room as i32 {
+            ICE
+        } else if (i + 1) % 12 == 0 {
+            0xa26469
+        } else {
+            0x3e344a
+        };
+        c.r(x, 32, 4, if (i + 1) % 12 == 0 { 7 } else { 4 }, col);
+    }
+}
+fn heading(c: &mut Canvas<'_>, s: &str, t: &str, col: C) {
+    c.center(s, 192, 50, 2, col);
+    c.center(t, 192, 69, 1, PAPER);
+    c.r(35, 81, 314, 1, 0x53404b);
+    for x in [35, 347] {
+        c.r(x, 80, 2, 3, col);
+    }
+}
+fn progress_marks(c: &mut Canvas<'_>, r: &Run) {
+    let mut active = 0;
+    for (i, on) in r.build.owned.iter().enumerate() {
+        if *on {
+            active += 1;
+            let col = [ICE, GOLD, VIOLET, RED][(CHIPS[i].tier - 1).min(3)];
+            c.r(43 + (active - 1) * 4, 180, 3, 4, col);
+        }
+    }
+}
+fn draft(c: &mut Canvas<'_>, r: &Run) {
+    c.dim();
+    c.plate(21, 43, 342, 153, ICE);
+    heading(
+        c,
+        "ВЕРСТАК",
+        "МОДУЛИ СКЛАДЫВАЮТСЯ. НИЧЕГО НЕ ЗАМЕНЯЕТСЯ.",
+        ICE,
+    );
+    if let Some(spell) = r.last_spell_reward.filter(|&i| i < SPELL_NAMES.len()) {
+        c.r(28, 66, 330, 13, DARK);
+        c.center(
+            &format!(
+                "{} {} / {}",
+                SPELL_KEYS[spell], SPELL_NAMES[spell], SPELL_DESC[spell]
+            ),
+            192,
+            70,
+            1,
+            ICE,
+        );
+    }
+    for n in 0..3 {
+        let x = 32 + n * 108;
+        let focus = r.selected == n as usize;
+        let col = if focus { GOLD } else { 0x806980 };
+        c.plate(x, 87, 104, 75, col);
+        c.r(x + 5, 92, 10, 9, if focus { GOLD } else { 0x4f3c55 });
+        c.t(
+            &(n + 1).to_string(),
+            x + 8,
+            93,
+            1,
+            if focus { INK } else { PAPER },
+        );
+        if let Some(i) = r.offers[n as usize] {
+            let item = &CHIPS[i];
+            c.t(&format!("РАНГ {}/{}", item.tier, RANKS), x + 20, 93, 1, col);
+            let family_col = MODULE_TONES[item.effect as usize];
+            c.fit(
+                item.name,
+                x + 6,
+                107,
+                15,
+                if focus { PAPER } else { family_col },
+            );
+            c.r(x + 7, 155, 90, 1, 0x463c50);
+            for index in 0..RANKS {
+                c.r(
+                    x + 7 + (index as i32) * 15,
+                    154,
+                    11,
+                    2,
+                    if index < item.tier {
+                        family_col
+                    } else {
+                        0x3e344a
+                    },
+                );
+            }
+            c.wrap(item.desc, x + 6, 119, 15, 4, MUTE);
+        } else {
+            c.t("НЕТ МОДУЛЯ", x + 7, 107, 1, MUTE);
+        }
+    }
+    c.t("СОБРАНО", 38, 168, 1, ICE);
+    c.t(
+        &format!("{}/{}", r.build.owned_count(), CHIP_COUNT),
+        87,
+        168,
+        1,
+        PAPER,
+    );
+    c.t("1-3 / СТРЕЛКИ, ENTER", 224, 168, 1, GOLD);
+    if let Some(hint) = r
+        .offers
+        .get(r.selected)
+        .copied()
+        .flatten()
+        .and_then(|i| r.build.synergy_hint(i))
+    {
+        c.t("СИНЕРГИЯ", 37, 181, 1, GOLD);
+        c.fit(hint, 93, 181, 41, PAPER);
+    } else {
+        progress_marks(c, r);
+    }
+}
+fn forks(c: &mut Canvas<'_>, r: &Run) {
+    c.dim();
+    c.plate(21, 43, 342, 153, GOLD);
+    let next = delve_layout::room(r.room + 1, 0);
+    if next.boss || next.rest {
+        let title = if next.boss {
+            "ШЛЮЗ СТРАЖА"
+        } else {
+            "ПРИВАЛ"
+        };
+        let col = if next.boss { RED } else { ICE };
+        heading(c, title, next.title, col);
+        gate(c, 192, 109, true, col, r.tick);
+        c.center(
+            if next.boss {
+                "ПРОХОД ОТКРОЕТ ТОЛЬКО ПОБЕДА"
+            } else {
+                "ЗДОРОВЬЕ ВОССТАНОВИТСЯ"
+            },
+            192,
+            142,
+            1,
+            PAPER,
+        );
+        if let Some(spell) = r.last_spell_reward.filter(|&i| i < SPELL_NAMES.len()) {
+            c.center(
+                &format!("{} {}", SPELL_KEYS[spell], SPELL_NAMES[spell]),
+                192,
+                157,
+                1,
+                ICE,
+            );
+        }
+        c.center("ENTER ВОЙТИ", 192, 177, 1, col);
+        return;
+    }
+    heading(
+        c,
+        "ТРИ ШЛЮЗА",
+        if r.layout.rest {
+            "ПРИВАЛ ВОССТАНОВИЛ ЗДОРОВЬЕ"
+        } else {
+            "ЗАЧИСТКА ОКОНЧЕНА. КУДА ДАЛЬШЕ?"
+        },
+        GOLD,
+    );
+    if let Some(spell) = r.last_spell_reward.filter(|&i| i < SPELL_NAMES.len()) {
+        c.r(28, 66, 330, 13, DARK);
+        c.center(
+            &format!(
+                "{} {} / {}",
+                SPELL_KEYS[spell], SPELL_NAMES[spell], SPELL_DESC[spell]
+            ),
+            192,
+            70,
+            1,
+            ICE,
+        );
+    }
+    let labels = ["ШТОЛЬНЯ", "ПЕРЕГРУЗКА", "ТАЙНИК"];
+    let details = [
+        "Обычная схватка и стандартная награда.",
+        "Больше угроз. Может открыть чары.",
+        "Другие враги. Модуль гарантирован.",
+    ];
+    for n in 0..3 {
+        let x = 32 + n as i32 * 108;
+        let lit = r.selected == n;
+        let col = ROUTE[n];
+        c.plate(x, 88, 104, 78, if lit { col } else { 0x624f6a });
+        gate(c, x + 52, 94, lit, col, r.tick);
+        c.center(&format!("{} {}", n + 1, labels[n]), x + 52, 117, 1, col);
+        c.wrap(details[n], x + 8, 132, 15, 3, PAPER);
+    }
+    c.center("1-3 ИЛИ СТРЕЛКИ / ENTER ВОЙТИ", 192, 177, 1, PAPER);
+}
+fn contract(c: &mut Canvas<'_>, r: &Run, mode: &Mode) {
+    c.dim();
+    c.plate(37, 54, 310, 119, GOLD);
+    let (a, b, f) = match mode {
+        Mode::Pause => ("ПАУЗА", "СМЕНА ПРИОСТАНОВЛЕНА", "ESC / ENTER ПРОДОЛЖИТЬ"),
+        Mode::Dead => ("СМЕНА ПРЕРВАНА", "ШАХТА ЖДЁТ СНОВА", "ENTER / ПОВТОРИТЬ"),
+        _ => (
+            "ШАХТА ПРОЙДЕНА",
+            "ПОСЛЕДНИЙ СТРАЖ ПОВЕРЖЕН",
+            "ENTER / К ЗАСТАВКЕ",
+        ),
+    };
+    c.center(a, 192, 66, 2, GOLD);
+    c.center(b, 192, 91, 1, PAPER);
+    c.center(
+        &format!("КОМНАТА {:02} / ПОВЕРЖЕНО {}", r.room + 1, r.kills),
+        192,
+        110,
+        1,
+        ICE,
+    );
+    c.center(f, 192, 149, 1, PAPER);
+}
+fn title(c: &mut Canvas<'_>, r: &Run) {
+    terrain(c, 0, 9, r.tick, true);
+    for x in [44, 90, 294, 340] {
+        cover(
+            c,
+            &Rect {
+                x,
+                y: 137,
+                w: 18,
+                h: 30,
+            },
+            0,
+            (x / 3) as usize,
+        );
+    }
+    miner(c, 192, 188, (0.0, -1.0), r.tick, false, false);
+    c.plate(33, 63, 318, 107, GOLD);
+    c.center("ИСКРОШАХТА", 192, 72, 3, GOLD);
+    c.center("ГЛУБОКАЯ СМЕНА / НОВЫЙ КОНТУР", 192, 100, 1, ICE);
+    c.r(48, 112, 288, 1, 0x674457);
+    c.center("ENTER ВОЙТИ / ПРОДОЛЖИТЬ", 192, 120, 1, PAPER);
+    c.center("N НОВАЯ СМЕНА", 192, 136, 1, MUTE);
+    c.center("WASD ХОД / СТРЕЛКИ ПРИЦЕЛ", 192, 151, 1, MUTE);
+    c.center("J ОГОНЬ / SPACE РЫВОК / TAB ОРУЖИЕ", 192, 205, 1, ICE);
+}
+fn telegraph(c: &mut Canvas<'_>, kind: u8, p: (i32, i32), dir: (f32, f32), left: u16) {
+    let bright = left < 11;
+    let col = if bright { RED } else { 0xde8b78 };
+    let length = match kind {
+        0 => 18.0,
+        1 => 48.0,
+        2 => 29.0,
+        3 => 18.0,
+        _ => 38.0,
+    };
+    let q = (
+        (p.0 + (dir.0 * length) as i32).clamp(16, 367),
+        (p.1 + (dir.1 * length) as i32).clamp(57, 202),
+    );
+    if kind >= 4 {
+        c.circle(p.0, p.1, 24, col, !bright);
+    }
+    let perp = ((-dir.1 * 3.0) as i32, (dir.0 * 3.0) as i32);
+    c.line(
+        (p.0 + perp.0, p.1 + perp.1),
+        (q.0 + perp.0, q.1 + perp.1),
+        col,
+        !bright,
+    );
+    c.line(
+        (p.0 - perp.0, p.1 - perp.1),
+        (q.0 - perp.0, q.1 - perp.1),
+        col,
+        !bright,
+    );
+    c.circle(q.0, q.1, if bright { 3 } else { 2 }, col, false);
+}
+fn spells(c: &mut Canvas<'_>, r: &Run) {
+    c.r(0, 204, W, 12, INK);
+    for (i, key) in SPELL_KEYS.iter().enumerate() {
+        let x = 6 + i as i32 * 75;
+        let unlocked = r.spells_unlocked & (1 << i) != 0;
+        let cd = r.spell_cooldown[i];
+        let col = if !unlocked {
+            0x8e849a
+        } else if cd > 0 {
+            GOLD
+        } else if r.stamina < SPELL_COST[i] {
+            RED
+        } else {
+            ICE
+        };
+        c.r(x, 205, 72, 10, if unlocked { 0x242431 } else { DARK });
+        c.r(x, 205, 9, 10, if unlocked { 0x42565a } else { 0x322d3e });
+        c.t(key, x + 2, 207, 1, col);
+        if cd > 0 && unlocked {
+            c.fit(SPELL_HUD[i], x + 12, 207, 7, col);
+            c.t(&format!("{}", cd.div_ceil(60)), x + 60, 207, 1, PAPER);
+        } else {
+            c.fit(
+                SPELL_HUD[i],
+                x + 12,
+                207,
+                if unlocked { 10 } else { 8 },
+                col,
+            );
+            if !unlocked {
+                c.border(x + 65, 207, 5, 6, col);
+                c.r(x + 65, 209, 5, 4, col);
+                c.p(x + 67, 211, INK);
+            }
+        }
+        if cd > 0 && unlocked {
+            let width =
+                72 * (SPELL_COOLDOWNS[i].saturating_sub(cd) as i32) / (SPELL_COOLDOWNS[i] as i32);
+            c.r(x, 215, width, 1, col);
+        }
+    }
+}
+pub fn paint(out: &mut [u8], r: &Run) {
+    let mut c = Canvas(out);
+    if matches!(r.mode, Mode::Title) {
+        title(&mut c, r);
+        return;
+    }
+    let zone = r.layout.zone.min(3);
+    terrain(&mut c, zone, r.room, r.tick, !matches!(r.mode, Mode::Fight));
+    for (n, b) in r.layout.cover.iter().enumerate() {
+        cover(&mut c, b, zone, n);
+    }
+    for e in &r.enemies {
+        if e.hp > 0 && e.windup > 0 {
+            telegraph(
+                &mut c,
+                e.kind,
+                (e.x as i32, e.y as i32),
+                e.attack_dir,
+                e.windup,
+            );
+        }
+    }
+    for fx in &r.effects {
+        let col = match fx.kind % 5 {
+            0 => ICE,
+            1 => GOLD,
+            2 => VIOLET,
+            3 => RED,
+            _ => PAPER,
+        };
+        c.circle(
+            fx.x as i32,
+            fx.y as i32,
+            fx.radius as i32,
+            col,
+            fx.ttl % 4 < 2,
+        );
+    }
+    for e in &r.enemies {
+        if e.hp <= 0 {
+            continue;
+        }
+        let (x, y) = (e.x as i32, e.y as i32);
+        enemy(
+            &mut c,
+            x,
+            y,
+            e.kind,
+            e.windup > 0 && e.windup < 11,
+            e.recovery > 0,
+            e.marked > 0,
+            r.tick,
+        );
+        if e.hp < e.max_hp || e.kind >= 4 {
+            let width = if e.kind >= 4 { 32 } else { 14 };
+            let y = y - if e.kind >= 4 { 17 } else { 15 };
+            c.r(x - width / 2, y, width, 2, INK);
+            c.r(
+                x - width / 2,
+                y,
+                width * e.hp as i32 / (e.max_hp as i32).max(1),
+                1,
+                RED,
+            );
+        }
+    }
+    miner(
+        &mut c,
+        r.px as i32,
+        r.py as i32,
+        r.aim,
+        r.tick,
+        r.dodge > 0,
+        r.invuln > 0,
+    );
+    for b in &r.shots {
+        let (x, y) = (b.x as i32, b.y as i32);
+        let col = if b.hostile { RED } else { ICE };
+        c.line(
+            (x - (b.vx * 1.6) as i32, y - (b.vy * 1.6) as i32),
+            (x, y),
+            col,
+            false,
+        );
+        c.r(x - 1, y - 1, 3, 3, if b.bounced { GOLD } else { col });
+        c.p(x, y, if b.ghost { VIOLET } else { PAPER });
+    }
+    hud(&mut c, r);
+    match r.mode {
+        Mode::Reward => draft(&mut c, r),
+        Mode::Fork => forks(&mut c, r),
+        Mode::Pause | Mode::Dead | Mode::Won => contract(&mut c, r, &r.mode),
+        Mode::Transit => {
+            let blades = (15 - (r.transit as i32 - 15).abs()).max(0);
+            let blade = (W / 2) * blades / 15;
+            for x in [0, W - blade] {
+                c.r(x, 0, blade, H, INK);
+                c.r(x + blade - 2, 0, 2, H, 0x824950);
+            }
+            if blades > 7 {
+                let next = delve_layout::room(r.room + 1, r.next_route);
+                c.center("ШЛЮЗ", 192, 95, 2, GOLD);
+                c.center(next.title, 192, 114, 1, PAPER);
+            }
+        }
+        Mode::Fight => spells(&mut c, r),
+        Mode::Title => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sparkshaft::{delve::Input, delve_layout};
+
+    #[test]
+    fn raster_modes_real_font_and_spell_states() {
+        let mut r = Run::new();
+        let mut out = vec![0; (W * H * 4) as usize];
+        paint(&mut out, &r);
+        assert!(out.chunks_exact(4).all(|p| p[3] == 255));
+        let title = out.clone();
+        r.step(Input {
+            confirm: true,
+            ..Default::default()
+        });
+        paint(&mut out, &r);
+        assert_ne!(out, title);
+        let locked = out.clone();
+        r.spells_unlocked = 0b00101;
+        paint(&mut out, &r);
+        let bottom = (W * 204 * 4) as usize;
+        assert_ne!(out[bottom..], locked[bottom..]);
+        let ready = out.clone();
+        r.spell_cooldown[2] = SPELL_COOLDOWNS[2];
+        paint(&mut out, &r);
+        assert_ne!(out[bottom..], ready[bottom..]);
+        for mode in [
+            Mode::Pause,
+            Mode::Dead,
+            Mode::Reward,
+            Mode::Fork,
+            Mode::Won,
+            Mode::Transit,
+        ] {
+            r.mode = mode;
+            r.offers = r.build.offers(1, 0);
+            r.last_spell_reward = Some(0);
+            r.transit = 15;
+            paint(&mut out, &r);
+            assert_ne!(out, ready);
+        }
+        let mut palettes = Vec::new();
+        r.mode = Mode::Fight;
+        for n in [0, 12, 24, 36] {
+            r.room = n;
+            r.layout = delve_layout::room(n, 0);
+            paint(&mut out, &r);
+            let xy = (W * 172 + 96) * 4;
+            palettes.push(out[xy as usize..(xy + 3) as usize].to_vec());
+        }
+        palettes.sort();
+        palettes.dedup();
+        assert_eq!(palettes.len(), 4);
+    }
+}

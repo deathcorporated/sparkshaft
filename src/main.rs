@@ -1,3 +1,8 @@
+use sparkshaft::delve;
+#[path = "../tools/delve-bot.rs"]
+mod delve_bot;
+mod delve_paint;
+mod delve_runtime;
 mod font;
 mod paint;
 mod pixel;
@@ -65,6 +70,13 @@ fn save_to(path: &std::path::Path, s: &str) -> std::io::Result<()> {
     ok
 }
 fn main() {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    if !args
+        .iter()
+        .any(|a| a == "--classic" || a == "--render-smoke")
+    {
+        return delve_runtime::run(&args);
+    }
     let smoke = std::env::args().any(|a| a == "--render-smoke");
     if std::env::args().any(|a| a == "--help") {
         println!(
