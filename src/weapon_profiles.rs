@@ -85,6 +85,7 @@ pub enum PairError {
     MissingUnit,
     DuplicateUnit,
     Incompatible,
+    Storage,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -211,7 +212,7 @@ impl Run {
         let pair = self.battle_pairs.selected?;
         (self.weapon_pair_unlocked() && pair.into_iter().all(|u| self.carries(u))).then_some(pair)
     }
-    pub fn select_weapon_pair(&mut self, pair: [WeaponUnit; 2]) -> Result<(), PairError> {
+    fn eligible_pair_plan(&self, pair: [WeaponUnit; 2]) -> Result<PairPlan, PairError> {
         if !self.weapon_pair_unlocked() {
             return Err(PairError::Locked);
         }
@@ -225,6 +226,13 @@ impl Run {
         if p.ready(Role::Lead).is_none() && p.ready(Role::Partner).is_none() {
             return Err(PairError::Incompatible);
         }
+        Ok(p)
+    }
+    pub fn check_weapon_pair(&self, pair: [WeaponUnit; 2]) -> Result<(), PairError> {
+        self.eligible_pair_plan(pair).map(|_| ())
+    }
+    pub fn select_weapon_pair(&mut self, pair: [WeaponUnit; 2]) -> Result<(), PairError> {
+        let p = self.eligible_pair_plan(pair)?;
         if Some(pair) != self.battle_pairs.selected {
             self.battle_pairs.selected = Some(pair);
             self.battle_pairs.configure(p);

@@ -181,6 +181,10 @@ impl Progress {
         true
     }
 
+    /// A recorded encounter in the main mine, not XP from a contract or lesson.
+    pub fn has_campaign_clear(&self) -> bool {
+        self.campaign != 0
+    }
     pub fn award_campaign(&mut self, depth: usize, elite: bool, boss: bool) -> bool {
         if !(1..=48).contains(&depth) {
             return false;

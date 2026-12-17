@@ -74,6 +74,7 @@ struct ArenaPlay {
     loadout: u8,
     loadout_menu: Option<usize>,
     melee_depot: melee_depot::Depot,
+    pair_menu: Option<delve_paint::pair_panel::PanelState>,
     last_permit: Option<u8>,
     resumed_checkpoint: bool,
     difficulty_choice: u8,
@@ -145,6 +146,7 @@ fn resume_checkpoint(path: &std::path::Path) -> Option<Run> {
 }
 fn home(p: &mut ArenaPlay, message: Option<&'static str>) {
     p.home = true;
+    p.pair_menu = None;
     p.story_page = None;
     p.story_save_error = false;
     p.watching = Observation::default();
@@ -544,6 +546,7 @@ fn start_full_game(p: &mut ArenaPlay) -> std::io::Result<()> {
     p.loadout = 0;
     p.loadout_menu = None;
     p.melee_depot = melee_depot::Depot::default();
+    p.pair_menu = None;
     p.last_permit = None;
     p.resumed_checkpoint = false;
     p.difficulty_progress = DifficultyProgress::default();
@@ -656,6 +659,8 @@ fn enter_run(p: &mut ArenaPlay, act: TownAction, write_checkpoint: bool) {
     p.run.melee_loadout = p.melee_depot.equipped;
     p.run.melee_secondary = p.melee_depot.secondary;
     p.run.melee_active = false;
+    p.pair_menu = None;
+    pair_setup::prepare(p, act == TownAction::Resume);
     p.resumed_checkpoint = act == TownAction::Resume;
     p.last_permit = None;
     p.payout = false;
@@ -1515,6 +1520,7 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         loadout,
         loadout_menu: None,
         melee_depot,
+        pair_menu: None,
         last_permit: None,
         resumed_checkpoint: false,
         difficulty_choice: 1,
@@ -1831,6 +1837,7 @@ fn update(
         && !p.settings_open
         && !p.bag_open
         && p.difficulty_open.is_none()
+        && p.pair_menu.is_none()
         && !p.run.bench_ui
         && !p
             .loot_toast
@@ -1925,6 +1932,16 @@ fn update(
                 p.difficulty_open = None;
             }
         }
+        return;
+    }
+    if pair_setup::controls(
+        &mut p,
+        tap(Bind::PairConsole),
+        keys.just_pressed(Escape),
+        enter,
+        axis(Bind::MenuDown, Bind::MenuUp),
+        pointer,
+    ) {
         return;
     }
     if !p.home
@@ -3247,6 +3264,7 @@ fn compose(
         } else if !p.settings_open && p.difficulty_open.is_none() {
             field_loadout::paint(out, &p);
             melee_depot::paint(out, &p);
+            pair_setup::paint(out, &p);
             if let Some(battle) = &p.story_battle {
                 story_act_paint::battle(
                     out,
@@ -4482,3 +4500,6 @@ mod update_013_qa;
 
 #[path = "update_smoke.rs"]
 mod update_smoke;
+
+#[path = "pair_setup.rs"]
+mod pair_setup;

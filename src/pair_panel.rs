@@ -102,6 +102,15 @@ impl PanelState {
     /// Call only while the rack is open. No game tick, weapon selection or
     /// input consumption takes place when the caller chooses not to call it.
     pub fn input(&mut self, r: &mut Run, keys: PanelKeys) -> PanelAction {
+        self.input_with(r, keys, Run::select_weapon_pair)
+    }
+
+    pub fn input_with(
+        &mut self,
+        r: &mut Run,
+        keys: PanelKeys,
+        commit: impl FnOnce(&mut Run, [WeaponUnit; 2]) -> Result<(), PairError>,
+    ) -> PanelAction {
         if keys.close {
             return PanelAction::Leave;
         }
@@ -119,7 +128,7 @@ impl PanelState {
             return PanelAction::None;
         }
         let choose = choices[next];
-        match r.select_weapon_pair(choose) {
+        match commit(r, choose) {
             Ok(()) => {
                 self.notice = Some(Ok(()));
                 PanelAction::Applied(choose)
@@ -358,10 +367,11 @@ pub fn paint(out: &mut [u8], r: &Run, state: &PanelState) {
     c.r(26, 175, 326, 1, FRAME);
     let help = match state.notice {
         Some(Ok(())) => "ПАРА ВЫБРАНА",
-        Some(Err(PairError::Locked)) => "СТЕНД ЕЩЁ НЕ ОТКРЫТ",
+        Some(Err(PairError::Locked)) => "СНАЧАЛА ЗАЧИСТИ КОМНАТУ КАМПАНИИ",
         Some(Err(PairError::MissingUnit)) => "ОРУЖИЕ БОЛЬШЕ НЕ СНАРЯЖЕНО",
         Some(Err(PairError::DuplicateUnit)) => "НУЖНЫ ДВА РАЗНЫХ МЕХАНИЗМА",
         Some(Err(PairError::Incompatible)) => "НИ ОДНО НАПРАВЛЕНИЕ НЕ СОВМЕСТИМО",
+        Some(Err(PairError::Storage)) => "НЕ СОХРАНЕНО. ПРЕЖНЯЯ ПАРА ОСТАЛАСЬ",
         None => "Б: БЛИЖНЕЕ  Д: ДАЛЬНЕЕ  ЗОЛОТО: ВЫБРАННАЯ ПАРА",
     };
     c.fit(
