@@ -216,6 +216,29 @@ pub fn paint(
 mod bag_tests {
     use super::*;
     #[test]
+    fn production_paint_shows_items_and_drag_without_changing_run() {
+        let mut run = sparkshaft::delve::Run::new();
+        run.spare_guns[0] = Some(5);
+        run.upgrade_kits = 2;
+        run.spellbook = Some([Some(0), None, None, None, None]);
+        for (w, h, scale) in [(384, 216, 1), (1536, 864, 4)] {
+            let mut normal = vec![0; w * h * 4];
+            let mut dragging = normal.clone();
+            paint(&mut normal, &run, 0, None, None, Some("Взято"));
+            paint(&mut dragging, &run, 0, Some(0), Some(0), Some("Взято"));
+            let sample = |buf: &[u8], x: usize, y: usize| -> [u8; 4] {
+                let index = (y * scale * w + x * scale) * 4;
+                buf[index..index + 4].try_into().unwrap()
+            };
+            assert_ne!(sample(&normal, 34, 65), sample(&dragging, 34, 65));
+            assert_eq!(sample(&normal, 180, 138)[3], 255);
+            assert_eq!(sample(&normal, 0, 0), [0; 4]);
+        }
+        assert_eq!(run.spare_guns[0], Some(5));
+        assert_eq!(run.upgrade_kits, 2);
+    }
+
+    #[test]
     fn bag_hit_and_navigation_reach_all_three_groups() {
         for (start, grid) in BAG_GRIDS {
             for i in 0..grid.cols * grid.rows {
