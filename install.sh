@@ -3,7 +3,7 @@
 set -euo pipefail
 
 version=0.11.0
-sha256=6862606fb109a6441599c7269f8a563bff905dfb85c94923bd05e05fad0ddd02
+sha256=d6ae057bfc06e13cccd9a6d296e01b3293eec500092e215b749cd96ab161e346
 base="sparkshaft-${version}-linux-x86_64"
 url="https://github.com/deathcorporated/sparkshaft/releases/download/v${version}/${base}.tar.xz?download=1"
 
