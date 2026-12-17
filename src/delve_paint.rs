@@ -978,6 +978,22 @@ fn hazard_tiles(c: &mut Canvas<'_>, r: &Run) {
 }
 
 fn arena_props(c: &mut Canvas<'_>, r: &Run) {
+    if let Some((a, b)) = r.optical_leash_line() {
+        let (a, b) = (
+            (a.0.round() as i32, a.1.round() as i32),
+            (b.0.round() as i32, b.1.round() as i32),
+        );
+        c.line(a, b, 0xa5aeef, false);
+        c.circle(a.0, a.1, 3, 0xbecdf1, false);
+        c.r(b.0 - 3, b.1 - 11, 7, 2, 0xbecdf1);
+    }
+    for (x, y) in r.optical_delayed() {
+        let (x, y) = (x.round() as i32, y.round() as i32);
+        c.circle(x, y, 7, 0xf6e3aa, false);
+        c.r(x - 5, y - 8, 11, 2, INK);
+        c.line((x - 3, y - 7), (x - 1, y - 7), GOLD, false);
+        c.line((x + 1, y - 7), (x + 3, y - 7), GOLD, false);
+    }
     if let Some(thread) = r.spatial_thread() {
         let (a, b) = (
             (thread.a.0.round() as i32, thread.a.1.round() as i32),
@@ -2042,6 +2058,12 @@ pub fn paint_adjusted(out: &mut [u8], r: &Run, reduced: bool) {
         }
     }
     for b in &r.shots {
+        if r.optical_shadow_held(b) {
+            let (x, y) = (b.x.round() as i32, b.y.round() as i32);
+            c.circle(x, y, 3, 0xad9bdf, false);
+            c.p(x, y, PAPER);
+            continue;
+        }
         if crate::forge_visual::effects::available(c.0) {
             crate::forge_visual::effects::shot(
                 c.0,
@@ -2274,6 +2296,70 @@ mod spatial_raster_tests {
                 .filter(|&n| native[n..n + 3] == col)
                 .count();
             assert!(n > 48, "model {id}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod optical_raster_tests {
+    use super::paint_adjusted;
+    use sparkshaft::delve::{Hazard, Input, Run};
+
+    #[test]
+    fn real_warning_and_bodily_leash_are_legible_at_native_reduced_motion() {
+        for id in [57u16, 58] {
+            let mut r = Run::new();
+            r.step(Input {
+                confirm: true,
+                ..Input::default()
+            });
+            r.layout.cover.clear();
+            r.props.clear();
+            r.px = 152.;
+            r.py = 110.;
+            r.auto_aim = false;
+            for (i, e) in r.enemies.iter_mut().enumerate() {
+                e.x = 189. + i as f32 * 55.;
+                e.y = if id == 58 { 110. } else { 145. };
+                e.hp = 60;
+                e.windup = 70;
+            }
+            r.gun_ids[0] = id;
+            if id == 57 {
+                r.difficulty = 4;
+                r.hazards.push(Hazard {
+                    kind: 0,
+                    x: 185.,
+                    y: 110.,
+                    radius: 18.,
+                    warn: 60,
+                    active: 8,
+                });
+            }
+            r.step(Input {
+                fire: true,
+                ax: 1,
+                ..Input::default()
+            });
+            for _ in 0..9 {
+                r.step(Input::default());
+            }
+            let (center, tone) = if id == 57 {
+                (r.optical_delayed().next().unwrap(), [0xf6, 0xe3, 0xaa])
+            } else {
+                (r.optical_leash_line().unwrap().1, [0xbe, 0xcd, 0xf1])
+            };
+            let mut dst = vec![0; 1536 * 864 * 4];
+            paint_adjusted(&mut dst, &r, true);
+            let (x, y) = (
+                (center.0.round() as usize) * 4,
+                (center.1.round() as usize) * 4,
+            );
+            let pixels = (y - 48..y + 18)
+                .flat_map(|v| (x - 30..x + 30).map(move |u| (v * 1536 + u) * 4))
+                .filter(|&i| dst[i..i + 3] == tone)
+                .count();
+            assert!(pixels > 20, "missing world-space cue for {id}");
         }
     }
 }

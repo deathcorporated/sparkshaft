@@ -67,6 +67,18 @@ impl Run {
     pub fn optical_delayed(&self) -> impl Iterator<Item = Pos> + use<> {
         self.ranged_d.delayed.into_iter().flatten()
     }
+    pub fn optical_shadow_held(&self, p: &Shot) -> bool {
+        self.wave_d_shadow_waits(p, (p.x + p.vx, p.y + p.vy))
+    }
+    pub fn optical_leash_line(&self) -> Option<(Pos, Pos)> {
+        let latch = self.ranged_d.leash?;
+        let e = self.enemies.get(latch.target)?;
+        let at = (e.x, e.y);
+        (e.hp > 0
+            && line_clear(&self.layout.cover, latch.start, at)
+            && line_clear(&self.layout.cover, (self.px, self.py), at))
+        .then_some((latch.start, at))
+    }
     pub fn optical_braced(&self) -> bool {
         inside_cover(&self.layout.cover, self.px, self.py, 13.)
     }
@@ -336,5 +348,251 @@ impl Run {
             return PropHit::Absorb;
         }
         PropHit::None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        delve::{Enemy, Hazard, Input, Mode, Prop},
+        delve_build::Build,
+        delve_layout::Rect,
+        gun_catalog::GUNS,
+    };
+
+    fn enemy(x: f32, y: f32) -> Enemy {
+        Enemy {
+            x,
+            y,
+            kind: 0,
+            hp: 50,
+            max_hp: 50,
+            windup: 600,
+            recovery: 0,
+            attack_dir: (0., 0.),
+            marked: 0,
+            cooldown: 0,
+            lunge: 0,
+        }
+    }
+    fn duel(model: usize) -> Run {
+        let mut r = Run::new();
+        r.layout.cover.clear();
+        r.props.clear();
+        r.enemies = vec![enemy(332., 166.)];
+        r.mode = Mode::Fight;
+        r.px = 170.;
+        r.py = 100.;
+        r.auto_aim = false;
+        r.gun_ids[0] = model as u16;
+        r
+    }
+    fn fire(r: &mut Run) {
+        r.step(Input {
+            fire: true,
+            ax: 1,
+            ..Input::default()
+        });
+    }
+    fn step(r: &mut Run, n: usize) {
+        for _ in 0..n {
+            r.step(Input::default());
+        }
+    }
+    fn prop(kind: u8, x: f32, y: f32) -> Prop {
+        Prop {
+            x,
+            y,
+            kind,
+            fuse: 0,
+            spent: false,
+        }
+    }
+
+    #[test]
+    fn exposure_damages_only_a_physically_moving_body() {
+        let mut r = duel(54);
+        r.enemies[0] = enemy(210., 100.);
+        fire(&mut r);
+        step(&mut r, 11);
+        assert_eq!(r.enemies[0].hp, 50);
+        let mut r = duel(54);
+        r.enemies[0] = enemy(210., 100.);
+        r.enemies[0].windup = 0;
+        fire(&mut r);
+        step(&mut r, 11);
+        assert!(r.enemies[0].x < 210. && r.enemies[0].hp < 50);
+    }
+
+    #[test]
+    fn trolley_moves_an_unlit_barrel_without_consequences_but_cannot_cross_cover() {
+        let mut r = duel(55);
+        r.props.push(prop(BARREL, 205., 100.));
+        fire(&mut r);
+        step(&mut r, 10);
+        assert!(r.props[0].x >= 218. && r.props[0].fuse == 0 && !r.props[0].spent);
+        let mut r = duel(55);
+        r.props.push(prop(BARREL, 205., 100.));
+        r.layout.cover.push(Rect {
+            x: 217,
+            y: 84,
+            w: 12,
+            h: 32,
+        });
+        fire(&mut r);
+        step(&mut r, 10);
+        assert!(r.props[0].x <= 209. && r.props[0].fuse == 0);
+    }
+
+    #[test]
+    fn shadow_waits_for_visible_flight_and_does_not_teleport() {
+        let mut r = duel(56);
+        r.layout.cover.push(Rect {
+            x: 184,
+            y: 111,
+            w: 14,
+            h: 22,
+        });
+        fire(&mut r);
+        step(&mut r, 8);
+        let before = r.shots[0].x;
+        (r.px, r.py) = (171., 143.);
+        step(&mut r, 3);
+        assert_eq!(r.shots[0].x, before);
+        (r.px, r.py) = (171., 100.);
+        step(&mut r, 2);
+        assert!(r.shots[0].x > before && r.shots[0].x < before + 12.);
+    }
+
+    #[test]
+    fn beacon_delays_only_an_existing_warning_once() {
+        let mut r = duel(57);
+        r.difficulty = 4;
+        r.hazards.push(Hazard {
+            kind: 0,
+            x: 204.,
+            y: 100.,
+            radius: 16.,
+            warn: 100,
+            active: 8,
+        });
+        fire(&mut r);
+        step(&mut r, 7);
+        assert_eq!(r.hazards[0].warn, 120);
+        assert_eq!(r.optical_delayed().count(), 1);
+        step(&mut r, 29);
+        fire(&mut r);
+        step(&mut r, 7);
+        assert_eq!(r.hazards[0].warn, 83); // no second extension
+        r.hazards[0].warn = 0;
+        step(&mut r, 1);
+        assert_eq!(r.optical_delayed().count(), 0);
+    }
+
+    #[test]
+    fn leash_pays_only_for_actual_displacement_after_initial_contact() {
+        let mut r = duel(58);
+        r.enemies[0] = enemy(204., 100.);
+        fire(&mut r);
+        step(&mut r, 7);
+        assert!(r.optical_leash().is_some());
+        assert_eq!(r.enemies[0].hp, 50);
+        r.enemies[0].windup = 0;
+        r.px = 132.;
+        step(&mut r, 24);
+        assert!(r.enemies[0].x < 192.);
+        assert_eq!(r.enemies[0].hp, 49);
+        assert!(r.optical_leash().is_none());
+        step(&mut r, 8);
+        assert_eq!(r.enemies[0].hp, 49);
+    }
+
+    #[test]
+    fn braced_shot_requires_terrain_and_yields_parallel_origins() {
+        let mut r = duel(59);
+        fire(&mut r);
+        assert!(r.shots.is_empty() && r.attack_count == 0);
+        r.layout.cover.push(Rect {
+            x: 181,
+            y: 80,
+            w: 12,
+            h: 19,
+        });
+        assert!(r.optical_braced());
+        r.step(Input {
+            fire: true,
+            ay: -1,
+            ..Input::default()
+        });
+        assert_eq!(r.shots.len(), 2);
+        assert!(r.shots.iter().all(|p| p.vx.abs() < 0.01 && p.vy < 0.));
+        let x: Vec<_> = r.shots.iter().map(|p| p.origin.0).collect();
+        assert!((x[0] - x[1]).abs() > 13.);
+    }
+
+    #[test]
+    fn crosswind_deflects_once_and_never_cancels_the_hostile_round() {
+        let mut r = duel(60);
+        r.friendly(202., 106., (-1., 0.), r.build.stats(), false, false, 0);
+        r.shots.last_mut().unwrap().hostile = true;
+        fire(&mut r);
+        step(&mut r, 2);
+        let friendly = r.shots.iter().find(|p| !p.hostile).unwrap();
+        let heading = friendly.heading;
+        assert!(heading.0 > 0. && heading.1 < 0.);
+        assert_eq!(friendly.motion, Motion::Normal);
+        assert!(r.shots.iter().any(|p| p.hostile));
+        step(&mut r, 1);
+        assert_eq!(
+            r.shots.iter().find(|p| !p.hostile).unwrap().heading,
+            heading
+        );
+    }
+
+    #[test]
+    fn wye_uses_an_unlit_valve_and_does_not_route_to_a_hidden_body() {
+        let mut r = duel(61);
+        r.enemies[0] = enemy(222., 131.);
+        r.props.push(prop(VALVE, 200., 100.));
+        fire(&mut r);
+        step(&mut r, 19);
+        assert_eq!(r.props[0].fuse, 0);
+        assert_eq!(r.enemies[0].hp, 49);
+
+        let mut r = duel(61);
+        r.enemies[0] = enemy(222., 131.);
+        r.props.push(prop(VALVE, 200., 100.));
+        r.layout.cover.push(Rect {
+            x: 203,
+            y: 108,
+            w: 27,
+            h: 10,
+        });
+        fire(&mut r);
+        step(&mut r, 19);
+        assert_eq!(r.props[0].fuse, 0);
+        assert_eq!(r.enemies[0].hp, 50);
+        assert!(r.shots.is_empty());
+    }
+
+    #[test]
+    fn every_optical_tool_fabricates_at_the_existing_depth_gates() {
+        for id in FIRST..=LAST {
+            let depth = [6, 18, 30, 42]
+                .into_iter()
+                .find(|&d| d >= GUNS[id].unlock)
+                .unwrap();
+            let mut r = Run::from_checkpoint(depth - 1, 0, Build::default(), 6).unwrap();
+            assert!(r.fusion.open(depth, false, false));
+            r.open_atelier();
+            r.atelier_sel = id;
+            r.atelier_step(Input {
+                confirm: true,
+                ..Input::default()
+            });
+            assert_eq!(r.active_gun_id(), id);
+            assert_eq!(r.fusion.remaining(), 2);
+        }
     }
 }

@@ -153,11 +153,19 @@ enum Form {
     ThreadSpool,
     ArcTongs,
     DockFlag,
+    PhotoGate,
+    PryLug,
+    ShadowVeil,
+    WarningLamp,
+    BodyReel,
+    SplitBrace,
+    WindVane,
+    TeeSocket,
 }
 
 #[derive(Clone, Copy)]
 struct Spec(Form, u32, u32, u32);
-const SPECS: [Spec; 54] = [
+const SPECS: [Spec; 62] = [
     Spec(Form::Relay, 0xae663a, 0xf2bb72, 0xf9df9e),
     Spec(Form::Fan, 0x885795, 0xd899ce, 0xfcb8dc),
     Spec(Form::Drill, 0x8e744e, 0xe0b778, 0xa9d9cf),
@@ -212,6 +220,14 @@ const SPECS: [Spec; 54] = [
     Spec(Form::ThreadSpool, 0x775368, 0xbe82a9, 0xf4b4cf),
     Spec(Form::ArcTongs, 0x685473, 0xb59bc6, 0xe0c7f2),
     Spec(Form::DockFlag, 0x3b6872, 0x7bbac3, 0xb8f1ed),
+    Spec(Form::PhotoGate, 0x786050, 0xbfa782, 0xfdddab),
+    Spec(Form::PryLug, 0x754943, 0xbd8071, 0xe3aa91),
+    Spec(Form::ShadowVeil, 0x504264, 0x8c75ab, 0xbdabe2),
+    Spec(Form::WarningLamp, 0x887146, 0xc7b171, 0xffecac),
+    Spec(Form::BodyReel, 0x41696c, 0x78b0b4, 0xb1e9e1),
+    Spec(Form::SplitBrace, 0x56684d, 0x93ad87, 0xd7ebc1),
+    Spec(Form::WindVane, 0x496575, 0x8cbdcf, 0xc2e5f0),
+    Spec(Form::TeeSocket, 0x765667, 0xb1809b, 0xe6b0ce),
 ];
 
 fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
@@ -676,6 +692,72 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
             s.line(20, 6, 16, 8, 2, hi);
             s.line(21, 6, 25, 8, 2, hi);
             s.plate(26, -1, 4, 5, STEEL, EDGE);
+        }
+        PhotoGate => {
+            s.plate(10, -8, 9, 15, base, hi);
+            s.plate(12, -6, 5, 11, STEEL, EDGE);
+            for y in [-5, -1, 3] {
+                s.box_at(13, y, 3, 1, lamp);
+            }
+            s.line(18, -4, 26, -1, 2, hi);
+            s.line(18, 4, 26, 2, 2, hi);
+            s.plate(25, 0, 4, 3, STEEL, EDGE);
+        }
+        PryLug => {
+            s.plate(10, -2, 14, 7, base, hi);
+            s.line(16, 3, 25, 7, 4, INK);
+            s.line(17, 4, 26, 8, 1, hi);
+            s.plate(22, -5, 4, 15, STEEL, EDGE);
+            s.box_at(25, -2, 5, 2, lamp);
+        }
+        ShadowVeil => {
+            s.line(9, -6, 24, -9, 3, INK);
+            s.line(10, -5, 24, -8, 2, hi);
+            s.plate(9, -2, 18, 7, base, hi);
+            s.box_at(17, -3, 9, 6, INK);
+            s.micro(18 * Q, -4, 24, 3, lamp);
+            s.line(20, 4, 26, 7, 2, STEEL);
+        }
+        WarningLamp => {
+            s.plate(8, 1, 19, 5, STEEL, EDGE);
+            s.disc(16, -3, 6, INK);
+            s.disc(16, -3, 5, base);
+            s.disc(16, -4, 3, lamp);
+            s.box_at(14, -9, 5, 2, hi);
+            s.box_at(12, -3, 10, 1, INK);
+            s.plate(24, -1, 5, 5, base, hi);
+        }
+        BodyReel => {
+            s.spindle(11, -1, 5, base, lamp);
+            s.spindle(20, 2, 4, base, lamp);
+            s.line(10, -5, 23, 5, 1, hi);
+            s.box_at(23, 4, 5, 2, INK);
+            s.plate(25, 2, 4, 3, STEEL, EDGE);
+        }
+        SplitBrace => {
+            s.plate(10, -6, 10, 12, base, hi);
+            for y in [-6, 3] {
+                s.plate(18, y, 11, 4, STEEL, EDGE);
+                s.box_at(23, y + 1, 4, 1, lamp);
+            }
+            s.plate(9, 6, 5, 3, STEEL, EDGE);
+            s.plate(18, 6, 5, 3, STEEL, EDGE);
+        }
+        WindVane => {
+            s.plate(10, -2, 15, 5, base, hi);
+            s.line(15, -2, 25, -9, 3, INK);
+            s.line(16, -1, 26, -8, 1, lamp);
+            s.line(18, 3, 25, 7, 2, hi);
+            s.plate(25, -2, 4, 4, STEEL, EDGE);
+        }
+        TeeSocket => {
+            s.plate(8, -3, 13, 7, base, hi);
+            s.plate(18, -8, 6, 17, STEEL, EDGE);
+            s.plate(23, -8, 5, 4, base, hi);
+            s.plate(23, 4, 5, 4, base, hi);
+            s.box_at(21, -1, 4, 3, lamp);
+            s.box_at(24, -7, 3, 1, lamp);
+            s.box_at(24, 6, 3, 1, lamp);
         }
     }
     s.micro(0, -5, 23, 8, 0x202838);
