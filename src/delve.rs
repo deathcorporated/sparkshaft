@@ -24,6 +24,8 @@ mod arena_props;
 pub mod expedition_tools;
 #[path = "feedback_flow.rs"]
 mod feedback_flow;
+#[path = "inventory_arena.rs"]
+pub mod inventory_arena;
 #[path = "mech.rs"]
 pub mod mech;
 #[path = "side_contour.rs"]
@@ -207,6 +209,7 @@ pub struct Run {
     pub case_action: u8,
     pub field_notice: u8,
     pub spare_guns: [Option<u8>; 4],
+    pub spare_gun_meta: [Option<inventory_arena::ArenaStoredGun>; 4],
     pub upgrade_kits: u8,
     pub props: Vec<Prop>,
     pub hazards: Vec<Hazard>,
@@ -305,6 +308,7 @@ impl Run {
             case_action: 0,
             field_notice: 0,
             spare_guns: [None; 4],
+            spare_gun_meta: [None; 4],
             upgrade_kits: 0,
             props: Vec::new(),
             hazards: Vec::new(),

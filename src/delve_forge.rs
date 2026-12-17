@@ -786,6 +786,13 @@ impl Fusion {
     }
 
     pub fn decode(token: &str) -> Option<Self> {
+        Self::decode_with_parked(token, std::iter::empty())
+    }
+
+    pub fn decode_with_parked(
+        token: &str,
+        parked: impl IntoIterator<Item = FusedGun>,
+    ) -> Option<Self> {
         let mut p = token.split(':');
         let shared_patterns = match p.next()? {
             "f1" => false,
@@ -858,6 +865,13 @@ impl Fusion {
                 return None;
             }
             primaries |= primary;
+            guns |= g.patterns;
+            relics |= g.relics;
+        }
+        for g in parked {
+            if relics & g.relics != 0 {
+                return None;
+            }
             guns |= g.patterns;
             relics |= g.relics;
         }

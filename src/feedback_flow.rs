@@ -172,7 +172,7 @@ impl Run {
         if i.forge
             && self.fusion.slots.iter().any(Option::is_none)
             && near(self.crate_spot())
-            && self.fusion.restock_empty().is_some()
+            && self.restock_field_gun()
         {
             self.field_notice = 1;
             return;
@@ -242,29 +242,6 @@ impl Run {
             self.upgrade_kits -= 1;
         }
         count
-    }
-    pub fn equip_spare(&mut self, i: usize) -> bool {
-        let Some(id) = self.spare_guns.get(i).copied().flatten() else {
-            return false;
-        };
-        let active = self.weapon.min(2);
-        self.spare_guns[i] = Some(self.gun_ids[active]);
-        self.gun_ids[active] = id;
-        true
-    }
-    pub fn place_found_gun(&mut self, id: u8) -> bool {
-        if self.fusion.slots.iter().any(Option::is_none)
-            && let Some(frame) = self.fusion.restock_empty()
-        {
-            self.gun_ids[frame.index()] = id;
-            return true;
-        }
-        if let Some(slot) = self.spare_guns.iter_mut().find(|s| s.is_none()) {
-            *slot = Some(id);
-            true
-        } else {
-            false
-        }
     }
     pub fn resume_seeded(&mut self, n: usize, route: u8, difficulty: u8, seed: u64) {
         self.difficulty = difficulty.clamp(1, 9);
