@@ -502,6 +502,7 @@ impl Run {
             speed,
             elapsed: 0,
             heading: (dx, dy),
+            pair: None,
         });
     }
 }

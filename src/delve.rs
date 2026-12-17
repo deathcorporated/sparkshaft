@@ -36,6 +36,8 @@ pub mod mech;
 mod ranged_wave_a;
 #[path = "side_contour.rs"]
 pub mod side_contour;
+#[path = "weapon_profiles.rs"]
+pub mod weapon_profiles;
 pub use arena_difficulty::Hazard;
 pub use arena_props::{Prop, VENT, VENT_ACTIVE, VENT_HALF};
 pub use feedback_flow::Door;
@@ -94,6 +96,8 @@ pub struct Input {
     pub loot_scrap: bool,
     pub spell: Option<usize>,
     pub tool: bool,
+    pub melee_toggle: bool,
+    pub pair_cycle: bool,
 }
 
 pub struct Enemy {
@@ -137,6 +141,7 @@ pub struct Shot {
     speed: f32,
     elapsed: u16,
     heading: (f32, f32),
+    pair: Option<weapon_profiles::Stamp>,
 }
 
 #[derive(Clone, Copy)]
@@ -151,6 +156,7 @@ struct QueuedRay {
     echo: bool,
     subshot: bool,
     charge: bool,
+    pair: Option<weapon_profiles::Stamp>,
 }
 
 #[derive(Clone, Copy)]
@@ -192,7 +198,10 @@ pub enum CaseReward {
 pub struct Run {
     pub melee: melee::MeleeState,
     pub melee_loadout: Option<melee::MeleeId>,
+    pub melee_secondary: Option<melee::MeleeId>,
     pub melee_active: bool,
+    melee_second_selected: bool,
+    battle_pairs: weapon_profiles::BattlePairs,
     pub room: usize,
     pub route: u8,
     pub layout: Layout,
@@ -310,7 +319,10 @@ impl Run {
             side_event: 255,
             melee: Default::default(),
             melee_loadout: None,
+            melee_secondary: None,
             melee_active: false,
+            melee_second_selected: false,
+            battle_pairs: Default::default(),
             contour: Default::default(),
             mech: Default::default(),
             mech_wave_cd: 0,
@@ -498,6 +510,7 @@ impl Run {
         self.aim = (0., -1.);
         self.aim_manual = self.aim;
         self.melee = Default::default();
+        self.pair_room();
         self.aim_target = None;
         self.spell_lock = None;
         self.dodge = 0;
@@ -812,7 +825,13 @@ impl Run {
     fn restore_special(&mut self, mut fresh: Run) {
         fresh.auto_aim = self.auto_aim;
         fresh.melee_loadout = self.melee_loadout;
+        fresh.melee_secondary = self.melee_secondary;
         fresh.melee_active = self.melee_active;
+        fresh.melee_second_selected = self.melee_second_selected;
+        fresh.set_pair_unlocked(self.weapon_pair_unlocked());
+        if let Some(pair) = self.selected_weapon_pair() {
+            let _ = fresh.select_weapon_pair(pair);
+        }
         if let Some(book) = self.spellbook {
             fresh.set_spellbook(book);
         }
@@ -1158,6 +1177,7 @@ impl Run {
                         subshot: true,
                         echo: false,
                         charge: false,
+                        pair: None,
                     });
                     self.effect(u, v, 10., 20, 5);
                 }
@@ -1183,6 +1203,7 @@ impl Run {
                             subshot: true,
                             echo: true,
                             charge: false,
+                            pair: None,
                         });
                     }
                     self.effect(mark.0, mark.1, 14., 27, 6);
@@ -1315,9 +1336,7 @@ impl Run {
 
     /// The heavy mining frame keeps its existing weapons and shockwave.
     pub fn selected_melee(&self) -> Option<melee::MeleeId> {
-        (self.melee_active && !self.mech.mounted())
-            .then_some(self.melee_loadout)
-            .flatten()
+        self.active_melee_tool()
     }
 
     fn assist_reach(&self, i: Input) -> f32 {
@@ -1330,10 +1349,13 @@ impl Run {
             }
         }
         if i.fire {
-            if let Some(tool) = self.selected_melee() {
-                return tool.spec().outer + 5.;
+            if let Some(id) = self.active_melee_tool() {
+                id.spec().outer + if id == melee::MeleeId::Ram { 17. } else { 0. }
+            } else if self.weapon == 1 {
+                149.
+            } else {
+                218.
             }
-            if self.weapon == 1 { 149. } else { 218. }
         } else {
             0.
         }
@@ -1393,12 +1415,19 @@ impl Run {
         if i.forge {
             self.toggle_vent();
         }
-        use crate::delve_build::Effect as Mod;
-        if i.melee_toggle && !self.mech.mounted() && self.melee_loadout.is_some() {
+        self.pair_tick();
+        if i.pair_cycle {
+            let _ = self.cycle_weapon_pair();
+        }
+        if i.melee_toggle && !self.mech.mounted() && (self.melee_loadout.is_some() || self.melee_secondary.is_some()) {
             self.melee_active = !self.melee_active;
         }
-        if i.weapon_shift != 0 {
-            self.melee_active = false;
+        use crate::delve_build::Effect as Mod;
+        if i.weapon_shift != 0 && self.melee_active && !self.mech.mounted()
+            && self.melee_loadout.is_some() && self.melee_secondary.is_some() {
+            self.melee_second_selected = !self.melee_second_selected;
+        } else if i.weapon_shift != 0 {
+            if !self.mech.mounted() { self.melee_active = false; }
             let from = self.weapon;
             self.shift_weapon();
             if self.weapon != from && self.hero.signature(5) {
@@ -1570,9 +1599,8 @@ impl Run {
                 }
             }
         }
-        let selected_melee = self.selected_melee();
-        let suppress_ranged = self.melee_frame(selected_melee, i);
-        if i.fire && !suppress_ranged && self.shot_cd == 0 && self.dodge == 0 {
+        let melee = self.melee_frame(self.active_melee_tool(), i);
+        if !melee && i.fire && self.shot_cd == 0 && self.dodge == 0 {
             self.attack_count = self.attack_count.saturating_add(1);
             let gun_id = self.active_gun_id();
             self.shoot(self.aim, s, false, gun_id);
@@ -1618,6 +1646,7 @@ impl Run {
                         subshot: true,
                         echo: false,
                         charge: false,
+                        pair: None,
                     });
                     continue;
                 }
@@ -1710,7 +1739,10 @@ impl Run {
     }
 
     fn damage(&mut self, n: usize, dmg: i16) {
-        let dmg = dmg.saturating_add(i16::from(self.magic.exposed(n)));
+        self.damage_raw(n, dmg.saturating_add(i16::from(self.magic.exposed(n))));
+    }
+
+    fn damage_raw(&mut self, n: usize, dmg: i16) {
         let e = &mut self.enemies[n];
         if e.hp <= 0 {
             return;
@@ -1737,6 +1769,14 @@ impl Run {
 
     fn shoot(&mut self, aim: (f32, f32), s: Stats, echo: bool, gun: usize) {
         let (x, y) = (self.px, self.py);
+        let pair = if echo {
+            None
+        } else {
+            self.pair_stamp(weapon_profiles::WeaponUnit::Ranged(
+                gun as crate::gun_catalog::GunId,
+            ))
+        };
+        let start = self.shots.len();
         match gun {
             1 => {
                 self.friendly(x, y, aim, s, false, echo, 1);
@@ -1768,6 +1808,7 @@ impl Run {
                         echo,
                         subshot: n != 0,
                         charge: self.charged(s),
+                        pair,
                     };
                     if delay == 0 {
                         self.emit_ray(ray);
@@ -1775,6 +1816,11 @@ impl Run {
                         self.queued_rays.push(ray);
                     }
                 }
+            }
+        }
+        if gun < 3 {
+            for projectile in &mut self.shots[start..] {
+                projectile.pair = pair;
             }
         }
         if echo && (s.bounce > 0 || s.pierce > 0 || s.split || s.chain) {
@@ -1810,6 +1856,7 @@ impl Run {
             subshot,
             echo,
             charge: self.charged(s),
+            pair: None,
         });
     }
 
@@ -1824,6 +1871,7 @@ impl Run {
             subshot,
             echo,
             charge,
+            pair,
             ..
         } = ray;
         if inside_cover(&self.layout.cover, x, y, 0.) {
@@ -1883,6 +1931,7 @@ impl Run {
             speed,
             elapsed: 0,
             heading: (dx, dy),
+            pair,
         });
     }
 
@@ -2070,6 +2119,7 @@ impl Run {
                 speed: sp,
                 elapsed: 0,
                 heading: (ax, ay),
+                pair: None,
             });
         }
     }
@@ -2280,8 +2330,11 @@ impl Run {
     fn impact(&mut self, p: &Shot, n: usize, s: Stats) {
         use crate::delve_build::Effect as Mod;
         let (x, y) = (self.enemies[n].x, self.enemies[n].y);
-        let marked = self.enemies[n].marked > 0;
+        let previous_mark = self.enemies[n].marked;
+        let marked = previous_mark > 0;
+        let before = self.enemies[n].hp;
         self.damage(n, p.damage);
+        let landed = self.enemies[n].hp < before;
         if s.mark && self.enemies[n].hp > 0 {
             self.enemies[n].marked = 75 + u16::from(s.level(Mod::Mark)) * 30;
             if p.pierce > 0 {
@@ -2360,6 +2413,9 @@ impl Run {
             if s.bounce > 0 {
                 self.synergies += 1;
             }
+        }
+        if landed && let Some(root) = p.pair {
+            self.ranged_pair_hit(root, n, self.enemies[n].marked > previous_mark);
         }
     }
 }

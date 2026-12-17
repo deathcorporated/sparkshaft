@@ -162,6 +162,7 @@ struct Swing {
     hit: u64,
     bank: u8,
     took_target: bool,
+    pair: Option<super::weapon_profiles::Stamp>,
 }
 
 #[derive(Default, Debug)]
@@ -222,6 +223,7 @@ impl Run {
             self.stamina_delay = self.stamina_delay.max(32);
             let aim = unit(self.aim.0, self.aim.1);
             let aim = if aim == (0., 0.) { (0., -1.) } else { aim };
+            self.attack_count = self.attack_count.saturating_add(1);
             self.melee.swing = Some(Swing {
                 id,
                 aim,
@@ -229,8 +231,8 @@ impl Run {
                 hit: 0,
                 bank: 0,
                 took_target: false,
+                pair: self.pair_stamp(super::weapon_profiles::WeaponUnit::Melee(id)),
             });
-            self.attack_count = self.attack_count.saturating_add(1);
             return true;
         }
         if let Some(mut swing) = self.melee.swing.take() {
@@ -282,6 +284,9 @@ impl Run {
             });
             if bank != s.bank {
                 self.effect(origin.0, origin.1, 22., 12, 5);
+                if let Some(stamp) = s.pair {
+                    self.pair_event(stamp, crate::synergy::EventKind::Parried, None);
+                }
             }
             s.bank = bank;
             return;
@@ -359,33 +364,47 @@ impl Run {
             }
             s.hit |= 1 << n;
             let e = &mut self.enemies[n];
+            let old_pos = (e.x, e.y);
             if s.id == ChainHook {
                 s.took_target = true;
             }
-            if e.hp == 0 || boss {
+            if e.hp == 0 {
                 continue;
             }
-            if s.id == Quencher && winding {
-                e.windup = 0;
-                e.recovery = e.recovery.max(18);
-            }
-            if s.id == Clamp && marked {
-                e.marked = 0;
-            }
-            if matches!(s.id, ChainHook | Ram) {
-                let v = unit(e.x - origin.0, e.y - origin.1);
-                let step = if s.id == ChainHook { -1.8 } else { 1.8 };
-                let radius = e.radius();
-                for _ in 0..5 {
-                    move_body(
-                        &self.layout.cover,
-                        &mut e.x,
-                        &mut e.y,
-                        v.0 * step,
-                        v.1 * step,
-                        radius,
-                    );
+            if !boss {
+                if s.id == Quencher && winding {
+                    e.windup = 0;
+                    e.recovery = e.recovery.max(18);
                 }
+                if s.id == Clamp && marked {
+                    e.marked = 0;
+                }
+                if matches!(s.id, ChainHook | Ram) {
+                    let v = unit(e.x - origin.0, e.y - origin.1);
+                    let step = if s.id == ChainHook { -1.8 } else { 1.8 };
+                    let radius = e.radius();
+                    for _ in 0..5 {
+                        move_body(
+                            &self.layout.cover,
+                            &mut e.x,
+                            &mut e.y,
+                            v.0 * step,
+                            v.1 * step,
+                            radius,
+                        );
+                    }
+                }
+            }
+            let moved = old_pos != (e.x, e.y);
+            if let Some(stamp) = s.pair {
+                use crate::synergy::EventKind::*;
+                let observed = match s.id {
+                    Ram if moved => Pushed,
+                    ChainHook => LinkHit,
+                    RushDrill | Flywheel | Quencher | FanTooth => TempoHit,
+                    _ => Hit,
+                };
+                self.pair_event(stamp, observed, Some(n));
             }
         }
     }

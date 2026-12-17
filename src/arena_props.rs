@@ -251,6 +251,7 @@ mod tests {
             speed: 1.,
             elapsed: 0,
             heading: (1., 0.),
+            pair: None,
         }
     }
 
