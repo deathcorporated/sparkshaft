@@ -174,6 +174,8 @@ fn legacy_high_checkpoint_resumes_without_unlock_and_new_game_retires_it() {
     assert_eq!(play(&app).run.difficulty, 8);
     assert_eq!(play(&app).run.room, 9);
     assert_eq!(play(&app).run.pending_case, Some(CaseReward::Spell(12)));
+    assert_eq!(play(&app).run.mech, sparkshaft::delve::mech::Mech::Spent);
+    assert!(play(&app).run.equipped_expedition_tool().is_none());
     assert_eq!(
         crate::load_classic(Some(&root.0)).unwrap().1.unwrap().next,
         12

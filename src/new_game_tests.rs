@@ -52,7 +52,11 @@ fn existing(base: &Path) {
     save_town(&mut p);
     let profile = p.profile_file.as_ref().unwrap();
     let data = fs::read_to_string(profile).unwrap();
-    let old_body = data.trim_end().rsplit_once('\n').unwrap().0;
+    let old_body = data
+        .lines()
+        .take_while(|ln| !ln.starts_with("dp1 ") && !ln.starts_with("dp2 "))
+        .collect::<Vec<_>>()
+        .join("\n");
     fs::write(profile, format!("{old_body}\n")).unwrap();
     p.options.adjust(0, 1);
     p.options.adjust(3, 1);
@@ -65,7 +69,7 @@ fn existing(base: &Path) {
     let arena = checkpoint(&incumbent);
     fs::write(base.join(crate::save_slots::ARENA), &arena).unwrap();
     let w: Vec<_> = arena.split_whitespace().collect();
-    for (v, end) in [(1, 7), (2, 9), (3, 15), (4, 23)] {
+    for (v, end) in [(1, 7), (2, 9), (3, 15), (4, 23), (5, 24)] {
         let data = format!("sparkshaft-arena-{v} {}\n", w[1..end].join(" "));
         assert!(decode_checkpoint(&data).is_some());
         fs::write(base.join(format!("arena-checkpoint-v{v}.txt")), data).unwrap();
@@ -207,7 +211,7 @@ fn town_only_progress_still_requires_confirmation_and_failed_publish_keeps_it() 
     let dir = Sandbox::new();
     let root = &dir.0;
     existing(root);
-    for version in 1..=5 {
+    for version in 1..=6 {
         fs::remove_file(root.join(format!("arena-checkpoint-v{version}.txt"))).unwrap();
     }
     let mut app = app_for(root);
