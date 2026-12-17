@@ -20,7 +20,8 @@ use bevy::{
     winit::WinitPlugin,
 };
 use sparkshaft::story_act::{
-    ACT_TWO_FILE, Act as StoryAct, Choice as StoryChoice, Relay, SAVE_FILE as STORY_FILE,
+    ACT_THREE_FILE, ACT_TWO_FILE, Act as StoryAct, Choice as StoryChoice, Observation, Recipient,
+    Relay, Roster, SAVE_FILE as STORY_FILE,
 };
 use sparkshaft::{
     delve::{CaseReward, Input, Mode, Run},
@@ -50,6 +51,8 @@ struct ArenaPlay {
     town: Town,
     story: StoryAct,
     relay: Relay,
+    roster: Roster,
+    watching: Observation,
     story_page: Option<StoryPage>,
     story_save_error: bool,
     home: bool,
@@ -127,6 +130,7 @@ fn home(p: &mut ArenaPlay, message: Option<&'static str>) {
     p.home = true;
     p.story_page = None;
     p.story_save_error = false;
+    p.watching = Observation::default();
     p.loadout_menu = None;
     p.bag_open = false;
     p.bag_drag = None;
@@ -168,14 +172,75 @@ fn set_relay(p: &mut ArenaPlay, next: Relay) -> bool {
     true
 }
 
+fn set_roster(p: &mut ArenaPlay, next: Roster) -> bool {
+    if !write_story_state(p, ACT_THREE_FILE, &next.encode()) {
+        return false;
+    }
+    p.roster = next;
+    true
+}
+
+fn roster_npc(p: &ArenaPlay) -> Option<Recipient> {
+    if p.relay != Relay::Reported || p.town.whistle_page {
+        return None;
+    }
+    let at = match p.town.dialog {
+        Some(0) => Recipient::Foma,
+        Some(6) => Recipient::Sonya,
+        _ => return None,
+    };
+    let available = match p.roster {
+        Roster::Warned(_, target) => at == target,
+        Roster::Decided(_, target) => at == target || at == Recipient::Sonya,
+        _ => at == Recipient::Sonya,
+    };
+    available.then_some(at)
+}
+
+fn observe_roster(p: &mut ArenaPlay, walking: bool) -> bool {
+    if p.run.bench_ui || p.loot_toast.is_some() || p.bag_open {
+        p.watching = Observation::default();
+        return false;
+    }
+    let mut next = p.roster;
+    if let Some(witness) = next.watch(&mut p.watching, &p.run, walking) {
+        p.story_page = Some(StoryPage::RosterEvidence(witness));
+        if set_roster(p, next) {
+            p.cues.push("town-talk");
+        }
+        p.pulse = Input::default();
+        p.lag = 0.;
+        true
+    } else {
+        false
+    }
+}
+
 fn story_controls(p: &mut ArenaPlay, keys: &ButtonInput<KeyCode>, enter: bool) -> bool {
     use KeyCode::*;
     if let Some(page) = p.story_page {
         if keys.just_pressed(Escape)
-            || matches!(page, StoryPage::Signal | StoryPage::RelayDevice(_)) && enter
+            || matches!(
+                page,
+                StoryPage::Signal | StoryPage::RelayDevice(_) | StoryPage::RosterEvidence(_)
+            ) && enter
         {
             p.story_page = None;
             p.story_save_error = false;
+        } else if let StoryPage::RosterTown(at) = page {
+            let mut next = p.roster;
+            let changed = if enter {
+                next.begin(p.relay) || next.deliver(at)
+            } else if keys.just_pressed(Digit1) {
+                next.warn(Recipient::Sonya)
+            } else if keys.just_pressed(Digit2) {
+                next.warn(Recipient::Foma)
+            } else {
+                false
+            };
+            if changed {
+                set_roster(p, next);
+            }
         } else if page == StoryPage::RelayFoma && enter {
             let mut relay = p.relay;
             if relay.begin(p.story) || relay.report(p.story) {
@@ -201,7 +266,11 @@ fn story_controls(p: &mut ArenaPlay, keys: &ButtonInput<KeyCode>, enter: bool) -
     if !keys.just_pressed(KeyF) {
         return false;
     }
-    if p.home && p.town.dialog == Some(0) && !p.town.whistle_page {
+    if p.home
+        && let Some(at) = roster_npc(p)
+    {
+        p.story_page = Some(StoryPage::RosterTown(at));
+    } else if p.home && p.town.dialog == Some(0) && !p.town.whistle_page {
         p.story_page = Some(if p.story.ending().is_some() {
             StoryPage::RelayFoma
         } else {
@@ -286,6 +355,8 @@ fn start_full_game(p: &mut ArenaPlay) -> std::io::Result<()> {
     p.town = Town::default();
     p.story = StoryAct::default();
     p.relay = Relay::default();
+    p.roster = Roster::default();
+    p.watching = Observation::default();
     p.story_page = None;
     p.story_save_error = false;
     p.loadout = 0;
@@ -1175,6 +1246,12 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         .and_then(|p| std::fs::read_to_string(p.with_file_name(ACT_TWO_FILE)).ok())
         .and_then(|contents| Relay::decode(&contents))
         .unwrap_or_default();
+    let roster = file
+        .as_ref()
+        .filter(|_| relay == Relay::Reported)
+        .and_then(|p| std::fs::read_to_string(p.with_file_name(ACT_THREE_FILE)).ok())
+        .and_then(|contents| Roster::decode(&contents))
+        .unwrap_or_default();
     Ok(ArenaPlay {
         data_root,
         run: Run::new(),
@@ -1182,6 +1259,8 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         profile_file,
         story,
         relay,
+        roster,
+        watching: Observation::default(),
         story_page: None,
         story_save_error: false,
         town,
@@ -1863,6 +1942,9 @@ fn update(
         let old_mech_cd = p.run.mech_wave_cd;
         let empty_before = p.run.fusion.slots.iter().any(Option::is_none);
         p.run.step(i);
+        if observe_roster(&mut p, i.dx != 0 || i.dy != 0) {
+            return;
+        }
         equipment_dirty |= old_armor != p.run.mech
             || (!old_tool_spent && p.run.tool_used())
             || p.run.mech_wave_cd > old_mech_cd;
@@ -2769,11 +2851,18 @@ fn compose(
         } else if !p.settings_open && p.difficulty_open.is_none() {
             field_loadout::paint(out, &p);
             if let Some(page) = p.story_page {
-                if matches!(page, StoryPage::RelayFoma | StoryPage::RelayDevice(_)) {
+                if matches!(
+                    page,
+                    StoryPage::RosterTown(_) | StoryPage::RosterEvidence(_)
+                ) {
+                    story_act_paint::roster_page(out, page, p.roster, p.story_save_error);
+                } else if matches!(page, StoryPage::RelayFoma | StoryPage::RelayDevice(_)) {
                     story_act_paint::relay_page(out, page, p.story, p.relay, p.story_save_error);
                 } else {
                     story_act_paint::paint(out, page, p.story, p.story_save_error);
                 }
+            } else if p.home && roster_npc(&p).is_some() {
+                story_act_paint::roster_prompt(out);
             } else if p.home && p.town.dialog == Some(0) && !p.town.whistle_page {
                 story_act_paint::prompt(out, p.story.ending().is_some());
             } else if !p.home
@@ -2800,6 +2889,13 @@ fn compose(
                     p.relay,
                     p.relay.nearby(p.story, &p.run),
                 );
+            } else if !p.home
+                && !p.bag_open
+                && !p.run.bench_ui
+                && p.loot_toast.is_none()
+                && p.roster.visible(&p.run)
+            {
+                story_act_paint::roster_markers(out, p.roster.near(&p.run), p.watching.ticks);
             }
         }
     }
@@ -3394,6 +3490,85 @@ mod story_input_tests {
             assert_eq!(loaded.relay, Relay::Reported);
             assert!(!root.join(crate::save_slots::ARENA).exists());
             std::fs::remove_dir_all(root).unwrap();
+        }
+    }
+    #[test]
+    fn roster_uses_observation_then_delivers_only_to_chosen_npc_after_reload() {
+        use sparkshaft::story_act::{WATCH_TICKS, Witness};
+        let args = ["sparkshaft".to_string()];
+        for (clue, target) in [
+            (Witness::Print, Recipient::Foma),
+            (Witness::Lamp, Recipient::Sonya),
+        ] {
+            let dir = std::env::temp_dir()
+                .join(format!("sparkshaft-roster-{}-{clue:?}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let mut p = load_play(&args, Some(dir.clone())).unwrap();
+            assert!(set_story(&mut p, StoryAct::Resolved(StoryChoice::KeepIt)));
+            assert!(set_relay(&mut p, Relay::Reported));
+            p.home = true;
+            p.town.dialog = Some(6);
+            assert!(tap(&mut p, KeyCode::KeyF));
+            assert!(tap(&mut p, KeyCode::Enter));
+            assert_eq!(p.roster, Roster::Observing);
+            assert!(tap(&mut p, KeyCode::Escape));
+            p.home = false;
+            p.run.resume_seeded(0, 0, 1, 54);
+            p.run.enemies.clear();
+            p.run.step(Input::default());
+            if p.run.mode == Mode::Reward {
+                p.run.step(Input {
+                    confirm: true,
+                    ..default()
+                });
+            }
+            let (x, y) = clue.spot();
+            (p.run.px, p.run.py) = (x as f32, y as f32);
+            assert!(
+                !tap(&mut p, KeyCode::KeyF),
+                "Observation is not an F prompt"
+            );
+            for _ in 1..WATCH_TICKS {
+                assert!(!observe_roster(&mut p, false));
+            }
+            assert!(observe_roster(&mut p, false));
+            assert_eq!(p.story_page, Some(StoryPage::RosterEvidence(clue)));
+            let mut frame = vec![0; crate::hi_canvas::WIDTH * crate::hi_canvas::HEIGHT * 4];
+            story_act_paint::roster_page(&mut frame, p.story_page.unwrap(), p.roster, false);
+            assert!(
+                frame
+                    .chunks_exact(4)
+                    .any(|px| px == [0xe6, 0xbe, 0x80, 255])
+            );
+            let mut loaded = load_play(&args, Some(dir.clone())).unwrap();
+            assert_eq!(loaded.roster, Roster::Witnessed(clue));
+            loaded.home = true;
+            loaded.town.dialog = Some(6);
+            assert!(tap(&mut loaded, KeyCode::KeyF));
+            assert!(tap(
+                &mut loaded,
+                if target == Recipient::Sonya {
+                    KeyCode::Digit1
+                } else {
+                    KeyCode::Digit2
+                }
+            ));
+            assert!(tap(&mut loaded, KeyCode::Escape));
+            loaded.town.dialog = Some(if target == Recipient::Sonya { 0 } else { 6 });
+            assert!(tap(&mut loaded, KeyCode::KeyF));
+            assert!(tap(&mut loaded, KeyCode::Enter));
+            assert_eq!(loaded.roster, Roster::Decided(clue, target));
+            assert!(tap(&mut loaded, KeyCode::Escape));
+            loaded.town.dialog = Some(if target == Recipient::Sonya { 6 } else { 0 });
+            assert!(tap(&mut loaded, KeyCode::KeyF));
+            assert!(tap(&mut loaded, KeyCode::Enter));
+            assert_eq!(loaded.roster, Roster::Warned(clue, target));
+            assert_eq!(
+                load_play(&args, Some(dir.clone())).unwrap().roster,
+                loaded.roster
+            );
+            assert!(!dir.join(crate::save_slots::ARENA).exists());
+            std::fs::remove_dir_all(dir).unwrap();
         }
     }
 }

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::font;
-use sparkshaft::story_act::{Act, Choice, Device, Relay, STATION};
+use sparkshaft::story_act::{
+    Act, Choice, Device, Recipient, Relay, Roster, STATION, WATCH_TICKS, Witness,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
@@ -9,6 +11,8 @@ pub enum Page {
     Signal,
     RelayFoma,
     RelayDevice(Device),
+    RosterTown(Recipient),
+    RosterEvidence(Witness),
 }
 
 const BRASS: u32 = 0xe6be80;
@@ -251,4 +255,145 @@ pub fn relay_marker(out: &mut [u8], choice: Choice, relay: Relay, near: Option<D
         None => "ПРОВЕРКА ЛИНИИ: К МЕДНОЙ КАТУШКЕ",
     };
     card(out, 113, "НУЛЕВАЯ ЖИЛА", &[prompt]);
+}
+
+pub fn roster_prompt(out: &mut [u8]) {
+    rect(out, 65, 169, 253, 12, 0x24313b);
+    font::seam(out, 65, 169, 253, 12, BRASS, 0x59381f);
+    font::label(out, "F: ПОСЛЕДНИЙ НАРЯД", 76, 171, 1, PAPER);
+}
+
+pub fn roster_markers(out: &mut [u8], near: Option<Witness>, ticks: u8) {
+    for mark in Witness::ALL {
+        let (x, y) = mark.spot();
+        rect(out, x - 12, y - 8, 25, 17, 0x1c2931);
+        match mark {
+            Witness::Print => {
+                for u in [-8, 2] {
+                    rect(out, x + u, y - 5, 5, 9, 0xa58155);
+                    rect(out, x + u + 1, y - 3, 3, 2, 0xd7b07d);
+                }
+            }
+            Witness::Lamp => {
+                for u in [-7, -1, 5] {
+                    rect(out, x + u, y - 5, 3, 8, 0x73cbd4);
+                }
+                rect(out, x - 7, y + 2, 15, 2, 0x4e829c);
+            }
+        }
+        if near == Some(mark) {
+            font::seam(out, x - 13, y - 9, 27, 19, BRASS, 0x59381f);
+        }
+    }
+    let hint = match near {
+        Some(Witness::Print) => "СЛЕД ЖЕТОНА: ОСТАНОВИСЬ НА МЕТКЕ",
+        Some(Witness::Lamp) => "ДЕЖУРНАЯ ЛАМПА: ОСТАНОВИСЬ НА МЕТКЕ",
+        None => "СЛЕВА СЛЕД, СПРАВА ЛАМПА. ВЫБЕРИ ОДНО.",
+    };
+    card(out, 113, "ПОСЛЕДНИЙ НАРЯД", &[hint]);
+    if near.is_some() {
+        rect(out, 53, 141, 89, 3, 0x282426);
+        rect(
+            out,
+            53,
+            141,
+            i32::from(ticks) * 89 / i32::from(WATCH_TICKS),
+            3,
+            BRASS,
+        );
+    }
+}
+
+pub fn roster_page(out: &mut [u8], page: Page, roster: Roster, save_error: bool) {
+    if save_error {
+        paint(out, page, Act::Unheard, true);
+        return;
+    }
+    let (name, body): (&str, &[&str]) = match (page, roster) {
+        (Page::RosterEvidence(Witness::Print), _) => (
+            "СЛЕД ПОД ПОСТОМ",
+            &[
+                "СЛЕД СМЕННОГО ЖЕТОНА В СЫРОЙ КРАСКЕ.",
+                "ОН ПРИЖАТ ИЗНУТРИ. КТО-ТО БЫЛ У ДВЕРИ.",
+                "ПОКАЖИ УЛИКУ СОНЕ. ENTER / ESC: ЗАКРЫТЬ",
+            ],
+        ),
+        (Page::RosterEvidence(Witness::Lamp), _) => (
+            "ДЕЖУРНАЯ ЛАМПА",
+            &[
+                "[ЛАМПА ВОЗВРАЩАЕТ ВТОРОЙ СИГНАЛ БЕЗ ЛЮДЕЙ.]",
+                "ПОДТВЕРЖДЕНИЕ МОГЛА ПОСЛАТЬ САМА ЛИНИЯ.",
+                "ПОКАЖИ УЛИКУ СОНЕ. ENTER / ESC: ЗАКРЫТЬ",
+            ],
+        ),
+        (Page::RosterTown(_), Roster::Unheard) => (
+            "СОНЯ / ПОСЛЕДНИЙ НАРЯД",
+            &[
+                "ФОМА ЗАЧЕРКНУЛ ФАМИЛИЮ ДЕЖУРНОГО.",
+                "ОН ГОВОРИТ: ПОСТ БЫЛ ПУСТ.",
+                "НА МОЕЙ КАРТЕ ПОСТ ОТМЕЧЕН РАБОЧИМ.",
+                "ENTER: ВЗГЛЯНУТЬ    ESC: НЕ СЕЙЧАС",
+            ],
+        ),
+        (Page::RosterTown(_), Roster::Observing) => (
+            "СОНЯ / КАРТА ПОСТА",
+            &[
+                "ПОСЛЕ БОЯ ВСТАНЬ НА МЕТКУ У ВХОДА.",
+                "СЛЕВА СЛЕД, СПРАВА ЛАМПА. ВЫБЕРИ ОДНО.",
+                "ESC: ЗАКРЫТЬ",
+            ],
+        ),
+        (Page::RosterTown(_), Roster::Witnessed(mark)) => (
+            "СОНЯ / УЛИКА",
+            &[
+                if mark == Witness::Print {
+                    "СЛЕД ВНУТРИ. ЗНАЧИТ, ОН НЕ СБЕЖАЛ."
+                } else {
+                    "ЛАМПА ОТВЕЧАЛА И БЕЗ ДЕЖУРНОГО."
+                },
+                "КОГО ПРЕДУПРЕДИТЬ ОБ ОБРАТЧИКЕ?",
+                "1: СОНЮ    2: ФОМУ    ESC: РЕШИТЬ ПОЗЖЕ",
+            ],
+        ),
+        (Page::RosterTown(at), Roster::Decided(_, target)) if at == target => (
+            if target == Recipient::Sonya {
+                "СОНЯ / ПРЕДУПРЕЖДЕНИЕ"
+            } else {
+                "ФОМА / ПРЕДУПРЕЖДЕНИЕ"
+            },
+            &[
+                "ПЕРЕДАТЬ СХЕМУ ОБРАТНОГО ИМПУЛЬСА?",
+                "ENTER: ПЕРЕДАТЬ    ESC: ПОЗЖЕ",
+            ],
+        ),
+        (Page::RosterTown(_), Roster::Decided(_, target)) => (
+            "ПОСЛЕДНИЙ НАРЯД",
+            &[
+                if target == Recipient::Sonya {
+                    "ПРЕДУПРЕДИ СОНЮ: F В РАЗГОВОРЕ."
+                } else {
+                    "ПРЕДУПРЕДИ ФОМУ: F В РАЗГОВОРЕ."
+                },
+                "ESC: ПРОДОЛЖИТЬ",
+            ],
+        ),
+        (Page::RosterTown(_), Roster::Warned(_, Recipient::Sonya)) => (
+            "СОНЯ / ОТВЕТ",
+            &[
+                "СОНЯ ПЕРЕЧЁРКИВАЕТ УКАЗАТЕЛЬ У ШЛЮЗА.",
+                "«ПУСТЬ ОБРАТЧИК СНАЧАЛА ИЩЕТ ДВЕРЬ».",
+                "ESC: ПРОДОЛЖИТЬ",
+            ],
+        ),
+        (Page::RosterTown(_), Roster::Warned(_, Recipient::Foma)) => (
+            "ФОМА / ОТВЕТ",
+            &[
+                "ФОМА ВПИСЫВАЕТ ФАМИЛИЮ ОБРАТНО.",
+                "«В ЭТОТ РАЗ ВСТРЕЧУ СМЕНУ ЛИЧНО».",
+                "ESC: ПРОДОЛЖИТЬ",
+            ],
+        ),
+        _ => return,
+    };
+    card(out, 83, name, body);
 }

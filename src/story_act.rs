@@ -336,6 +336,7 @@ pub enum Roster {
     Unheard,
     Observing,
     Witnessed(Witness),
+    Decided(Witness, Recipient),
     Warned(Witness, Recipient),
 }
 
@@ -430,7 +431,18 @@ impl Roster {
         let Self::Witnessed(witness) = *self else {
             return false;
         };
-        *self = Self::Warned(witness, recipient);
+        *self = Self::Decided(witness, recipient);
+        true
+    }
+
+    pub fn deliver(&mut self, at: Recipient) -> bool {
+        let Self::Decided(witness, target) = *self else {
+            return false;
+        };
+        if at != target {
+            return false;
+        }
+        *self = Self::Warned(witness, at);
         true
     }
 
@@ -439,12 +451,17 @@ impl Roster {
             Self::Unheard => "unheard".to_string(),
             Self::Observing => "observing".to_string(),
             Self::Witnessed(mark) => mark.id().to_string(),
-            Self::Warned(mark, recipient) => format!(
-                "{} {}",
+            Self::Decided(mark, recipient) | Self::Warned(mark, recipient) => format!(
+                "{} {}{}",
                 mark.id(),
                 match recipient {
                     Recipient::Sonya => "sonya",
                     Recipient::Foma => "foma",
+                },
+                if matches!(self, Self::Warned(_, _)) {
+                    "-warned"
+                } else {
+                    ""
                 },
             ),
         };
@@ -474,8 +491,10 @@ impl Roster {
                 };
                 match to {
                     None => Some(Self::Witnessed(mark)),
-                    Some("sonya") => Some(Self::Warned(mark, Recipient::Sonya)),
-                    Some("foma") => Some(Self::Warned(mark, Recipient::Foma)),
+                    Some("sonya") => Some(Self::Decided(mark, Recipient::Sonya)),
+                    Some("sonya-warned") => Some(Self::Warned(mark, Recipient::Sonya)),
+                    Some("foma") => Some(Self::Decided(mark, Recipient::Foma)),
+                    Some("foma-warned") => Some(Self::Warned(mark, Recipient::Foma)),
                     _ => None,
                 }
             }
@@ -535,6 +554,11 @@ mod roster_tests {
                 let mut copy = saved;
                 assert!(copy.warn(recipient));
                 assert!(!copy.warn(recipient));
+                assert_eq!(
+                    Roster::decode(&copy.encode()),
+                    Some(Roster::Decided(witness, recipient))
+                );
+                assert!(copy.deliver(recipient));
                 assert_eq!(
                     Roster::decode(&copy.encode()),
                     Some(Roster::Warned(witness, recipient))
