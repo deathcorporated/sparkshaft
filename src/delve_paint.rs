@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Hardware-inspired pixel readout and top-down mining chambers.
 use crate::font;
+
+#[path = "pair_panel.rs"]
+pub mod pair_panel;
 use sparkshaft::{
     delve::{Mode, Run, SPELL_DESC, SPELL_NAMES, WEAPON_NAMES},
     delve_build::{CHIP_COUNT, CHIPS, RANKS},
@@ -1909,6 +1912,9 @@ pub fn paint_adjusted(out: &mut [u8], r: &Run, reduced: bool) {
     }
     aim_brackets(&mut c, r);
     hud(&mut c, r);
+    if r.mode == Mode::Fight {
+        pair_panel::combat_hud(&mut c, r);
+    }
     match r.mode {
         Mode::Reward => draft(&mut c, r),
         Mode::Fork => forks(&mut c, r, reduced),
