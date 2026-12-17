@@ -39,6 +39,10 @@ mod supercraft;
 mod town;
 #[path = "../src/town_contracts.rs"]
 mod town_contracts;
+#[path = "../src/hi_canvas.rs"]
+mod hi_canvas;
+#[path = "../src/slot_grid.rs"]
+mod slot_grid;
 #[path = "../src/town_runtime.rs"]
 mod town_runtime;
 

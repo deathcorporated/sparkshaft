@@ -2,7 +2,8 @@
 //! The field grimoire: hero milestones, schools, learned pages and hotkeys.
 use crate::{
     font,
-    town_runtime::Town,
+    slot_grid::{self, SlotVisual},
+    town_runtime::{SPELL_HOTBAR, SPELL_STORE, Town},
     ui_icons::{self, Icon},
 };
 use sparkshaft::{
@@ -233,20 +234,20 @@ fn grimoire(c: &mut Canvas<'_>, h: &Town, school: usize) {
         ICE,
     );
     for (slot, cell) in h.hero.bag.iter().enumerate() {
-        let x = 219 + (slot % 5) as i32 * 24;
-        let y = 75 + (slot / 5) as i32 * 13;
-        c.r(x, y, 21, 11, 0x302a39);
-        c.border(
-            x,
-            y,
-            21,
-            11,
-            if *cell == Some(id) { GOLD } else { 0x614d59 },
+        let r = SPELL_STORE.rect(slot).unwrap();
+        slot_grid::draw(
+            c.0,
+            SPELL_STORE,
+            slot,
+            SlotVisual {
+                occupied: cell.is_some(),
+                selected: h.magic_focus == Some(slot),
+                hovered: false,
+                dragging: false,
+            },
         );
         if let Some(id) = *cell {
-            ui_icons::draw(c.0, Icon::SpellId(id), x + 7, y + 2, 1, false);
-        } else {
-            c.r(x + 8, y + 5, 5, 1, 0x6a6774);
+            ui_icons::draw(c.0, Icon::SpellId(id), r.x + 3, r.y + 3, 1, false);
         }
     }
 
@@ -326,7 +327,7 @@ fn grimoire(c: &mut Canvas<'_>, h: &Town, school: usize) {
         } else {
             "СУМКА ПОЛНА".to_owned()
         };
-        c.fit(s.name, 220, 104, 23, GOLD);
+        c.fit(s.name, 220, 108, 23, GOLD);
         c.wrap(s.desc, 220, 114, 23, 3, PAPER);
         c.fit(
             &format!("РАНГ {} / ВЫНОСЛ. {}", s.tier, s.cost),
@@ -350,20 +351,40 @@ fn grimoire(c: &mut Canvas<'_>, h: &Town, school: usize) {
     }
 
     for (slot, cell) in h.hero.slots.iter().enumerate() {
-        let x = 25 + slot as i32 * 67;
-        let focus = slot == h.magic_slot;
-        c.r(x, 178, 63, 12, if focus { 0x53434e } else { 0x302a39 });
-        c.border(x, 178, 63, 12, if focus { GOLD } else { 0x6b515b });
-        c.t(KEYS[slot], x + 4, 181, 1, if focus { GOLD } else { PAPER });
-        if let Some((id, s)) = cell.and_then(|id| spell(id).map(|s| (id, s))) {
-            ui_icons::draw(c.0, Icon::SpellId(id), x + 14, 180, 1, false);
-            c.fit(s.name, x + 24, 181, 6, if focus { PAPER } else { MUTE });
-        } else {
-            c.t("-", x + 17, 181, 1, MUTE);
+        let r = SPELL_HOTBAR.rect(slot).unwrap();
+        let focus =
+            h.magic_focus == Some(slot + 10) || h.magic_focus.is_none() && slot == h.magic_slot;
+        slot_grid::draw(
+            c.0,
+            SPELL_HOTBAR,
+            slot,
+            SlotVisual {
+                occupied: cell.is_some(),
+                selected: focus,
+                hovered: false,
+                dragging: false,
+            },
+        );
+        if let Some(id) = *cell {
+            ui_icons::draw(c.0, Icon::SpellId(id), r.x + 2, r.y + 2, 1, false);
+        }
+        c.t(
+            KEYS[slot],
+            r.x + 15,
+            181,
+            1,
+            if focus { GOLD } else { PAPER },
+        );
+        if let Some(s) = cell.and_then(spell) {
+            c.fit(s.name, r.x + 23, 181, 7, if focus { PAPER } else { MUTE });
         }
     }
     c.fit(
-        "TAB СЛОТ / ENTER ЧАРЫ / X ДВАЖДЫ РАЗОБРАТЬ / C СНЯТЬ",
+        if h.magic_focus.is_some() {
+            "TAB КНИГА / СТРЕЛКИ ЯЧЕЙКА / ENTER ПЕРЕНОС / X РАЗБОР"
+        } else {
+            "TAB СУМКА / ENTER ИЗУЧИТЬ / X ДВАЖДЫ РАЗОБРАТЬ / C СНЯТЬ"
+        },
         25,
         193,
         56,

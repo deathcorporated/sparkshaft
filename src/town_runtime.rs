@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+use crate::slot_grid::{Direction, Grid};
 use sparkshaft::{
     town::{NPCS, Profile},
     town_contracts::CONTRACTS,
@@ -18,6 +19,7 @@ pub enum Action {
 
 #[derive(Default, Debug, Clone, Copy)]
 pub struct Keys {
+    pub grid_dir: Option<Direction>,
     pub dx: i8,
     pub dy: i8,
     pub talk: bool,
@@ -53,6 +55,7 @@ pub struct Town {
     pub artifact_menu: bool,
     pub artifact_selected: usize,
     pub artifact_slot: usize,
+    pub artifact_hot: bool,
     pub descent: sparkshaft::endless::EndlessProfile,
     pub trial_menu: bool,
     pub trial_selected: usize,
@@ -62,6 +65,7 @@ pub struct Town {
     pub magic_menu: bool,
     pub magic_selected: usize,
     pub magic_slot: usize,
+    pub magic_focus: Option<usize>,
     pub magic_pending: Option<u16>,
     pub school_pending: Option<usize>,
     pub academy: sparkshaft::academy::MageProgress,
@@ -95,6 +99,7 @@ impl Default for Town {
             artifact_menu: false,
             artifact_selected: 0,
             artifact_slot: 0,
+            artifact_hot: false,
             descent: Default::default(),
             trial_menu: false,
             trial_selected: 0,
@@ -105,6 +110,7 @@ impl Default for Town {
             magic_menu: false,
             magic_selected: 0,
             magic_slot: 0,
+            magic_focus: None,
             magic_pending: None,
             school_pending: None,
             academy_menu: false,
@@ -119,7 +125,156 @@ impl Default for Town {
         }
     }
 }
+pub const ARTIFACT_STORE: Grid = Grid::new(28, 64, 6, 1, 28, 9);
+pub const ARTIFACT_WORN: Grid = Grid::new(28, 106, 2, 1, 28, 9);
+pub const SPELL_STORE: Grid = Grid::new(220, 75, 5, 2, 13, 11);
+pub const SPELL_HOTBAR: Grid = Grid::new(25, 178, 5, 1, 12, 55);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TownSlot {
+    Artifact(usize),
+    Worn(usize),
+    Spell(usize),
+    Hotbar(usize),
+}
+
 impl Town {
+    pub fn grid_hit(&self, x: i32, y: i32) -> Option<TownSlot> {
+        if self.magic_menu && self.hero.school.is_some() {
+            SPELL_STORE
+                .hit(x, y)
+                .map(TownSlot::Spell)
+                .or_else(|| SPELL_HOTBAR.hit(x, y).map(TownSlot::Hotbar))
+        } else if self.artifact_menu {
+            ARTIFACT_STORE
+                .hit(x, y)
+                .map(TownSlot::Artifact)
+                .or_else(|| ARTIFACT_WORN.hit(x, y).map(TownSlot::Worn))
+        } else {
+            None
+        }
+    }
+    pub fn grid_drag(&mut self, from: TownSlot, to: TownSlot) -> bool {
+        use TownSlot::*;
+        let changed = match (from, to) {
+            (Spell(src), Hotbar(dst))
+                if self.magic_menu && self.hero.slots.get(dst) == Some(&None) =>
+            {
+                self.hero.bag.get(src).copied().flatten().is_some_and(|id| {
+                    !self.hero.slots.contains(&Some(id)) && self.hero.equip(id, dst)
+                })
+            }
+            (Hotbar(src), Spell(dst)) if self.magic_menu => self
+                .hero
+                .slots
+                .get(src)
+                .copied()
+                .flatten()
+                .is_some_and(|id| {
+                    self.hero.bag.get(dst) == Some(&Some(id)) && self.hero.clear_slot(src)
+                }),
+            (Artifact(src), Worn(dst))
+                if self.artifact_menu && self.artifacts.worn.get(dst) == Some(&None) =>
+            {
+                self.artifacts.equip(src, dst)
+            }
+            (Worn(src), Artifact(dst)) if self.artifact_menu => {
+                self.artifacts.worn.get(src) == Some(&Some(dst)) && self.artifacts.unequip(src)
+            }
+            _ => false,
+        };
+        self.message = Some(if changed {
+            "ПЕРЕНЕСЕНО"
+        } else {
+            "СЮДА НЕЛЬЗЯ ПЕРЕНЕСТИ"
+        });
+        changed
+    }
+    pub fn select_slot_at(&mut self, x: i32, y: i32) -> bool {
+        match self.grid_hit(x, y) {
+            Some(TownSlot::Spell(i)) => {
+                self.magic_focus = Some(i);
+                self.magic_pending = None;
+            }
+            Some(TownSlot::Hotbar(i)) => {
+                self.magic_focus = Some(i + 10);
+                self.magic_pending = None;
+            }
+            Some(TownSlot::Artifact(i)) => {
+                self.artifact_hot = false;
+                self.artifact_selected = i;
+            }
+            Some(TownSlot::Worn(i)) => {
+                self.artifact_hot = true;
+                self.artifact_slot = i;
+            }
+            None => return false,
+        }
+        true
+    }
+
+    pub fn slot_click(&mut self, x: i32, y: i32) -> bool {
+        if !self.select_slot_at(x, y) {
+            return false;
+        }
+        self.activate_slot();
+        true
+    }
+
+    pub fn activate_slot(&mut self) {
+        if self.magic_menu {
+            let Some(i) = self.magic_focus else {
+                return;
+            };
+            self.magic_pending = None;
+            self.message = Some(if i >= 10 {
+                if self.hero.clear_slot(i - 10) {
+                    "СНЯТО. ЧАРЫ ОСТАЛИСЬ В ГРИМУАРЕ"
+                } else {
+                    "СЛОТ ПУСТ"
+                }
+            } else if let Some(id) = self.hero.bag.get(i).copied().flatten() {
+                if self.hero.slots.contains(&Some(id)) {
+                    "ЧАРЫ УЖЕ ПОДГОТОВЛЕНЫ"
+                } else if self
+                    .hero
+                    .slots
+                    .iter()
+                    .position(Option::is_none)
+                    .is_some_and(|slot| self.hero.equip(id, slot))
+                {
+                    "ЧАРЫ В БОЕВОМ СЛОТЕ"
+                } else {
+                    "НЕТ СВОБОДНОГО БОЕВОГО СЛОТА"
+                }
+            } else {
+                "СЛОТ ПУСТ"
+            });
+        } else if self.artifact_menu {
+            self.message = Some(if self.artifact_hot {
+                if self.artifacts.unequip(self.artifact_slot) {
+                    "СНЯТО. АРТЕФАКТ ОСТАЛСЯ В ХРАНИЛИЩЕ"
+                } else {
+                    "СЛОТ ПУСТ"
+                }
+            } else if !self.artifacts.owns(self.artifact_selected) {
+                "АРТЕФАКТ НЕ НАЙДЕН"
+            } else if self.artifacts.active(self.artifact_selected) {
+                "АРТЕФАКТ УЖЕ НАДЕТ"
+            } else if self
+                .artifacts
+                .worn
+                .iter()
+                .position(Option::is_none)
+                .is_some_and(|slot| self.artifacts.equip(self.artifact_selected, slot))
+            {
+                "АРТЕФАКТ НАДЕТ"
+            } else {
+                "НЕТ СВОБОДНОГО СЛОТА"
+            });
+        }
+    }
+
     pub fn reset_ui(&mut self, message: Option<&'static str>) {
         self.dialog = None;
         self.contract_menu = false;
@@ -134,6 +289,8 @@ impl Town {
         self.message = message;
         self.confirm_new = false;
         self.whistle_page = false;
+        self.magic_focus = None;
+        self.artifact_hot = false;
     }
 
     fn magic_keys(&mut self, k: Keys) {
@@ -171,7 +328,63 @@ impl Town {
             }
             return;
         }
-        let delta = if k.magic_page != 0 {
+        if k.artifact_tab {
+            self.magic_focus = if self.magic_focus.is_some() {
+                None
+            } else {
+                Some(0)
+            };
+            self.magic_pending = None;
+            return;
+        }
+        if let Some(mut i) = self.magic_focus {
+            if let Some(d) = k.grid_dir {
+                i = if i < 10 {
+                    if matches!(d, Direction::Down) && i >= 5 {
+                        i + 5
+                    } else {
+                        SPELL_STORE.step(i, d).unwrap_or(i)
+                    }
+                } else if matches!(d, Direction::Up) {
+                    i - 5
+                } else {
+                    SPELL_HOTBAR.step(i - 10, d).map_or(i, |slot| slot + 10)
+                };
+                self.magic_focus = Some(i);
+                self.magic_pending = None;
+                self.message = None;
+            }
+            if let Some(id) = if i < 10 {
+                self.hero.bag[i]
+            } else {
+                self.hero.slots[i - 10]
+            } {
+                self.magic_selected = usize::from(id % 30);
+            }
+            if k.enter {
+                self.activate_slot();
+                return;
+            }
+            if k.magic_clear && i >= 10 {
+                self.hero.clear_slot(i - 10);
+                return;
+            }
+            if !k.artifact_remove {
+                return;
+            }
+            if (if i < 10 {
+                self.hero.bag[i]
+            } else {
+                self.hero.slots[i - 10]
+            })
+            .is_none()
+            {
+                return;
+            }
+        }
+        let delta = if self.magic_focus.is_some() {
+            0
+        } else if k.magic_page != 0 {
             5 * k.magic_page.signum()
         } else {
             k.nav.signum()
@@ -180,10 +393,6 @@ impl Town {
             self.magic_selected =
                 (self.magic_selected as i32 + delta as i32).rem_euclid(30) as usize;
             self.message = None;
-            self.magic_pending = None;
-        }
-        if k.artifact_tab {
-            self.magic_slot = (self.magic_slot + 1) % 5;
             self.magic_pending = None;
         }
         if let Some(slot) = k.select.filter(|i| *i < 5) {
@@ -300,17 +509,31 @@ impl Town {
                 return Action::None;
             }
             if k.artifact_tab {
-                self.artifact_slot = 1 - self.artifact_slot;
+                self.artifact_hot = !self.artifact_hot;
             }
-            if let Some(i) = k
-                .select
-                .filter(|i| *i < sparkshaft::artifacts::ARTIFACTS.len())
+            if let Some(i) = k.select.filter(|i| *i < 6) {
+                self.artifact_selected = i;
+                self.artifact_hot = false;
+            } else if let Some(d) = k.grid_dir {
+                if self.artifact_hot {
+                    if matches!(d, Direction::Up) {
+                        self.artifact_hot = false;
+                        self.artifact_selected = self.artifact_slot;
+                    } else if let Some(next) = ARTIFACT_WORN.step(self.artifact_slot, d) {
+                        self.artifact_slot = next;
+                    }
+                } else if matches!(d, Direction::Down) {
+                    self.artifact_hot = true;
+                    self.artifact_slot = self.artifact_selected.min(1);
+                } else if let Some(next) = ARTIFACT_STORE.step(self.artifact_selected, d) {
+                    self.artifact_selected = next;
+                }
+                self.message = None;
+            }
+            if self.artifact_hot
+                && let Some(i) = self.artifacts.worn[self.artifact_slot]
             {
                 self.artifact_selected = i;
-            } else if k.nav != 0 {
-                self.artifact_selected = (self.artifact_selected as i32 + k.nav.signum() as i32)
-                    .rem_euclid(sparkshaft::artifacts::ARTIFACTS.len() as i32)
-                    as usize;
             }
             if k.artifact_remove {
                 self.artifacts.unequip(self.artifact_slot);
@@ -332,16 +555,7 @@ impl Town {
                 );
             }
             if k.enter {
-                self.message = Some(
-                    if self
-                        .artifacts
-                        .equip(self.artifact_selected, self.artifact_slot)
-                    {
-                        "АРТЕФАКТ НАДЕТ"
-                    } else {
-                        "ЗАКРЫТ ИЛИ УЖЕ НАДЕТ В ДРУГОМ СЛОТЕ"
-                    },
-                );
+                self.activate_slot();
             }
             return Action::None;
         }
@@ -659,4 +873,51 @@ fn whistle_requires_both_clues_and_does_not_reward_cash() {
     answer(&mut town, 1);
     assert!(town.whistle_solved);
     assert!(town.profile == wallet);
+}
+
+#[cfg(test)]
+#[test]
+fn inventory_grid_round_trips_without_changing_owned_items() {
+    let mut t = Town::default();
+    t.step(Keys {
+        inventory: true,
+        ..Default::default()
+    });
+    let origin = ARTIFACT_WORN.rect(0).unwrap().center();
+    assert_eq!(t.grid_hit(origin.0, origin.1), Some(TownSlot::Worn(0)));
+    assert!(t.slot_click(origin.0, origin.1));
+    assert_eq!(t.artifacts.worn, [None, None]);
+    assert!(t.artifacts.owns(0));
+    assert!(t.grid_drag(TownSlot::Artifact(0), TownSlot::Worn(1)));
+    assert_eq!(t.artifacts.worn, [None, Some(0)]);
+    assert!(!t.grid_drag(TownSlot::Artifact(0), TownSlot::Worn(0)));
+    t.artifact_menu = false;
+    t.magic_menu = true;
+    t.hero.xp = sparkshaft::hero_progress::Progress::threshold(5);
+    t.hero.tasks = 1;
+    assert!(t.hero.choose_school(0));
+    assert!(t.hero.learn(0));
+    t.step(Keys {
+        artifact_tab: true,
+        ..Default::default()
+    });
+    let enter = Keys {
+        enter: true,
+        ..Default::default()
+    };
+    t.step(enter);
+    assert_eq!(t.hero.slots[0], Some(0));
+    for _ in 0..2 {
+        t.step(Keys {
+            grid_dir: Some(Direction::Down),
+            ..Default::default()
+        });
+    }
+    t.step(enter);
+    assert!(t.hero.knows(0));
+    assert_eq!(t.hero.slots, [None; 5]);
+    assert!(t.grid_drag(TownSlot::Spell(0), TownSlot::Hotbar(4)));
+    assert_eq!(t.hero.slots[4], Some(0));
+    assert!(!t.grid_drag(TownSlot::Hotbar(4), TownSlot::Spell(1)));
+    assert!(t.grid_drag(TownSlot::Hotbar(4), TownSlot::Spell(0)));
 }

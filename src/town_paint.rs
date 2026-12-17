@@ -865,71 +865,50 @@ fn artifact_bag(c: &mut Canvas<'_>, h: &Town) {
     );
     c.r(28, 57, 326, 1, RUST);
 
-    for (slot, active) in h.artifacts.worn.iter().enumerate() {
-        let x = 28 + slot as i32 * 165;
-        let focus = slot == h.artifact_slot;
-        let accent = if focus { GOLD } else { 0x746361 };
-        c.r(x, 62, 161, 29, if focus { 0x494044 } else { 0x342d39 });
-        c.border(x, 62, 161, 29, accent);
-        c.r(x + 4, 67, 20, 19, 0x263440);
-        c.border(x + 4, 67, 20, 19, RUST);
-        c.t(&format!("TAB СЛОТ {}", slot + 1), x + 30, 66, 1, accent);
-        if let Some(i) = active.filter(|&i| i < ARTIFACTS.len()) {
-            draw(c.0, Icon::Artifact(i), x + 7, 69, 2, false);
-            c.fit(ARTIFACTS[i].name, x + 30, 77, 17, PAPER);
-            let ri = h.artifacts.rank(i).min(5) as usize;
-            c.t(ROMAN[ri], x + 135, 66, 1, if ri == 5 { GOLD } else { ICE });
-        } else {
-            c.r(x + 10, 76, 8, 1, 0x6a6774);
-            c.t("ПУСТО", x + 30, 77, 1, MUTE);
-        }
-    }
-
+    use crate::slot_grid::{self, SlotVisual};
+    use crate::town_runtime::{ARTIFACT_STORE, ARTIFACT_WORN};
     let selected = h.artifact_selected.min(ARTIFACTS.len().saturating_sub(1));
-    for (i, p) in ARTIFACTS.iter().enumerate() {
-        let x = 28 + (i / 3) as i32 * 165;
-        let y = 96 + (i % 3) as i32 * 14;
-        let focus = i == selected;
-        let owned = h.artifacts.owned & (1 << i) != 0;
-        let worn = h.artifacts.worn.contains(&Some(i));
-        let rank = h.artifacts.rank(i).min(5);
-        c.r(x, y, 161, 12, if focus { 0x3c4651 } else { 0x2d2736 });
-        c.r(x, y, 2, 12, if focus { ICE } else { 0x6a4c4a });
-        draw(c.0, Icon::Artifact(i), x + 7, y + 2, 1, !owned);
-        c.fit(p.name, x + 19, y + 2, 17, if owned { PAPER } else { MUTE });
-        c.t(
-            if worn {
-                "НАДЕТ"
-            } else if owned {
-                "ЕСТЬ"
-            } else {
-                "ЗАКР."
-            },
-            x + 122,
-            y + 2,
-            1,
-            if worn {
-                ICE
-            } else if owned {
-                GOLD
-            } else {
-                MUTE
+    for (i, _) in ARTIFACTS.iter().enumerate() {
+        let r = ARTIFACT_STORE.rect(i).unwrap();
+        let owned = h.artifacts.owns(i);
+        slot_grid::draw(
+            c.0,
+            ARTIFACT_STORE,
+            i,
+            SlotVisual {
+                occupied: owned,
+                selected: !h.artifact_hot && selected == i,
+                hovered: false,
+                dragging: false,
             },
         );
-        for tier in 1..=5 {
-            c.r(
-                x + 122 + tier * 6,
-                y + 10,
-                5,
-                1,
-                if tier as u8 <= rank {
-                    if rank == 5 { GOLD } else { ICE }
-                } else {
-                    0x5c4c58
-                },
-            );
+        draw(c.0, Icon::Artifact(i), r.x + 7, r.y + 5, 2, !owned);
+        c.t(
+            ROMAN[usize::from(h.artifacts.rank(i).min(5))],
+            r.x + 5,
+            r.y + 20,
+            1,
+            ICE,
+        );
+    }
+    for (i, active) in h.artifacts.worn.iter().enumerate() {
+        let r = ARTIFACT_WORN.rect(i).unwrap();
+        slot_grid::draw(
+            c.0,
+            ARTIFACT_WORN,
+            i,
+            SlotVisual {
+                occupied: active.is_some(),
+                selected: h.artifact_hot && h.artifact_slot == i,
+                hovered: false,
+                dragging: false,
+            },
+        );
+        if let Some(id) = *active {
+            draw(c.0, Icon::Artifact(id), r.x + 7, r.y + 7, 2, false);
         }
     }
+    c.t("НАДЕТО / ENTER: СНЯТЬ", 113, 117, 1, ICE);
 
     c.r(28, 139, 326, 1, RUST);
     let rank = h.artifacts.rank(selected).min(5) as usize;
@@ -1005,7 +984,7 @@ fn artifact_bag(c: &mut Canvas<'_>, h: &Town) {
         c.t("УНИКАЛЬНЫЙ ЭФФЕКТ АКТИВЕН, ЕСЛИ НАДЕТ", 28, 180, 1, GOLD);
     }
     c.t(
-        "1-6 / ENTER НАДЕТЬ / X СНЯТЬ / ESC НАЗАД",
+        "СТРЕЛКИ ЯЧЕЙКА / ENTER ПЕРЕНОС / U РАНГ / ESC НАЗАД",
         28,
         192,
         1,
