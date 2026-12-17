@@ -22,6 +22,8 @@ mod arena_difficulty;
 mod arena_props;
 #[path = "feedback_flow.rs"]
 mod feedback_flow;
+#[path = "mech.rs"]
+pub mod mech;
 #[path = "side_contour.rs"]
 pub mod side_contour;
 pub use arena_difficulty::Hazard;
@@ -75,6 +77,7 @@ pub struct Input {
     pub nav: i8,
     pub weapon_shift: i8,
     pub forge: bool,
+    pub mech: bool,
     pub loot_scrap: bool,
     pub spell: Option<usize>,
 }
@@ -190,6 +193,7 @@ pub struct Run {
     pub special_room: u8,
     pub side_event: u8,
     pub contour: side_contour::Contour,
+    pub mech: mech::Mech,
     pub exit_menu: bool,
     pub case_taken: bool,
     pub pending_case: Option<CaseReward>,
@@ -284,6 +288,7 @@ impl Run {
             special_room: 0,
             side_event: 255,
             contour: Default::default(),
+            mech: Default::default(),
             exit_menu: false,
             case_taken: false,
             pending_case: None,
@@ -439,6 +444,11 @@ impl Run {
 
     fn enter_layout(&mut self, n: usize, route: u8, layout: Layout) {
         self.room = n;
+        if let mech::Mech::Parked { depth, .. } = self.mech
+            && depth != self.earned_depth()
+        {
+            self.mech = mech::Mech::Spent;
+        }
         let mut layout = self.feedback_layout(n, route, layout);
         arena_difficulty::scale_layout(&mut layout, self.difficulty, n + 1);
         self.props = arena_props::placement(&layout, n + 1);
@@ -608,6 +618,7 @@ impl Run {
                         self.spell_lock = None;
                         return;
                     }
+                    self.mech_offer();
                     let depth = self.room + 1;
                     let battles = depth - (depth + 6) / 12;
                     if self.hub_medic > 0 && battles % (7 - self.hub_medic.min(3) as usize) == 0 {
@@ -661,6 +672,9 @@ impl Run {
             Mode::Fork => {
                 if self.bench_ui {
                     self.bench_step(i);
+                    return;
+                }
+                if i.mech && self.run_seed != 0 && !i.escape && self.mech_interact() {
                     return;
                 }
                 if self.run_seed != 0 {
@@ -1379,7 +1393,12 @@ impl Run {
         self.stamina_delay = self.stamina_delay.saturating_sub(1);
         self.shot_cd = self.shot_cd.saturating_sub(1);
         let dash_cost = if self.magic.long_dash > 0 { 24. } else { 35. };
-        if self.dodge == 0 && i.dodge && self.stamina >= dash_cost && self.stamina_delay <= 18 {
+        if self.dodge == 0
+            && i.dodge
+            && !self.mech.mounted()
+            && self.stamina >= dash_cost
+            && self.stamina_delay <= 18
+        {
             self.dodge_footprints = [Some((self.px, self.py)), None];
             self.dodge =
                 11 + u16::from(s.level(Mod::Phase)) + if self.magic.long_dash > 0 { 4 } else { 0 };
@@ -1430,6 +1449,11 @@ impl Run {
             (movement, 1.48 + passive.speed + haste)
         } else {
             (movement, 1.95 + passive.speed + haste)
+        };
+        let speed = if self.mech.mounted() {
+            speed * 0.89
+        } else {
+            speed
         };
         move_body(
             &self.layout.cover,
@@ -1806,9 +1830,11 @@ impl Run {
             self.effect(self.px, self.py, 18., 23, 5);
             return;
         }
-        self.hp = self
-            .hp
-            .saturating_sub(arena_difficulty::hit_damage(self.difficulty));
+        let damage = arena_difficulty::hit_damage(self.difficulty);
+        if self.mech_hurt(damage) {
+            return;
+        }
+        self.hp = self.hp.saturating_sub(damage);
         self.invuln = 60;
         self.effect(self.px, self.py, 13., 15, 0);
     }

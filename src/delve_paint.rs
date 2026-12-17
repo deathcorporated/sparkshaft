@@ -1496,6 +1496,124 @@ fn aim_brackets(c: &mut Canvas<'_>, r: &Run) {
 }
 
 #[allow(dead_code)]
+/// Native-pixel cast-iron shell, with a brass manifold, powered eye and
+/// articulated shin pistons. The logical fallback has identical footprint.
+fn rudohod(c: &mut Canvas, x: i32, y: i32, armor: u8, mounted: bool, gait: i32) {
+    if crate::hi_canvas::is_native(c.0) {
+        let mut a = crate::hi_canvas::Canvas::new(c.0);
+        let (x, y) = (x * 4, y * 4);
+        a.ellipse(x, y + 31, 51, 12, 0x192129);
+        for side in [-1, 1] {
+            let leg = x + side * 25;
+            let dy = side * gait;
+            a.poly(
+                &[
+                    (leg - 13, y + 2),
+                    (leg + 13, y + 1),
+                    (leg + 15, y + 34 + dy),
+                    (leg - 16, y + 34 + dy),
+                ],
+                0x151920,
+            );
+            a.rect(leg - 10, y + 12, 20, 16 + dy, 0x52545a);
+            a.rect(leg - 7, y + 13, 5, 15 + dy, 0xd9b080);
+            a.rect(leg - 15, y + 29 + dy, 31, 8, 0x2b3038);
+            for t in [-10, -2, 6] {
+                a.rect(leg + t, y + 33 + dy, 4, 3, 0x9a755c);
+            }
+            let arm = x + side * 40;
+            a.ellipse(arm, y - 12, 14, 22, 0x191c26);
+            a.ellipse(arm, y - 16, 11, 15, 0x8d593c);
+            a.rect(arm - 8, y - 9, 16, 14, 0xba8357);
+            a.line(arm - 6, y + 2, arm + 6, y + 2, 0xe1aa76);
+            a.rect(arm - 9, y + 7, 18, 8, 0x3c454d);
+        }
+        let shell = [
+            (x - 32, y - 20),
+            (x - 21, y - 39),
+            (x + 22, y - 39),
+            (x + 33, y - 22),
+            (x + 31, y + 9),
+            (x + 21, y + 21),
+            (x - 22, y + 21),
+            (x - 32, y + 10),
+        ];
+        a.poly(&shell, 0x181b22);
+        a.poly(
+            &[
+                (x - 28, y - 19),
+                (x - 17, y - 35),
+                (x + 18, y - 35),
+                (x + 29, y - 21),
+                (x + 27, y + 7),
+                (x + 18, y + 17),
+                (x - 18, y + 17),
+                (x - 28, y + 7),
+            ],
+            0xa37558,
+        );
+        a.poly(
+            &[
+                (x - 25, y - 17),
+                (x - 16, y - 31),
+                (x + 17, y - 31),
+                (x + 26, y - 19),
+                (x + 22, y - 2),
+                (x - 23, y - 2),
+            ],
+            0x48515a,
+        );
+        a.line(x - 24, y - 18, x - 16, y - 31, 0xe8b281);
+        a.line(x - 16, y - 31, x + 17, y - 31, 0xca9a74);
+        a.rect(x - 16, y - 23, 32, 14, 0x151e2a);
+        a.line(
+            x - 10,
+            y - 18,
+            x + 11,
+            y - 18,
+            if mounted { 0x99f3eb } else { 0x83a5ac },
+        );
+        a.line(
+            x - 7,
+            y - 20,
+            x + 4,
+            y - 20,
+            if mounted { 0x498d9a } else { 0x53616b },
+        );
+        for side in [-1, 1] {
+            for cy in [-16, 10] {
+                a.ellipse(x + side * 22, y + cy, 3, 3, 0x342924);
+                a.pixel(x + side * 22 - 1, y + cy - 1, 0xe2b08c);
+            }
+        }
+        for n in 0..7 {
+            a.rect(
+                x - 19 + 6 * n,
+                y + 6,
+                4,
+                5,
+                if n < i32::from(armor) {
+                    0x68d3bc
+                } else {
+                    0x514039
+                },
+            );
+        }
+        if armor <= 3 {
+            a.line(x + 17, y - 26, x + 10, y - 15, 0x201a1a);
+            a.line(x + 10, y - 15, x + 14, y - 11, 0x201a1a);
+        }
+    } else {
+        c.r(x - 13, y - 4, 26, 9, INK);
+        c.r(x - 8, y - 9, 16, 16, 0xa37558);
+        c.r(x - 5, y - 6, 10, 5, 0x354451);
+        c.r(x - 4, y - 4, 8, 1, ICE);
+        c.r(x - 6, y + 1, i32::from(armor) * 2, 2, ICE);
+        c.r(x - 10, y + 5, 7, 4, 0x515a64);
+        c.r(x + 3, y + 5, 7, 4, 0x515a64);
+    }
+}
+
 pub fn paint(out: &mut [u8], r: &Run) {
     paint_adjusted(out, r, false);
 }
@@ -1625,15 +1743,46 @@ pub fn paint_adjusted(out: &mut [u8], r: &Run, reduced: bool) {
             c.circle(x as i32, y as i32, (6 - i) as i32, glow, true);
         }
     }
-    miner(
-        &mut c,
-        r.px as i32,
-        r.py as i32,
-        r.aim,
-        r.tick,
-        r.dodge > 0,
-        r.invuln > 0,
-    );
+    if let Some((x, y)) = r.mech.parked_at() {
+        rudohod(&mut c, x as i32, y as i32, r.mech.armor(), false, 0);
+        if r.mech_interaction_available() && r.ui_hints {
+            c.t(
+                "G: РУДОХОД",
+                (x as i32 - 30).clamp(12, 315),
+                y as i32 - 19,
+                1,
+                ICE,
+            );
+        }
+    }
+    if r.mech.mounted() {
+        let moving = (r.px - r.trail[2].0).abs() + (r.py - r.trail[2].1).abs() > 0.8;
+        let gait = if !reduced && moving {
+            [0, 2, 4, 2, 0, -2, -4, -2][(r.tick / 3 % 8) as usize]
+        } else {
+            0
+        };
+        rudohod(&mut c, r.px as i32, r.py as i32, r.mech.armor(), true, gait);
+        if r.mech_interaction_available() && r.ui_hints {
+            c.t(
+                "G: ВЫЙТИ",
+                (r.px as i32 - 23).clamp(12, 327),
+                r.py as i32 - 19,
+                1,
+                ICE,
+            );
+        }
+    } else {
+        miner(
+            &mut c,
+            r.px as i32,
+            r.py as i32,
+            r.aim,
+            r.tick,
+            r.dodge > 0,
+            r.invuln > 0,
+        );
+    }
     let back = (r.recoil as f32 / 7.).powi(2) * 3.;
     let held = (
         r.px + r.aim.0 * (7. - back) + r.aim.1 * 4.,
