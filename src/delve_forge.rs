@@ -556,9 +556,13 @@ impl Fusion {
         }
     }
 
-    pub(crate) fn consume_reserve(&mut self) { self.reserve = None; }
+    pub(crate) fn consume_reserve(&mut self) {
+        self.reserve = None;
+    }
     pub(crate) fn consume_held_relic(&mut self, item: Item) {
-        if let Some(bit) = Self::relic_bit(item) { self.relics_held &= !bit; }
+        if let Some(bit) = Self::relic_bit(item) {
+            self.relics_held &= !bit;
+        }
     }
 
     /// Relics cannot be awarded again once fused. Consumer calls this on an
