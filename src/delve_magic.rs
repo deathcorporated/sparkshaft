@@ -510,6 +510,70 @@ mod tests {
     }
 
     #[test]
+    fn burst_rewards_centering_without_damaging_through_walls() {
+        let mut run = ready();
+        for x in [224., 158.] {
+            run.enemies.push(Enemy {
+                x,
+                y: 149.,
+                hp: 50,
+                max_hp: 50,
+                kind: 0,
+                windup: 0,
+                recovery: 0,
+                attack_dir: (0., 0.),
+                marked: 0,
+                cooldown: 0,
+                lunge: 0,
+            });
+        }
+        run.layout.cover.push(Rect {
+            x: 170,
+            y: 132,
+            w: 5,
+            h: 35,
+        });
+        let center = (192., 149.);
+        run.magic_effect(Magic::Burst, center, center, 42., 1., run.build.stats());
+        assert_eq!(
+            run.enemies.iter().map(|e| e.hp).collect::<Vec<_>>(),
+            [47, 48, 50]
+        );
+    }
+
+    #[test]
+    fn burn_refresh_cannot_reset_periodic_damage() {
+        let mut run = ready();
+        let center = (192., 149.);
+        let stats = run.build.stats();
+        run.magic_effect(Magic::Burn, center, center, 24., 1., stats);
+        assert_eq!(run.enemies[0].hp, 49);
+        for _ in 0..10 {
+            run.advance_magic();
+        }
+        run.magic_effect(Magic::Burn, center, center, 24., 1., stats);
+        for _ in 0..7 {
+            run.advance_magic();
+        }
+        assert_eq!(run.enemies[0].hp, 48);
+        run.advance_magic();
+        assert_eq!(run.enemies[0].hp, 47);
+    }
+
+    #[test]
+    fn normal_freeze_leaves_chill_when_thawing() {
+        let mut run = ready();
+        let center = (192., 149.);
+        run.magic_effect(Magic::Freeze, center, center, 24., 1., run.build.stats());
+        assert_eq!(run.magic.ailments[0].frozen, 20);
+        for _ in 0..20 {
+            run.advance_magic();
+        }
+        assert_eq!(run.magic.ailments[0].frozen, 0);
+        assert_eq!(run.magic.ailments[0].chill, 15);
+    }
+
+    #[test]
     fn multiplicative_school_primitives_act_on_different_systems() {
         let find = |e: Magic| {
             SPELLS
