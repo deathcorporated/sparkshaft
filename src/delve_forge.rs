@@ -587,7 +587,7 @@ impl Fusion {
     }
 
     /// Combine actual distinct gun frames. The donor disappears into the
-    /// primary and its slot remains empty until replacement from reserve.
+    /// primary and its slot remains empty until the player retrieves a spare.
     pub fn fuse_guns(&mut self, keep: usize) -> Result<FusionOutcome, FusionError> {
         let bench = self.available()?;
         if keep >= self.slots.len() {
@@ -595,7 +595,7 @@ impl Fusion {
         }
         let mut a = self.slots[keep].ok_or(FusionError::MissingGun)?;
         let b = self.slots[1 - keep].ok_or(FusionError::MissingGun)?;
-        if a.patterns & b.patterns != 0 {
+        if a.weapon == b.weapon || b.patterns & !a.patterns == 0 && b.relics & !a.relics == 0 {
             return Err(FusionError::AlreadyFused);
         }
         a.patterns |= b.patterns;
@@ -655,6 +655,26 @@ impl Fusion {
         let weapon = self.reserve.take().ok_or(FusionError::NoReserve)?;
         *dest = Some(FusedGun::plain(weapon));
         Ok(())
+    }
+
+    /// Claim a plain spare from a cleared room. Nothing is replaced and no
+    /// crafting charge or relic is spent. A physical replacement can share a
+    /// pattern the surviving gun already inherited, but not its primary frame.
+    pub fn restock_empty(&mut self) -> Option<Weapon> {
+        let empty = self.slots.iter().position(Option::is_none)?;
+        let primary = self.slots[1 - empty]?.weapon;
+        let weapon = match self.reserve {
+            Some(weapon) if weapon == primary => return None,
+            Some(weapon) => weapon,
+            None => match primary {
+                Weapon::Impulse => Weapon::Fan,
+                Weapon::Fan => Weapon::Drill,
+                Weapon::Drill => Weapon::Impulse,
+            },
+        };
+        self.reserve = None;
+        self.slots[empty] = Some(FusedGun::plain(weapon));
+        Some(weapon)
     }
 }
 
@@ -739,8 +759,14 @@ impl Fusion {
             .reserve
             .map_or_else(|| "-".into(), |w| w.index().to_string());
         let spent: String = self.spent.iter().map(|n| char::from(b'0' + *n)).collect();
+        // f1 remains readable for old checkpoints. Overlapping patterns can
+        // only be written with f2, which still forbids duplicate primaries.
+        let version = match self.slots {
+            [Some(a), Some(b)] if a.patterns & b.patterns != 0 => "f2",
+            _ => "f1",
+        };
         format!(
-            "f1:{}:{}:{}:{}:{}:{}",
+            "{version}:{}:{}:{}:{}:{}:{}",
             w(self.slots[0]),
             w(self.slots[1]),
             reserve,
@@ -752,9 +778,11 @@ impl Fusion {
 
     pub fn decode(token: &str) -> Option<Self> {
         let mut p = token.split(':');
-        if p.next()? != "f1" {
-            return None;
-        }
+        let shared_patterns = match p.next()? {
+            "f1" => false,
+            "f2" => true,
+            _ => return None,
+        };
         fn weapon(n: &str) -> Option<Weapon> {
             match n {
                 "0" => Some(Weapon::Impulse),
@@ -807,12 +835,20 @@ impl Fusion {
             }
             spent[i] = b - b'0';
         }
-        let mut guns = reserve.map_or(0, |w| 1 << w.index());
+        let stored = reserve.map_or(0, |w| 1 << w.index());
+        let mut guns = stored;
+        let mut primaries = stored;
         let mut relics = relics_held;
         for g in slots.iter().flatten() {
-            if guns & g.patterns != 0 || relics & g.relics != 0 {
+            let primary = 1 << g.weapon.index();
+            if primaries & primary != 0
+                || stored & g.patterns != 0
+                || (!shared_patterns && guns & g.patterns != 0)
+                || relics & g.relics != 0
+            {
                 return None;
             }
+            primaries |= primary;
             guns |= g.patterns;
             relics |= g.relics;
         }
@@ -833,6 +869,75 @@ impl Fusion {
 #[cfg(test)]
 mod fusion_save_tests {
     use super::*;
+
+    #[test]
+    fn room_spare_preserves_hybrid_and_inventories_after_reload() {
+        let mut f = Fusion::default();
+        let initial_save = f.encode();
+        assert_eq!(f.restock_empty(), None);
+        assert_eq!(f.encode(), initial_save); // full slots do not spend the reserve
+
+        assert!(f.open(2, true, false));
+        assert!(f.award_relic(RingEtching));
+        assert!(f.award_relic(MarkSeal));
+        f.fuse_guns(0).unwrap();
+        f.leave();
+        assert_eq!(f.restock_empty(), Some(Weapon::Drill)); // no bench required
+        assert_eq!(f.reserve(), None);
+        assert!(f.open(2, true, false));
+        f.fuse_guns(0).unwrap();
+        f.fuse_relic(0, RingEtching).unwrap();
+        let hybrid = f.slots[0];
+        assert_eq!(hybrid.unwrap().patterns, 7);
+        assert!(f.encode().starts_with("f1:"));
+
+        let mut loaded = Fusion::decode(&f.encode()).unwrap();
+        assert_eq!(loaded.restock_empty(), Some(Weapon::Fan));
+        assert_eq!(loaded.slots, [hybrid, Some(FusedGun::plain(Weapon::Fan))]);
+        assert_eq!(loaded.held_relics(), 2);
+        assert_eq!(loaded.spent_at(2), Some(3));
+        let with_spare = loaded.encode();
+        assert!(with_spare.starts_with("f2:"));
+        assert!(Fusion::decode(&with_spare.replacen("f2:", "f1:", 1)).is_none());
+        assert!(Fusion::decode(&with_spare.replace(":1.2.0:", ":0.3.0:")).is_none());
+        assert!(Fusion::decode(&with_spare.replace(":1.2.0:", ":1.2.1:")).is_none());
+        let mut loaded = Fusion::decode(&with_spare).unwrap();
+        assert_eq!(loaded.restock_empty(), None);
+        assert_eq!(loaded.encode(), with_spare);
+
+        assert!(loaded.open(6, false, false));
+        assert_eq!(loaded.fuse_guns(0), Err(FusionError::AlreadyFused));
+        assert_eq!(loaded.encode(), with_spare);
+        loaded.fuse_relic(1, MarkSeal).unwrap();
+        loaded.fuse_guns(0).unwrap(); // same pattern, but a new relic effect
+        assert_eq!(loaded.slots[0].unwrap().relics, 3);
+        assert_eq!(loaded.restock_empty(), Some(Weapon::Fan));
+    }
+
+    #[test]
+    fn shared_pattern_does_not_prevent_a_new_donor_pattern() {
+        let mut f = Fusion::default();
+        assert!(f.open(6, false, false));
+        f.fuse_guns(0).unwrap();
+        f.claim_reserve(1).unwrap();
+        f.fuse_guns(0).unwrap();
+        assert_eq!(f.restock_empty(), Some(Weapon::Fan));
+        f.fuse_guns(1).unwrap(); // Fan lacks the Impulse and Drill patterns.
+        assert_eq!(
+            f.slots,
+            [
+                None,
+                Some(FusedGun {
+                    weapon: Weapon::Fan,
+                    patterns: 7,
+                    relics: 0,
+                }),
+            ]
+        );
+        assert_eq!(f.restock_empty(), Some(Weapon::Drill)); // fills left, not right
+        assert_eq!(Fusion::decode(&f.encode()).unwrap().slots, f.slots);
+    }
+
     #[test]
     fn spent_bench_stays_spent_after_checkpoint() {
         let mut f = Fusion::default();
@@ -922,11 +1027,17 @@ mod preset_tests {
         let mut seen = HashSet::new();
         let mut reached = HashSet::new();
         while let Some(f) = queue.pop_front() {
-            if !seen.insert(f.encode()) {
+            let token = f.encode();
+            if !seen.insert(token.clone()) {
                 continue;
             }
+            assert_eq!(Fusion::decode(&token).unwrap().encode(), token);
             for w in f.slots.iter().flatten() {
                 reached.insert((w.weapon.index(), w.patterns, w.relics));
+            }
+            let mut next = f.clone();
+            if next.restock_empty().is_some() {
+                queue.push_back(next);
             }
             for slot in 0..2 {
                 let mut next = f.clone();

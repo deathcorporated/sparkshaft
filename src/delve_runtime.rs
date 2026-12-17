@@ -34,12 +34,21 @@ struct ArenaPlay {
     town: Town,
     home: bool,
     home_pulse: TownKeys,
+    title_selected: usize,
+    title_resumable: bool,
+    difficulty_choice: u8,
+    difficulty_open: bool,
+    difficulty_confirm: bool,
+    bag_open: bool,
+    bag_choice: usize,
+    bag_notice: Option<&'static str>,
     payout: bool,
     options: sparkshaft::options::Options,
     settings_file: Option<PathBuf>,
     settings_open: bool,
     settings_selected: usize,
     aim_smoke: bool,
+    feedback_smoke: bool,
     grimoire_smoke: bool,
     town_smoke: bool,
     descent_smoke: bool,
@@ -67,14 +76,19 @@ fn resume_checkpoint(path: &std::path::Path) -> Option<Run> {
     if !matches!(path.try_exists(), Ok(false)) {
         return load_checkpoint(path);
     }
-    ["arena-checkpoint-v2.txt", "arena-checkpoint-v1.txt"]
-        .into_iter()
-        .find_map(|prev| load_checkpoint(&path.with_file_name(prev)))
+    [
+        "arena-checkpoint-v3.txt",
+        "arena-checkpoint-v2.txt",
+        "arena-checkpoint-v1.txt",
+    ]
+    .into_iter()
+    .find_map(|prev| load_checkpoint(&path.with_file_name(prev)))
 }
 fn home(p: &mut ArenaPlay, message: Option<&'static str>) {
     p.home = true;
     p.town.reset_ui(message);
     p.town.resumable = p.file.as_deref().and_then(resume_checkpoint).is_some();
+    p.title_resumable = p.town.resumable;
     p.home_pulse = TownKeys::default();
     p.pulse = Input::default();
     p.lag = 0.;
@@ -108,6 +122,12 @@ fn apply_town(p: &mut ArenaPlay, act: TownAction) {
         TownAction::Resume => {
             if let Some(r) = p.file.as_deref().and_then(resume_checkpoint) {
                 p.run = r;
+                if p.run.run_seed == 0 {
+                    p.run.run_seed = 0x5cb67ad4b21c32e1;
+                    if p.run.layout.rest {
+                        p.run.special_room = 2;
+                    }
+                }
             } else {
                 p.town.resumable = false;
                 p.town.message = Some("ВЫЛАЗКА НЕ НАЙДЕНА");
@@ -116,6 +136,12 @@ fn apply_town(p: &mut ArenaPlay, act: TownAction) {
         }
         TownAction::New => {
             p.run = Run::new();
+            p.run.difficulty = p.difficulty_choice.clamp(1, 9);
+            p.run.run_seed = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos() as u64
+                | 1;
             p.run.step(Input {
                 confirm: true,
                 ..default()
@@ -198,7 +224,12 @@ fn reward_after_tick(p: &mut ArenaPlay, before: Mode) -> bool {
             p.payout = p.town.profile.claim_contract(id, CONTRACTS[id].reward);
             let relic = p.town.master.grant_contract(id);
             let artifact = p.town.artifacts.grant_contract(id);
-            let xp = p.town.hero.award_contract(id);
+            let xp = p.town.hero.award_contract(id)
+                | p.town.hero.recognize_completion(
+                    p.town.descent.unlocked,
+                    p.town.profile.completed.count_ones(),
+                    false,
+                );
             if p.payout || relic || artifact || xp {
                 p.cues.push("town-win");
                 return true;
@@ -245,6 +276,11 @@ fn reward_after_tick(p: &mut ArenaPlay, before: Mode) -> bool {
         .hero
         .award_campaign(depth, p.run.route == 1, p.run.layout.boss);
     let finale = p.run.mode == Mode::Won && p.town.descent.unlock();
+    let catchup = p.town.hero.recognize_completion(
+        p.town.descent.unlocked,
+        p.town.profile.completed.count_ones(),
+        false,
+    );
     let artifact = p.town.artifacts.grant_depth(depth);
     let tokens = p.town.profile.claim_depth(depth);
     let relic = p.run.layout.boss && p.town.master.grant_boss(depth);
@@ -254,7 +290,111 @@ fn reward_after_tick(p: &mut ArenaPlay, before: Mode) -> bool {
     if tokens || relic {
         p.cues.push("town-buy");
     }
-    tokens || relic || finale || artifact || xp
+    tokens || relic || finale || artifact || xp || catchup
+}
+
+fn save_field(p: &ArenaPlay) {
+    if p.run.is_campaign()
+        && matches!(p.run.mode, Mode::Fight | Mode::Fork)
+        && let Some(file) = &p.file
+        && let Err(err) = super::save_to(file, &checkpoint(&p.run))
+    {
+        warn!("Could not save room inventory: {err}");
+    }
+}
+fn resolve_case(p: &mut ArenaPlay) -> bool {
+    let a = std::mem::take(&mut p.run.case_action);
+    if p.run.case_taken || !p.run.has_case() {
+        return false;
+    }
+    let (mut drop, rng) = p.run.chest_roll();
+    if drop == 0 && p.town.hero.school.is_none() {
+        drop = 5;
+    }
+    let mut persistent = false;
+    let consumed = match drop {
+        0 => {
+            let hero = &mut p.town.hero;
+            let base = u16::from(hero.school.unwrap()) * 30;
+            let tier = usize::from(hero.tier()) * 10;
+            let available = (0..tier)
+                .map(|k| base + ((rng as usize + k) % tier) as u16)
+                .find(|&id| !hero.knows(id) && !hero.is_scrapped(id));
+            if let Some(id) = available {
+                if a == 2 {
+                    persistent = hero.scrap(id);
+                } else {
+                    persistent = hero.learn(id);
+                }
+                p.run.field_notice = if persistent { 3 } else { 6 };
+                persistent
+            } else {
+                let cap = sparkshaft::hero_progress::Progress::threshold(30);
+                hero.xp = hero.xp.saturating_add(35).min(cap);
+                p.run.field_notice = 8;
+                persistent = true;
+                true
+            }
+        }
+        1 => {
+            let pool = sparkshaft::gun_catalog::GUNS
+                .iter()
+                .enumerate()
+                .filter(|&(i, g)| i >= 3 && g.unlock <= p.run.room + 4)
+                .map(|(i, _)| i as u8)
+                .collect::<Vec<_>>();
+            let id = if pool.is_empty() {
+                (rng % 3) as u8
+            } else {
+                pool[rng as usize % pool.len()]
+            };
+            let taken = p.run.place_found_gun(id);
+            p.run.field_notice = if taken { 2 } else { 7 };
+            taken
+        }
+        2 => {
+            let n = (0..3)
+                .map(|i| (rng as usize + i) % 3)
+                .find(|&i| p.town.master.recipes & (1 << i) == 0);
+            if let Some(n) = n {
+                p.town.master.recipes |= 1 << n;
+                p.run.field_notice = 4;
+            } else {
+                p.town.profile.tokens = p.town.profile.tokens.saturating_add(5).min(9999);
+                p.run.field_notice = 8;
+            }
+            p.run.master_stock = p.town.master.clone();
+            persistent = true;
+            true
+        }
+        3 => {
+            if p.run.upgrade_kits < 4 {
+                p.run.upgrade_kits += 1;
+                p.run.field_notice = 5;
+                true
+            } else {
+                p.run.field_notice = 7;
+                false
+            }
+        }
+        4 => {
+            p.run.hp = (p.run.hp + 2).min(p.run.max_hp());
+            p.run.field_notice = 8;
+            true
+        }
+        _ => {
+            p.town.profile.tokens = p.town.profile.tokens.saturating_add(3).min(9999);
+            p.run.field_notice = 8;
+            persistent = true;
+            true
+        }
+    };
+    if consumed {
+        p.run.case_taken = true;
+        p.cues.push("upgrade");
+        save_field(p);
+    }
+    persistent
 }
 
 fn decode_checkpoint(src: &str) -> Option<Run> {
@@ -267,11 +407,12 @@ fn decode_checkpoint(src: &str) -> Option<Run> {
         "sparkshaft-arena-1" => 1,
         "sparkshaft-arena-2" => 2,
         "sparkshaft-arena-3" => 3,
+        "sparkshaft-arena-4" => 4,
         _ => return None,
     };
     let v2 = v >= 2;
     let room: usize = parts.next()?.parse().ok()?;
-    let route = parts.next()?.parse().ok()?;
+    let route: u8 = parts.next()?.parse().ok()?;
     let hp = parts.next()?.parse().ok()?;
     let weapon: usize = parts.next()?.parse().ok()?;
     let spells: u8 = parts.next()?.parse().ok()?;
@@ -315,6 +456,33 @@ fn decode_checkpoint(src: &str) -> Option<Run> {
             }
         }
     }
+    let mut kits = 0;
+    let mut spare = [None; 4];
+    let (difficulty, seed, looted) = if v >= 4 {
+        let d: u8 = parts.next()?.parse().ok()?;
+        let seed = parts.next()?.parse::<u64>().ok()?;
+        let loot = match parts.next()? {
+            "0" => false,
+            "1" => true,
+            _ => return None,
+        };
+        kits = parts.next()?.parse::<u8>().ok()?;
+        if !(1..=9).contains(&d) || kits > 4 || route > 3 {
+            return None;
+        }
+        for slot in &mut spare {
+            let item = parts.next()?.parse::<u8>().ok()?;
+            if item != 255 {
+                if item >= 30 {
+                    return None;
+                }
+                *slot = Some(item);
+            }
+        }
+        (d, seed, loot)
+    } else {
+        (1, 0, false)
+    };
     if parts.next().is_some() {
         return None;
     }
@@ -326,7 +494,7 @@ fn decode_checkpoint(src: &str) -> Option<Run> {
         };
     }
     let earned_depth = room + usize::from(post_clear);
-    if build.owned_count() > earned_depth
+    if v < 4 && build.owned_count() > earned_depth
         || build.owned.iter().enumerate().any(|(i, b)| {
             *b && (Build::unlock_room(i).is_none_or(|gate| gate > earned_depth)
                 || (i % RANKS != 0 && !build.owned[i - 1]))
@@ -334,7 +502,15 @@ fn decode_checkpoint(src: &str) -> Option<Run> {
     {
         return None;
     }
-    let mut run = Run::from_checkpoint(room, route, build, hp)?;
+    let mut run = Run::from_checkpoint(room, route.min(2), build, hp)?;
+    if v >= 4 {
+        run.resume_seeded(room, route, difficulty, seed);
+    } else if route > 2 {
+        return None;
+    }
+    run.case_taken = looted;
+    run.upgrade_kits = kits;
+    run.spare_guns = spare;
     if let Some(forge) = forge {
         run.fusion = forge;
     }
@@ -367,7 +543,7 @@ fn checkpoint(run: &Run) -> String {
         .map(|b| if *b { '1' } else { '0' })
         .collect();
     format!(
-        "sparkshaft-arena-3 {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n",
+        "sparkshaft-arena-4 {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n",
         run.room,
         run.route,
         run.hp,
@@ -381,7 +557,15 @@ fn checkpoint(run: &Run) -> String {
         run.gun_ids[2],
         run.masterguns[0],
         run.masterguns[1],
-        run.masterguns[2]
+        run.masterguns[2],
+        run.difficulty,
+        run.run_seed,
+        u8::from(run.case_taken),
+        run.upgrade_kits,
+        run.spare_guns[0].unwrap_or(255),
+        run.spare_guns[1].unwrap_or(255),
+        run.spare_guns[2].unwrap_or(255),
+        run.spare_guns[3].unwrap_or(255)
     )
 }
 
@@ -408,7 +592,7 @@ fn settings_keys(
         *opts = Default::default();
     } else if adjust != 0 {
         opts.adjust(*row, adjust);
-    } else if enter && matches!(*row, 2..=4) {
+    } else if enter && matches!(*row, 2..=6) {
         opts.adjust(*row, 1);
     }
     *opts != before
@@ -454,7 +638,9 @@ pub fn run(args: &[String]) {
     let descent_smoke = args.iter().any(|a| a == "--descent-render-smoke");
     let grimoire_smoke = args.iter().any(|a| a == "--grimoire-render-smoke");
     let aim_smoke = args.iter().any(|a| a == "--aim-render-smoke");
-    let smoke = aim_smoke
+    let feedback_smoke = args.iter().any(|a| a == "--feedback-render-smoke");
+    let smoke = feedback_smoke
+        || aim_smoke
         || town_smoke
         || descent_smoke
         || grimoire_smoke
@@ -462,7 +648,7 @@ pub fn run(args: &[String]) {
     let file = if smoke {
         None
     } else {
-        super::save_path().map(|p| p.with_file_name("arena-checkpoint-v3.txt"))
+        super::save_path().map(|p| p.with_file_name("arena-checkpoint-v4.txt"))
     };
     let profile_file = file
         .as_ref()
@@ -522,6 +708,11 @@ pub fn run(args: &[String]) {
             town.academy = a;
         }
     }
+    town.hero.recognize_completion(
+        town.descent.unlocked,
+        town.profile.completed.count_ones(),
+        false,
+    );
     let settings_file = file.as_ref().map(|p| p.with_file_name("options-v1.txt"));
     let options = settings_file
         .as_ref()
@@ -567,6 +758,7 @@ pub fn run(args: &[String]) {
     } else {
         app.add_plugins(plugins);
     }
+    let title_resumable = file.as_deref().and_then(resume_checkpoint).is_some();
     app.insert_resource(ArenaPlay {
         run: Run::new(),
         file,
@@ -579,8 +771,17 @@ pub fn run(args: &[String]) {
         settings_selected: 0,
         grimoire_smoke,
         aim_smoke,
+        feedback_smoke,
         home_pulse: TownKeys::default(),
         payout: false,
+        title_resumable,
+        title_selected: 0,
+        difficulty_choice: 1,
+        difficulty_open: false,
+        difficulty_confirm: false,
+        bag_open: false,
+        bag_choice: 0,
+        bag_notice: None,
         town_smoke,
         descent_smoke,
         smoke,
@@ -648,7 +849,9 @@ fn update(
     p.shot = None;
     p.cues.clear();
     if p.smoke {
-        if p.aim_smoke {
+        if p.feedback_smoke {
+            smoke_feedback(&mut p, &mut exit);
+        } else if p.aim_smoke {
             smoke_aim(&mut p, &mut exit);
         } else if p.grimoire_smoke {
             smoke_grimoire(&mut p, &mut exit);
@@ -676,10 +879,79 @@ fn update(
         settings_update(q, &keys, &mut windows);
         return;
     }
+    if p.difficulty_open {
+        if keys.just_pressed(Escape) {
+            p.difficulty_open = false;
+            p.difficulty_confirm = false;
+            return;
+        }
+        let d = keys.any_just_pressed([ArrowRight, ArrowDown, KeyD, KeyS]) as i16
+            - keys.any_just_pressed([ArrowLeft, ArrowUp, KeyA, KeyW]) as i16;
+        if d != 0 {
+            p.difficulty_choice = (i16::from(p.difficulty_choice) + d).clamp(1, 9) as u8;
+            p.difficulty_confirm = false;
+        }
+        if let Some(n) = [
+            Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9,
+        ]
+        .into_iter()
+        .position(|k| keys.just_pressed(k))
+        {
+            p.difficulty_choice = (n + 1) as u8;
+            p.difficulty_confirm = false;
+        }
+        if enter {
+            if p.file.as_deref().and_then(resume_checkpoint).is_some() && !p.difficulty_confirm {
+                p.difficulty_confirm = true;
+            } else {
+                p.difficulty_open = false;
+                p.difficulty_confirm = false;
+                apply_town(&mut p, TownAction::New);
+            }
+        }
+        return;
+    }
+    if !p.home
+        && !matches!(p.run.mode, Mode::Title | Mode::Won | Mode::Dead)
+        && (keys.just_pressed(KeyI) || p.bag_open)
+    {
+        if keys.any_just_pressed([KeyI, Escape]) {
+            p.bag_open = !p.bag_open;
+            p.bag_notice = None;
+            p.lag = 0.;
+            p.pulse = Input::default();
+            return;
+        }
+        let nav = keys.any_just_pressed([ArrowDown, ArrowRight, KeyS, KeyD]) as i16
+            - keys.any_just_pressed([ArrowUp, ArrowLeft, KeyW, KeyA]) as i16;
+        if nav != 0 {
+            p.bag_choice = (p.bag_choice as i16 + nav).rem_euclid(14) as usize;
+        }
+        if enter {
+            let i = p.bag_choice;
+            let changed = if i < 4 {
+                p.run.equip_spare(i)
+            } else {
+                p.run.apply_kit(i - 4) > 0
+            };
+            p.bag_notice = Some(if changed {
+                "ПРИМЕНЕНО"
+            } else {
+                "НЕТ ПРЕДМЕТА ИЛИ РАНГ ПОКА ЗАКРЫТ"
+            });
+            if changed {
+                save_field(&p);
+            }
+        }
+        return;
+    }
+
     if keys.just_pressed(KeyM) {
         p.muted = !p.muted;
     }
     p.run.auto_aim = p.options.auto_aim;
+    p.run.show_target = p.options.target_marker;
+    p.run.ui_hints = p.options.hints;
     if p.home {
         let before = p.town.profile.clone();
         let before_dialog = p.town.dialog;
@@ -720,6 +992,11 @@ fn update(
             k.dx = movement([ArrowRight, KeyD], [ArrowLeft, KeyA]);
             k.dy = movement([ArrowDown, KeyS], [ArrowUp, KeyW]);
             let act = p.town.step(k);
+            if act == TownAction::New {
+                p.difficulty_open = true;
+                p.difficulty_confirm = false;
+                return;
+            }
             apply_town(&mut p, act);
         }
         if p.town.dialog != before_dialog && p.town.dialog.is_some() {
@@ -740,8 +1017,33 @@ fn update(
             exit.write(AppExit::Success);
             return;
         }
-        if enter || keys.just_pressed(KeyN) {
-            home(&mut p, None);
+        let nav = keys.any_just_pressed([ArrowDown, KeyS]) as i16
+            - keys.any_just_pressed([ArrowUp, KeyW]) as i16;
+        if nav != 0 {
+            p.title_selected = (p.title_selected as i16 + nav).rem_euclid(4) as usize;
+        }
+        if keys.just_pressed(KeyN) {
+            p.difficulty_open = true;
+            return;
+        }
+        if enter {
+            match p.title_selected {
+                0 => {
+                    if p.file.as_deref().and_then(resume_checkpoint).is_some() {
+                        apply_town(&mut p, TownAction::Resume);
+                    } else {
+                        home(&mut p, None);
+                    }
+                }
+                1 => {
+                    p.difficulty_open = true;
+                    p.difficulty_confirm = false;
+                }
+                2 => p.settings_open = true,
+                _ => {
+                    exit.write(AppExit::Success);
+                }
+            }
         }
         return;
     }
@@ -797,7 +1099,8 @@ fn update(
             warn!("Could not save health after medkit: {err}");
         }
     }
-    p.pulse.confirm |= enter;
+    p.pulse.confirm |= enter || (p.run.mode == Mode::Fork && keys.just_pressed(Space));
+    p.pulse.loot_scrap |= p.run.mode == Mode::Fork && keys.just_pressed(KeyX);
     p.pulse.dodge |= keys.any_just_pressed([Space, ShiftLeft, ShiftRight]);
     p.pulse.escape |= keys.just_pressed(Escape);
     if keys.just_pressed(KeyF) {
@@ -852,7 +1155,17 @@ fn update(
         let old_spells = p.run.spells_unlocked;
         let old_total = p.run.build.owned.iter().filter(|b| **b).count();
         let before = p.run.mode;
+        let old_field = p.run.field_notice;
+        let empty_before = p.run.fusion.slots.iter().any(Option::is_none);
         p.run.step(i);
+        if p.run.case_action != 0 {
+            town_dirty |= resolve_case(&mut p);
+        }
+        if p.run.field_notice == 1
+            && (old_field != 1 || empty_before && p.run.fusion.slots.iter().all(Option::is_some))
+        {
+            save_field(&p);
+        }
         town_dirty |= reward_after_tick(&mut p, before);
         if p.run.hp < old_hp {
             p.cues.push("forge-hit");
@@ -1068,6 +1381,185 @@ fn smoke_town(p: &mut ArenaPlay, exit: &mut MessageWriter<AppExit>) {
         };
         let act = p.town.step(tk);
         apply_town(p, act);
+    }
+}
+
+fn walk_field(run: &mut Run, x: f32, y: f32) {
+    let a = |n: f32| if n.abs() > 1.5 { n.signum() as i8 } else { 0 };
+    run.step(Input {
+        dx: a(x - run.px),
+        dy: a(y - run.py),
+        ..default()
+    });
+}
+fn smoke_feedback(p: &mut ArenaPlay, exit: &mut MessageWriter<AppExit>) {
+    if p.hold > 0 {
+        p.hold -= 1;
+        return;
+    }
+    p.frame += 1;
+    assert!(
+        p.frame < 6000,
+        "Feedback smoke stalled on phase {}",
+        p.stage
+    );
+    if p.frame <= 24 {
+        return;
+    }
+    let shot = match p.stage {
+        0 => {
+            p.difficulty_open = true;
+            p.difficulty_choice = 9;
+            Some("spark-feedback-nine.png")
+        }
+        1 => {
+            p.difficulty_open = false;
+            let seed = (1..1000)
+                .find(|&seed| {
+                    let mut r = Run::new();
+                    r.resume_seeded(2, 0, 1, seed);
+                    r.room_doors().len() == 4
+                })
+                .unwrap();
+            p.run.resume_seeded(2, 0, 1, seed);
+            // Snapshot the state after a clear, then drive actual door input.
+            p.run.mode = Mode::Fork;
+            p.run.enemies.clear();
+            Some("spark-feedback-doors.png")
+        }
+        2 => {
+            if p.run.mode == Mode::Transit {
+                assert_eq!(p.run.next_route, 3);
+                Some("spark-feedback-rainbow.png")
+            } else if p.run.nearest_door().is_some_and(|d| d.route == 3) {
+                p.run.step(Input {
+                    confirm: true,
+                    ..default()
+                });
+                None
+            } else {
+                let x = 330.;
+                let y = if (p.run.px - x).abs() > 10. {
+                    173.
+                } else {
+                    72.
+                };
+                walk_field(&mut p.run, x, y);
+                None
+            }
+        }
+        3 => {
+            p.run.resume_seeded(5, 0, 1, 13);
+            assert!(p.run.enemies.is_empty() && p.run.forge_available());
+            Some("spark-feedback-workshop.png")
+        }
+        4 => {
+            if p.run.bench_ui {
+                Some("spark-feedback-workbench.png")
+            } else {
+                let (x, y) = p.run.bench_spot();
+                if (p.run.px - x).hypot(p.run.py - y) < 22. {
+                    p.run.step(Input {
+                        forge: true,
+                        ..default()
+                    });
+                } else {
+                    walk_field(&mut p.run, x, y);
+                }
+                None
+            }
+        }
+        5 => {
+            p.run.step(Input {
+                select: Some(0),
+                confirm: true,
+                ..default()
+            });
+            assert_eq!(p.run.fusion.slots.iter().flatten().count(), 1);
+            p.run.step(Input {
+                forge: true,
+                ..default()
+            });
+            Some("spark-feedback-crate.png")
+        }
+        6 => {
+            if p.run.fusion.slots.iter().flatten().count() == 2 {
+                let save = decode_checkpoint(&checkpoint(&p.run)).unwrap();
+                assert_eq!(save.fusion.slots, p.run.fusion.slots);
+                Some("spark-feedback-two-guns.png")
+            } else {
+                let (x, y) = p.run.crate_spot();
+                if (p.run.px - x).hypot(p.run.py - y) < 22. {
+                    p.run.step(Input {
+                        forge: true,
+                        ..default()
+                    });
+                } else {
+                    walk_field(&mut p.run, x, y);
+                }
+                None
+            }
+        }
+        7 => {
+            let seed = (1..1000)
+                .find(|&seed| {
+                    let mut r = Run::new();
+                    r.resume_seeded(7, 0, 1, seed);
+                    r.has_case() && r.chest_roll().0 == 3
+                })
+                .unwrap();
+            p.run.resume_seeded(7, 0, 1, seed);
+            assert!(p.run.enemies.is_empty());
+            Some("spark-feedback-case.png")
+        }
+        8 => {
+            let (x, y) = p.run.case_spot();
+            if p.run.case_taken {
+                assert_eq!(p.run.upgrade_kits, 1);
+                p.bag_open = true;
+                p.bag_choice = 4;
+                Some("spark-feedback-bag.png")
+            } else {
+                if (p.run.px - x).hypot(p.run.py - y) < 22. {
+                    p.run.step(Input {
+                        forge: true,
+                        ..default()
+                    });
+                    resolve_case(p);
+                } else {
+                    walk_field(&mut p.run, x, y);
+                }
+                None
+            }
+        }
+        9 => {
+            p.bag_open = false;
+            p.run.resume_seeded(2, 0, 9, 13);
+            p.run.invuln = 600;
+            p.stage = 10;
+            None
+        }
+        10 => {
+            if p.run.hazards.iter().any(|h| h.warn > 0) {
+                Some("spark-feedback-hazards.png")
+            } else {
+                p.run.step(Input::default());
+                None
+            }
+        }
+        11 => {
+            println!(
+                "Difficulty 9, four world doors, rainbow entry, physical workshop, double-slot refill, deterministic case, and bag rendered."
+            );
+            exit.write(AppExit::Success);
+            return;
+        }
+        _ => unreachable!(),
+    };
+    if let Some(name) = shot {
+        p.stage += 1;
+        p.hold = 15;
+        p.shot = Some(name);
     }
 }
 
@@ -1498,6 +1990,20 @@ fn compose(
             delve_paint::paint_adjusted(out, &p.run, p.options.reduced);
             Panel::Arena
         };
+        if (!p.smoke || p.feedback_smoke) && !p.settings_open {
+            if p.difficulty_open {
+                crate::feedback_menu::difficulty(
+                    out,
+                    p.difficulty_choice,
+                    p.title_resumable,
+                    p.difficulty_confirm,
+                );
+            } else if p.bag_open {
+                crate::feedback_menu::bag(out, &p.run, p.bag_choice, p.bag_notice);
+            } else if !p.settings_open && !p.home && p.run.mode == Mode::Title {
+                crate::feedback_menu::title(out, p.title_selected, p.title_resumable);
+            }
+        }
         decorate(
             out,
             panel,
@@ -1583,6 +2089,32 @@ fn sound(
 mod tests {
     use super::*;
     #[test]
+    fn v3_checkpoint_migrates_and_v4_preserves_seed_bag_and_claim() {
+        let mut r = Run::new();
+        r.resume_seeded(5, 0, 9, 13);
+        r.gun_ids[0] = 6;
+        r.spare_guns[1] = Some(19);
+        r.upgrade_kits = 2;
+        r.case_taken = true;
+        let s = checkpoint(&r);
+        let cur = decode_checkpoint(&s).unwrap();
+        assert_eq!(
+            (
+                cur.difficulty,
+                cur.run_seed,
+                cur.upgrade_kits,
+                cur.case_taken
+            ),
+            (9, 13, 2, true)
+        );
+        assert_eq!(cur.spare_guns[1], Some(19));
+        let words = s.split_whitespace().collect::<Vec<_>>();
+        let old = format!("sparkshaft-arena-3 {}", words[1..15].join(" "));
+        let old = decode_checkpoint(&old).unwrap();
+        assert_eq!((old.room, old.gun_ids[0], old.difficulty), (5, 6, 1));
+        assert!(!old.case_taken);
+    }
+    #[test]
     fn settings_inputs_change_each_actual_option_and_reset() {
         let mut opts = sparkshaft::options::Options::default();
         let initial = opts;
@@ -1604,6 +2136,10 @@ mod tests {
         );
         assert!(settings_keys(&mut opts, &mut row, 1, 0, true));
         assert!(!opts.auto_aim);
+        assert!(settings_keys(&mut opts, &mut row, 1, 0, true));
+        assert!(!opts.target_marker);
+        assert!(settings_keys(&mut opts, &mut row, 1, 0, true));
+        assert!(!opts.hints);
         assert!(settings_keys(&mut opts, &mut row, 1, 0, true));
         assert_eq!(opts, initial);
         assert_eq!(window_mode(opts.fullscreen), WindowMode::Windowed);

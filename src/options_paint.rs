@@ -122,8 +122,8 @@ fn frame(c: &mut Canvas<'_>) {
     c.t("ВЕРХНЯЯ СТАНЦИЯ", 257, 28, 1, MUTE);
     // Outer copper pipes and couplings.
     for x in [22, 359] {
-        c.r(x, 49, 4, 125, 0x442d37);
-        c.r(x + 1, 51, 2, 121, BRASS);
+        c.r(x, 49, 4, 132, 0x442d37);
+        c.r(x + 1, 51, 2, 128, BRASS);
         for y in [55, 123, 164] {
             c.r(x - 1, y, 6, 3, 0x98675a);
             c.p(x + 1, y, GOLD);
@@ -133,44 +133,44 @@ fn frame(c: &mut Canvas<'_>) {
 
 fn row(c: &mut Canvas<'_>, y: i32, focused: bool, index: usize, title: &str, desc: &str) {
     let border = if focused { GOLD } else { 0x736064 };
-    c.r(31, y, 322, 24, if focused { 0x4c3e47 } else { STEEL });
-    c.border(31, y, 322, 24, border);
+    c.r(31, y, 322, 18, if focused { 0x4c3e47 } else { STEEL });
+    c.border(31, y, 322, 18, border);
     c.r(33, y + 1, 317, 1, if focused { 0x66505b } else { 0x4b4a57 });
-    c.r(37, y + 5, 16, 14, if focused { 0x69515a } else { 0x3a303c });
-    c.border(37, y + 5, 16, 14, if focused { BRASS } else { 0x604e59 });
+    c.r(37, y + 3, 16, 12, if focused { 0x69515a } else { 0x3a303c });
+    c.border(37, y + 3, 16, 12, if focused { BRASS } else { 0x604e59 });
     c.t(
         &(index + 1).to_string(),
         42,
-        y + 9,
+        y + 6,
         1,
         if focused { GOLD } else { MUTE },
     );
-    c.fit(title, 60, y + 4, 25, if focused { PAPER } else { GOLD });
-    c.fit(desc, 60, y + 14, 31, MUTE);
+    c.fit(title, 60, y + 2, 25, if focused { PAPER } else { GOLD });
+    c.fit(desc, 60, y + 10, 31, MUTE);
 }
 
 fn volume(c: &mut Canvas<'_>, y: i32, percent: u8, focused: bool) {
     let amount = i32::from(percent.min(100));
     let usable = 72;
     let x = 252;
-    c.r(x - 3, y + 11, usable + 6, 10, 0x24212c);
-    c.r(x, y + 14, usable, 4, 0x583f4a);
+    c.r(x - 3, y + 8, usable + 6, 8, 0x24212c);
+    c.r(x, y + 10, usable, 4, 0x583f4a);
     c.r(
         x,
-        y + 14,
+        y + 10,
         amount * usable / 100,
         4,
         if focused { GOLD } else { BRASS },
     );
     for i in 0..=6 {
         let x = x + i * 12;
-        c.r(x, y + 9, 1, 3, 0x927678);
+        c.r(x, y + 7, 1, 2, 0x927678);
     }
     let cx = x + amount * usable / 100;
-    c.r(cx - 2, y + 11, 5, 9, 0x1b1825);
-    c.r(cx - 1, y + 12, 3, 7, if focused { PAPER } else { 0xca9f75 });
-    c.fit(&format!("{:>3} %", amount), 263, y + 2, 7, PAPER);
-    let (gx, gy) = (338, y + 20);
+    c.r(cx - 2, y + 8, 5, 8, 0x1b1825);
+    c.r(cx - 1, y + 9, 3, 6, if focused { PAPER } else { 0xca9f75 });
+    c.fit(&format!("{:>3} %", amount), 263, y + 1, 7, PAPER);
+    let (gx, gy) = (338, y + 15);
     arc(c, gx, gy, 10, 0x5d4653);
     arc(c, gx, gy, 9, 0xb18a6b);
     let a = (amount as f32 / 100.) * std::f32::consts::PI;
@@ -188,21 +188,21 @@ fn volume(c: &mut Canvas<'_>, y: i32, percent: u8, focused: bool) {
 
 fn lever(c: &mut Canvas<'_>, y: i32, on: bool, focused: bool) {
     let x = 286;
-    c.r(x, y + 6, 59, 12, 0x24212d);
-    c.border(x, y + 6, 59, 12, 0x896657);
-    c.r(x + 2, y + 8, 55, 8, 0x3c343f);
-    c.r(x + 29, y + 7, 2, 10, 0x987262);
+    c.r(x, y + 4, 59, 12, 0x24212d);
+    c.border(x, y + 4, 59, 12, 0x896657);
+    c.r(x + 2, y + 6, 55, 8, 0x3c343f);
+    c.r(x + 29, y + 5, 2, 10, 0x987262);
     let pos = if on { x + 43 } else { x + 14 };
-    line(c, (x + 30, y + 14), (pos, y + 6), 0x241928);
-    line(c, (x + 30, y + 12), (pos, y + 5), GOLD);
-    c.r(pos - 3, y + 3, 7, 5, BRASS);
-    c.r(pos - 2, y + 3, 5, 2, if focused { PAPER } else { GOLD });
-    c.r(x - 30, y + 6, 27, 12, 0x282232);
-    c.border(x - 30, y + 6, 27, 12, 0x745654);
+    line(c, (x + 30, y + 12), (pos, y + 4), 0x241928);
+    line(c, (x + 30, y + 10), (pos, y + 3), GOLD);
+    c.r(pos - 3, y + 2, 7, 5, BRASS);
+    c.r(pos - 2, y + 2, 5, 2, if focused { PAPER } else { GOLD });
+    c.r(x - 30, y + 4, 27, 12, 0x282232);
+    c.border(x - 30, y + 4, 27, 12, 0x745654);
     c.t(
         if on { "ВКЛ" } else { "ВЫКЛ" },
         x - 28,
-        y + 9,
+        y + 7,
         1,
         if on { ICE } else { MUTE },
     );
@@ -212,76 +212,54 @@ pub fn paint(out: &mut [u8], options: &Options, selected: usize) {
     if out.len() < (W * H * 4) as usize {
         return;
     }
-    let selected = selected.min(5);
+    let selected = selected.min(Options::ROWS);
     let mut c = Canvas(out);
     frame(&mut c);
-    row(
-        &mut c,
-        50,
-        selected == 0,
-        0,
-        "МУЗЫКА",
-        "ГРОМКОСТЬ ФОНОВОЙ ДОРОЖКИ",
-    );
-    volume(&mut c, 50, options.music, selected == 0);
-    row(
-        &mut c,
-        75,
-        selected == 1,
-        1,
-        "ЭФФЕКТЫ",
-        "ГРОМКОСТЬ ЗВУКОВ ИГРЫ",
-    );
-    volume(&mut c, 75, options.effects, selected == 1);
-    row(
-        &mut c,
-        100,
-        selected == 2,
-        2,
-        "ПОЛНЫЙ ЭКРАН",
-        "РАЗВЕРНУТЬ ОКНО ИГРЫ",
-    );
-    lever(&mut c, 100, options.fullscreen, selected == 2);
-    row(
-        &mut c,
-        125,
-        selected == 3,
-        3,
-        "МЯГКИЕ ВСПЫШКИ",
-        "ПРИГЛУШИТЬ ЯРКИЕ ЭФФЕКТЫ",
-    );
-    lever(&mut c, 125, options.reduced, selected == 3);
-    row(
-        &mut c,
-        150,
-        selected == 4,
-        4,
-        "АВТОПРИЦЕЛ",
-        "УДЕРЖИВАЙ J. СТРЕЛКИ ВРУЧНУЮ.",
-    );
-    lever(&mut c, 150, options.auto_aim, selected == 4);
-    c.r(
-        31,
-        176,
-        322,
-        14,
-        if selected == 5 { 0x51404a } else { STEEL },
-    );
-    c.border(
-        31,
-        176,
-        322,
-        14,
-        if selected == 5 { GOLD } else { 0x736064 },
-    );
+    let sliders = [
+        ("МУЗЫКА", "ГРОМКОСТЬ ФОНОВОЙ ДОРОЖКИ", options.music),
+        ("ЭФФЕКТЫ", "ГРОМКОСТЬ ЗВУКОВ ИГРЫ", options.effects),
+    ];
+    let toggles = [
+        ("ПОЛНЫЙ ЭКРАН", "РАЗВЕРНУТЬ ОКНО ИГРЫ", options.fullscreen),
+        (
+            "МЯГКИЕ ВСПЫШКИ",
+            "ПРИГЛУШИТЬ ЯРКИЕ ЭФФЕКТЫ",
+            options.reduced,
+        ),
+        (
+            "АВТОПРИЦЕЛ",
+            "УДЕРЖИВАЙ J. СТРЕЛКИ ВРУЧНУЮ.",
+            options.auto_aim,
+        ),
+        (
+            "МЕТКА ЦЕЛИ",
+            "РАМКА ВОКРУГ ЦЕЛИ АВТОПРИЦЕЛА",
+            options.target_marker,
+        ),
+        ("ПОДСКАЗКИ", "ПОКАЗЫВАТЬ ПОДСКАЗКИ В ИГРЕ", options.hints),
+    ];
+    for (index, (title, desc, value)) in sliders.into_iter().enumerate() {
+        let y = 49 + index as i32 * 19;
+        row(&mut c, y, selected == index, index, title, desc);
+        volume(&mut c, y, value, selected == index);
+    }
+    for (index, (title, desc, value)) in toggles.into_iter().enumerate() {
+        let index = index + sliders.len();
+        let y = 49 + index as i32 * 19;
+        row(&mut c, y, selected == index, index, title, desc);
+        lever(&mut c, y, value, selected == index);
+    }
+    let reset = selected == Options::ROWS;
+    c.r(31, 182, 322, 13, if reset { 0x51404a } else { STEEL });
+    c.border(31, 182, 322, 13, if reset { GOLD } else { 0x736064 });
     c.t(
-        "6 СБРОСИТЬ",
+        &format!("{} СБРОСИТЬ", Options::ROWS + 1),
         39,
-        180,
+        185,
         1,
-        if selected == 5 { PAPER } else { GOLD },
+        if reset { PAPER } else { GOLD },
     );
-    c.t("ENTER: ЗАВОДСКИЕ НАСТРОЙКИ", 181, 180, 1, MUTE);
+    c.t("ENTER: ЗАВОДСКИЕ НАСТРОЙКИ", 181, 185, 1, MUTE);
     c.fit(
         "↑↓ ВЫБОР / ←→ УРОВЕНЬ / ENTER ПЕРЕКЛ. / ESC ИЛИ O",
         31,
@@ -295,24 +273,25 @@ pub fn paint(out: &mut [u8], options: &Options, selected: usize) {
 mod tests {
     use super::*;
     #[test]
-    fn raster_tracks_all_four_values_and_focus_makes_reset_visible() {
-        let mut o = Options::default();
-        let mut baseline = vec![0; (W * H * 4) as usize];
+    fn raster_tracks_every_setting_and_shows_reset_focus() {
+        let original = Options::default();
+        let size = (W * H * 4) as usize;
+        let mut baseline = vec![0; size];
         let mut out = baseline.clone();
-        paint(&mut baseline, &o, 0);
-        o.music = if o.music == 0 { 100 } else { 0 };
-        paint(&mut out, &o, 0);
-        assert_ne!(out, baseline);
-        o.effects = if o.effects == 0 { 100 } else { 0 };
-        paint(&mut baseline, &o, 0);
-        assert_ne!(out, baseline);
-        o.fullscreen = !o.fullscreen;
-        paint(&mut out, &o, 0);
-        assert_ne!(out, baseline);
-        o.reduced = !o.reduced;
-        paint(&mut baseline, &o, 0);
-        assert_ne!(out, baseline);
-        paint(&mut out, &o, 4);
-        assert_ne!(out, baseline);
+        paint(&mut baseline, &original, 0);
+        for index in 0..Options::ROWS {
+            let mut changed = original;
+            assert!(changed.adjust(index, 1));
+            out.fill(0);
+            paint(&mut out, &changed, 0);
+            let start = ((49 + index * 19) * W as usize) * 4;
+            let end = start + 18 * W as usize * 4;
+            assert_ne!(out[start..end], baseline[start..end], "row {index}");
+            assert_eq!(out[..start], baseline[..start], "above row {index}");
+            assert_eq!(out[end..], baseline[end..], "below row {index}");
+        }
+        let reset_border = ((182 * W + 32) * 4) as usize;
+        paint(&mut out, &original, Options::ROWS);
+        assert_eq!(&out[reset_border..reset_border + 4], &[239, 180, 109, 255]);
     }
 }

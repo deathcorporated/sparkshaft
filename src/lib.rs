@@ -29,3 +29,5 @@ pub mod hero_progress;
 pub mod magic_catalog;
 
 pub mod options;
+
+pub mod side_rooms;

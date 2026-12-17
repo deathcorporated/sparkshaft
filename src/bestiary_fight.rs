@@ -5,6 +5,7 @@ use super::*;
 use crate::{
     bestiary::{MobSpec, mob},
     bestiary_boss::{ATTACKS, Attack, BossSpec, boss},
+    bestiary_waves::{charge, crossfire},
 };
 
 impl Enemy {
@@ -39,6 +40,43 @@ impl Run {
         }
     }
 
+    /// Only active late-campaign tells can trigger a formation attack. Killing
+    /// the lead attacker or breaking its sight before the follower commits
+    /// prevents the combination. Already started tells are never skipped.
+    fn formation_tell(&self, n: usize, s: &MobSpec, p: (f32, f32)) -> Option<u16> {
+        if self.room < 2 * crate::delve_layout::ZONE_LEN || !self.is_campaign() {
+            return None;
+        }
+        let e = &self.enemies[n];
+        let ours = unit(e.x - p.0, e.y - p.1);
+        for (i, lead) in self.enemies.iter().enumerate() {
+            if i == n || lead.hp <= 0 || !line_clear(&self.layout.cover, (lead.x, lead.y), p) {
+                continue;
+            }
+            let Some(other) = mob(lead.kind) else {
+                continue;
+            };
+            // Mortar flushes a floor mark; the charger follows after the blast
+            // instead of attacking at the same instant, leaving a dodge window.
+            if charge(s.brain) && other.brain == 7 && (12..=28).contains(&lead.windup) {
+                let locked = (lead.x + lead.attack_dir.0, lead.y + lead.attack_dir.1);
+                if dist2(locked.0 - p.0, locked.1 - p.1) <= 42. * 42. {
+                    return Some((lead.windup + 13).clamp(25, 41));
+                }
+            }
+            // Two shooters need distinctly different angles. A second tell
+            // begins before the first volley launches; moving behind either wall or
+            // focusing one gunner avoids the crossfire.
+            if crossfire(s.brain) && crossfire(other.brain) && (9..=22).contains(&lead.windup) {
+                let theirs = unit(lead.x - p.0, lead.y - p.1);
+                if ours.0 * theirs.0 + ours.1 * theirs.1 <= 0.60 {
+                    return Some((lead.windup + 17).clamp(26, 39));
+                }
+            }
+        }
+        None
+    }
+
     fn step_mob(&mut self, n: usize, s: &MobSpec) {
         let p = (self.px, self.py);
         let e = &self.enemies[n];
@@ -47,6 +85,13 @@ impl Run {
         let d = dist2(p.0 - o.0, p.1 - o.1).sqrt();
         let los = line_clear(&self.layout.cover, o, p);
         let r = e.radius();
+        let tier = if self.is_campaign() {
+            self.layout.zone.min(3) as u8
+        } else {
+            0
+        };
+        let tempo = tier.saturating_sub(1);
+        let fork_bonus = u8::from(tempo > 0 && self.route != 0);
         if e.lunge > 0 {
             let e = &mut self.enemies[n];
             e.lunge -= 1;
@@ -92,7 +137,10 @@ impl Run {
             }
             if self.enemies[n].windup == 0 {
                 self.enemies[n].recovery = s.recovery;
-                self.enemies[n].cooldown = if s.brain == 7 { 31 } else { 22 };
+                let cadence = if s.brain == 7 { 31u16 } else { 22u16 };
+                // Faster re-engagement deep in the shaft, but s.recovery and
+                // the full vulnerability window stay intact.
+                self.enemies[n].cooldown = cadence - u16::from(tempo * 3 + fork_bonus * 2);
                 self.mob_attack(n, s, false);
                 if s.trick == 4 {
                     let e = &self.enemies[n];
@@ -139,6 +187,11 @@ impl Run {
             return;
         }
 
+        let support = if los && d <= s.range && (5..=15).contains(&e.cooldown) {
+            self.formation_tell(n, s, p)
+        } else {
+            None
+        };
         let e = &mut self.enemies[n];
         e.cooldown = e.cooldown.saturating_sub(1);
         let sign = if (self.tick / 35 + u32::from(e.kind)) % 2 == 0 {
@@ -146,13 +199,16 @@ impl Run {
         } else {
             -1.
         };
-        if e.cooldown == 0 && d <= s.range && los {
-            e.windup = s.windup;
+        if (e.cooldown == 0 || support.is_some()) && d <= s.range && los {
+            e.windup = support.unwrap_or(s.windup);
             e.attack_dir = if s.brain == 7 {
                 (p.0 - o.0, p.1 - o.1)
             } else {
                 aim
             };
+            if support.is_some() {
+                self.effect(o.0, o.1, r + 4., 13, 2);
+            }
             return;
         }
         let side = rotate(aim, std::f32::consts::FRAC_PI_2 * sign);
@@ -215,12 +271,13 @@ impl Run {
         } else {
             1.
         };
+        let speed = s.speed * haste * (1. + f32::from(tempo * 6 + fork_bonus * 4) / 100.);
         move_body(
             &self.layout.cover,
             &mut e.x,
             &mut e.y,
-            direction.0 * s.speed * haste,
-            direction.1 * s.speed * haste,
+            direction.0 * speed,
+            direction.1 * speed,
             r,
         );
     }
@@ -509,6 +566,75 @@ mod tests {
                 _ => assert!(!r.shots.is_empty()),
             }
         }
+    }
+
+    fn pair(lead: u8, follower: u8, room_id: usize) -> Run {
+        let mut r = Run::new();
+        let mut layout = room(room_id, 0);
+        layout.cover.clear();
+        layout.spawn = vec![
+            (134, 120, FIRST_MOB + lead),
+            (247, 110, FIRST_MOB + follower),
+        ];
+        r.enter_layout(room_id, 0, layout);
+        r.px = 192.;
+        r.py = 143.;
+        r.enemies[0].attack_dir = (58., 23.);
+        r.enemies[0].windup = 17;
+        r.enemies[1].cooldown = 12;
+        r
+    }
+
+    #[test]
+    fn mortar_charge_preserves_two_readable_tells_and_is_cancelable_before_commit() {
+        let mut r = pair(35, 10, 24);
+        r.think_bestiary(1);
+        assert_eq!(r.enemies[1].windup, 30);
+        assert!(r.effects.iter().any(|e| e.kind == 2));
+        for _ in 0..28 {
+            r.think_bestiary(1);
+            assert_eq!(r.enemies[1].lunge, 0);
+        }
+        r.think_bestiary(1);
+        assert_eq!(r.enemies[1].lunge, 0);
+        r.think_bestiary(1);
+        assert_eq!(r.enemies[1].lunge, 18);
+
+        let mut r = pair(35, 10, 24);
+        r.enemies[0].hp = 0;
+        r.think_bestiary(1);
+        assert_eq!(r.enemies[1].windup, 0);
+        let mut r = pair(35, 10, 12);
+        r.think_bestiary(1);
+        assert_eq!(r.enemies[1].windup, 0);
+    }
+
+    #[test]
+    fn crossfire_requires_distinct_open_lanes_and_staggers_fire() {
+        let mut r = pair(5, 25, 36);
+        r.enemies[0].attack_dir = unit(58., 23.);
+        r.think_bestiary(1);
+        assert_eq!(r.enemies[1].windup, 34);
+        for _ in 0..17 {
+            r.think_bestiary(0);
+            r.think_bestiary(1);
+        }
+        assert!(!r.shots.is_empty());
+        assert_eq!(r.enemies[1].windup, 17);
+
+        let mut r = pair(5, 25, 36);
+        r.enemies[0].x = 247.;
+        r.think_bestiary(1);
+        assert_eq!(r.enemies[1].windup, 0);
+        let mut r = pair(5, 25, 36);
+        r.layout.cover.push(crate::delve_layout::Rect {
+            x: 157,
+            y: 120,
+            w: 12,
+            h: 20,
+        });
+        r.think_bestiary(1);
+        assert_eq!(r.enemies[1].windup, 0);
     }
 
     #[test]

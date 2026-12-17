@@ -16,6 +16,16 @@ pub fn guardian(kind: u8) -> bool {
     kind == 4 || crate::bestiary_boss::boss(kind).is_some()
 }
 
+#[path = "arena_difficulty.rs"]
+mod arena_difficulty;
+#[path = "arena_props.rs"]
+mod arena_props;
+#[path = "feedback_flow.rs"]
+mod feedback_flow;
+pub use arena_difficulty::Hazard;
+pub use arena_props::Prop;
+pub use feedback_flow::Door;
+
 pub const HP: u8 = 6;
 pub const MAX_SAVED_HP: u8 = 10;
 pub const WEAPON_NAMES: [&str; 3] = ["Импульс", "Веер", "Бур"];
@@ -63,6 +73,7 @@ pub struct Input {
     pub nav: i8,
     pub weapon_shift: i8,
     pub forge: bool,
+    pub loot_scrap: bool,
     pub spell: Option<usize>,
 }
 
@@ -160,6 +171,20 @@ pub struct Run {
     pub dodge: u16,
     pub invuln: u16,
     pub aim: (f32, f32),
+    pub difficulty: u8,
+    pub run_seed: u64,
+    pub special_room: u8,
+    pub side_event: u8,
+    pub exit_menu: bool,
+    pub case_taken: bool,
+    pub case_action: u8,
+    pub field_notice: u8,
+    pub spare_guns: [Option<u8>; 4],
+    pub upgrade_kits: u8,
+    pub props: Vec<Prop>,
+    pub hazards: Vec<Hazard>,
+    pub ui_hints: bool,
+    pub show_target: bool,
     pub auto_aim: bool,
     pub aim_target: Option<usize>,
     aim_manual: (f32, f32),
@@ -237,6 +262,20 @@ impl Run {
             dodge: 0,
             invuln: 0,
             aim: (0., -1.),
+            difficulty: 1,
+            run_seed: 0,
+            special_room: 0,
+            side_event: 255,
+            exit_menu: false,
+            case_taken: false,
+            case_action: 0,
+            field_notice: 0,
+            spare_guns: [None; 4],
+            upgrade_kits: 0,
+            props: Vec::new(),
+            hazards: Vec::new(),
+            ui_hints: true,
+            show_target: true,
             auto_aim: false,
             aim_target: None,
             aim_manual: (0., -1.),
@@ -380,8 +419,16 @@ impl Run {
 
     fn enter_layout(&mut self, n: usize, route: u8, layout: Layout) {
         self.room = n;
+        let mut layout = self.feedback_layout(n, route, layout);
+        arena_difficulty::scale_layout(&mut layout, self.difficulty, n + 1);
+        self.props = arena_props::placement(&layout, n + 1);
+        self.hazards.clear();
+        self.exit_menu = false;
+        self.case_taken = false;
+        self.case_action = 0;
+        self.field_notice = 0;
         self.layout = layout;
-        self.route = if self.layout.boss || self.layout.rest {
+        self.route = if self.layout.boss || self.layout.rest && self.special_room == 0 {
             0
         } else {
             route
@@ -432,6 +479,11 @@ impl Run {
                         _ => 18 + zone * 8,
                     }
                 };
+                let hp = if self.is_campaign() || self.endless_floor > 0 {
+                    arena_difficulty::scale_hp(hp, self.difficulty, n + 1)
+                } else {
+                    hp
+                };
                 Enemy {
                     x: x as f32,
                     y: y as f32,
@@ -450,8 +502,10 @@ impl Run {
         self.shots.clear();
         self.effects.clear();
         if self.layout.rest {
-            self.hp = self.max_hp();
-            self.spell_cooldown = [0; 5];
+            if !matches!(self.special_room, 1 | 3) {
+                self.hp = self.max_hp();
+                self.spell_cooldown = [0; 5];
+            }
             self.mode = Mode::Fork;
             self.selected = 0;
         } else {
@@ -517,6 +571,7 @@ impl Run {
                 if self.hp == 0 {
                     self.mode = Mode::Dead;
                 } else if self.enemies.iter().all(|e| e.hp <= 0) {
+                    self.hazards.clear();
                     self.shots.clear();
                     self.echo = None;
                     self.queued_rays.clear();
@@ -582,6 +637,15 @@ impl Run {
             Mode::Fork => {
                 if self.bench_ui {
                     self.bench_step(i);
+                    return;
+                }
+                if self.run_seed != 0 {
+                    if i.escape {
+                        self.paused = Mode::Fork;
+                        self.mode = Mode::Pause;
+                    } else {
+                        self.field_step(i);
+                    }
                     return;
                 }
                 if i.forge
@@ -703,7 +767,12 @@ impl Run {
     }
 
     pub fn forge_available(&self) -> bool {
-        self.is_campaign() && Fusion::qualifies(self.room + 1, self.route == 1, self.layout.boss)
+        self.is_campaign()
+            && if self.run_seed != 0 {
+                self.special_room == 2
+            } else {
+                Fusion::qualifies(self.room + 1, self.route == 1, self.layout.boss)
+            }
     }
 
     pub fn active_gun_id(&self) -> usize {
@@ -1446,6 +1515,8 @@ impl Run {
             }
         }
 
+        self.props_tick();
+        self.hazards_tick();
         self.think();
         self.gravity_step();
         self.move_shots(s);
@@ -1673,7 +1744,9 @@ impl Run {
             self.effect(self.px, self.py, 18., 23, 5);
             return;
         }
-        self.hp = self.hp.saturating_sub(1);
+        self.hp = self
+            .hp
+            .saturating_sub(arena_difficulty::hit_damage(self.difficulty));
         self.invuln = 60;
         self.effect(self.px, self.py, 13., 15, 0);
     }
@@ -1971,6 +2044,9 @@ impl Run {
                     self.effect(p.x, p.y, 5., 9, 0);
                 }
             } else {
+                if self.hit_prop(&p, px, py) {
+                    continue;
+                }
                 p.x = px;
                 p.y = py;
             }

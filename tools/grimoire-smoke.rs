@@ -418,3 +418,6 @@ fn main() {
         "Grimoire smoke: all level gates, five school choices, 150 rows, arbitrary equipped slots, 10-item capacity, permanent salvage, and three mage lessons verified."
     );
 }
+
+#[path="../src/side_rooms.rs"]
+mod side_rooms;

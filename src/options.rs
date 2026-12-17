@@ -9,6 +9,8 @@ pub struct Options {
     pub fullscreen: bool,
     pub reduced: bool,
     pub auto_aim: bool,
+    pub target_marker: bool,
+    pub hints: bool,
 }
 
 impl Default for Options {
@@ -19,16 +21,18 @@ impl Default for Options {
             fullscreen: false,
             reduced: false,
             auto_aim: true,
+            target_marker: true,
+            hints: true,
         }
     }
 }
 
 impl Options {
-    pub const ROWS: usize = 5;
+    pub const ROWS: usize = 7;
     pub const STEP: i16 = 10;
 
     /// Applies a single menu movement. Rows 0 and 1 step their level;
-    /// rows 2 through 4 toggle on any nonzero movement. A boundary is a no-op.
+    /// rows 2 through 6 toggle on any nonzero movement. A boundary is a no-op.
     pub fn adjust(&mut self, row: usize, dir: i8) -> bool {
         if dir == 0 {
             return false;
@@ -41,6 +45,8 @@ impl Options {
             2 => self.fullscreen = !self.fullscreen,
             3 => self.reduced = !self.reduced,
             4 => self.auto_aim = !self.auto_aim,
+            5 => self.target_marker = !self.target_marker,
+            6 => self.hints = !self.hints,
             _ => {}
         }
         *self != before
@@ -48,12 +54,14 @@ impl Options {
 
     pub fn encode(self) -> String {
         format!(
-            "o2:{}:{}:{}:{}:{}",
+            "o3:{}:{}:{}:{}:{}:{}:{}",
             self.music,
             self.effects,
             u8::from(self.fullscreen),
             u8::from(self.reduced),
             u8::from(self.auto_aim),
+            u8::from(self.target_marker),
+            u8::from(self.hints),
         )
     }
 
@@ -78,9 +86,10 @@ impl Options {
             }
         }
         let mut fields = token.split(':');
-        let legacy = match fields.next()? {
-            "o1" => true,
-            "o2" => false,
+        let version = match fields.next()? {
+            "o1" => 1,
+            "o2" => 2,
+            "o3" => 3,
             _ => return None,
         };
         let result = Self {
@@ -88,7 +97,9 @@ impl Options {
             effects: level(fields.next()?)?,
             fullscreen: flag(fields.next()?)?,
             reduced: flag(fields.next()?)?,
-            auto_aim: if legacy { true } else { flag(fields.next()?)? },
+            auto_aim: version < 2 || flag(fields.next()?)?,
+            target_marker: version < 3 || flag(fields.next()?)?,
+            hints: version < 3 || flag(fields.next()?)?,
         };
         fields.next().is_none().then_some(result)
     }
@@ -122,16 +133,40 @@ mod tests {
         assert!(!options.adjust(2, 0));
         assert!(options.adjust(2, -1));
         assert!(options.adjust(3, 1));
-        assert_eq!(options.encode(), "o2:30:46:1:1:1");
+        assert_eq!(options.encode(), "o3:30:46:1:1:1:1:1");
         assert!(Options::decode("o1:30:46:0:0").unwrap().auto_aim);
         assert!(options.adjust(4, 1));
         assert!(!Options::decode(&options.encode()).unwrap().auto_aim);
         assert!(options.adjust(4, -1));
+        assert!(options.adjust(5, 1));
+        assert!(options.adjust(6, -1));
+        assert_eq!(Options::decode(&options.encode()), Some(options));
+        assert!(!options.target_marker && !options.hints);
+        assert!(options.adjust(5, -1));
+        assert!(options.adjust(6, 1));
         assert_eq!(Options::decode(&options.encode()), Some(options));
         assert_eq!(Options::decode("o1:0:100:0:1").unwrap().effects, 100);
         assert!(options.adjust(2, 1));
         assert!(options.adjust(3, -1));
         assert_eq!(options, Options::default());
+    }
+
+    #[test]
+    fn old_options_keep_values_and_default_new_settings_to_on() {
+        let o1 = Options::decode("o1:15:75:1:0").unwrap();
+        let o2 = Options::decode("o2:15:75:1:0:0").unwrap();
+        assert_eq!(
+            (o1.music, o1.effects, o1.fullscreen, o1.reduced),
+            (15, 75, true, false)
+        );
+        assert_eq!(
+            o2,
+            Options {
+                auto_aim: false,
+                ..o1
+            }
+        );
+        assert!(o1.auto_aim && o1.target_marker && o1.hints);
     }
 
     #[test]
@@ -155,6 +190,11 @@ mod tests {
             "o2:30:46:0:0",
             "o2:30:46:0:0:2",
             "o1:30:46:0:0:0",
+            "o2:30:46:0:0:0:1",
+            "o3:30:46:0:0:1:0",
+            "o3:30:46:0:0:1:2:0",
+            "o3:30:46:0:0:1:0:2",
+            "o3:30:46:0:0:1:0:0:",
         ] {
             assert_eq!(Options::decode(token), None, "{token:?}");
         }

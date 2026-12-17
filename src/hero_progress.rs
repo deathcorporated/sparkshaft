@@ -7,6 +7,7 @@ pub const SCHOOL_NAMES: [&str; 5] = ["НЕКРОМАНТИЯ", "ОГОНЬ", "Л
 pub const SPELLS_PER_SCHOOL: u16 = 30;
 pub const BAG_SIZE: usize = 10;
 pub const SLOT_COUNT: usize = 5;
+const COMPLETION_ROUTE: u8 = 1 << 6;
 pub const TASK_LABELS: [&str; 6] = [
     "Закрой любой контракт",
     "Зачисти комнату «Перегрузка»",
@@ -47,6 +48,10 @@ impl Progress {
     }
 
     pub fn task_done(&self, idx: u8) -> bool {
+        self.has_task_receipt(idx) || idx < 5 && self.tasks & COMPLETION_ROUTE != 0
+    }
+
+    fn has_task_receipt(&self, idx: u8) -> bool {
         idx < 6 && self.tasks & (1 << idx) != 0
     }
 
@@ -151,9 +156,29 @@ impl Progress {
     }
 
     fn grant_task(&mut self, idx: u8) -> bool {
-        let fresh = !self.task_done(idx);
+        let fresh = !self.has_task_receipt(idx);
         self.tasks |= 1 << idx;
         fresh
+    }
+
+    /// Alternate route to mage mastery: finish the main campaign and all six
+    /// town contracts. Lift XP to the level-25 floor once without marking any
+    /// individual challenge as played. Older town saves can supply these
+    /// proofs even if they predate hero receipts. Level 30 still needs endless.
+    /// A separately proven forge craft backfills the normal forge receipt.
+    pub fn recognize_completion(
+        &mut self,
+        finale: bool,
+        contract_count: u32,
+        crafted: bool,
+    ) -> bool {
+        let forge_backfilled = crafted && self.award_forge();
+        if !finale || contract_count < 6 || self.tasks & COMPLETION_ROUTE != 0 {
+            return forge_backfilled;
+        }
+        self.tasks |= COMPLETION_ROUTE;
+        self.xp = self.xp.max(Self::threshold(25));
+        true
     }
 
     pub fn award_campaign(&mut self, depth: usize, elite: bool, boss: bool) -> bool {
@@ -278,14 +303,15 @@ impl Progress {
         };
         if parts.next().is_some()
             || p.xp > Self::threshold(MAX_LEVEL)
-            || p.tasks > 63
+            || p.tasks & !(63 | COMPLETION_ROUTE) != 0
+            || p.tasks & COMPLETION_ROUTE != 0 && p.xp < Self::threshold(25)
             || p.cleared >= 1u64 << 48
             || p.contracts >= 64
             || p.guardians >= 128
             || p.scrapped >= 1u32 << 30
-            || (p.contracts > 0) != p.task_done(0)
-            || (p.guardians > 0) != p.task_done(4)
-            || (p.endless >= 12) != p.task_done(5)
+            || (p.contracts > 0) != p.has_task_receipt(0)
+            || (p.guardians > 0) != p.has_task_receipt(4)
+            || (p.endless >= 12) != p.has_task_receipt(5)
             || p.school.is_some_and(|s| s >= SCHOOL_COUNT || p.level() < 5)
             || p.school.is_none() && p.scrapped != 0
         {
@@ -426,6 +452,54 @@ mod tests {
             assert!(p.award_endless(depth));
         }
         assert_eq!(p.level(), 30);
+    }
+
+    #[test]
+    fn campaign_and_contracts_offer_mage_mastery_without_fake_receipts() {
+        let mut p = Progress::decode(&Progress::default().encode()).unwrap();
+        p.xp = Progress::threshold(24);
+        assert!(!p.recognize_completion(true, 5, false));
+        assert!(!p.recognize_completion(false, 6, false));
+        assert!(p.recognize_completion(true, 6, false));
+        assert_eq!(p.level(), 25);
+        assert_eq!(p.tier(), 3);
+        assert_eq!(p.tasks, COMPLETION_ROUTE);
+        assert_eq!(p.task_needed(), Some(TASK_LABELS[5]));
+        assert_eq!(Progress::decode(&p.encode()), Some(p.clone()));
+        assert!(!p.recognize_completion(true, 6, false));
+        assert_eq!(p.xp, Progress::threshold(25));
+        assert!(p.recognize_completion(true, 6, true));
+        assert!(p.has_task_receipt(2));
+        assert!(!p.recognize_completion(true, 6, true));
+        p.xp = Progress::threshold(MAX_LEVEL);
+        assert!(p.award_endless(11));
+        assert_eq!(p.level(), 29);
+        assert!(p.award_endless(12));
+        assert_eq!(p.level(), 30);
+    }
+
+    #[test]
+    fn completion_route_fixes_a_level_24_save_without_overwriting_other_progress() {
+        let mut p = Progress::default();
+        p.xp = Progress::threshold(24);
+        for id in 0..6 {
+            assert!(p.award_contract(id));
+        }
+        p.award_campaign(2, true, true);
+        p.award_forge();
+        p.xp = Progress::threshold(24);
+        assert!(p.choose_school(1));
+        assert!(p.learn(30));
+        assert!(p.equip(30, 0));
+        assert_eq!(p.level(), 24);
+        let mut p = Progress::decode(&p.encode()).unwrap();
+        assert!(p.recognize_completion(true, 6, true));
+        assert_eq!(p.level(), 25);
+        assert_eq!(p.slots[0], Some(30));
+        assert!(p.knows(30));
+        assert!(p.award_guardian(0));
+        assert!(p.has_task_receipt(4));
+        assert_eq!(Progress::decode(&p.encode()), Some(p));
     }
 
     #[test]

@@ -160,3 +160,6 @@ mod magic_catalog;
 
 #[path="../src/academy.rs"]
 mod academy;
+
+#[path="../src/side_rooms.rs"]
+mod side_rooms;
