@@ -90,6 +90,7 @@ pub fn paint(out: &mut [u8], guide: &Guide) {
     const PANEL: u32 = 0x202c3b;
     const PAPER: u32 = 0xf3dec5;
     const BRASS: u32 = 0xeab477;
+    rect(out, 0, 0, 384, 216, 0x151d26);
     rect(out, 9, 11, 366, 194, 0x111b25);
     rect(out, 11, 13, 362, 190, PANEL);
     brushed_face(out, 12, 14, 360, 188, PANEL);

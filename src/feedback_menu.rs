@@ -82,7 +82,8 @@ pub fn title(out: &mut [u8], selected: usize, resumable: bool) {
             if selected == i { ICE } else { PAPER },
         );
     }
-    c.label(109, 191, "↑↓: ВЫБОР    ENTER: ОТКРЫТЬ", 1, MUTE);
+    c.label(109, 184, "↑↓: ВЫБОР    ENTER: ОТКРЫТЬ", 1, MUTE);
+    c.label(109, 196, "K: СПРАВОЧНИК ОРУЖИЯ", 1, ICE);
 }
 
 pub fn difficulty(

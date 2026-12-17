@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Optional calibration inside one of the existing peaceful rainbow rooms.
 pub const EVENT: u8 = 2;
-pub const PANELS: [(i32, i32); 3] = [(105, 154), (192, 124), (275, 107)];
+pub const PANELS: [(i32, i32); 3] = [(105, 154), (192, 140), (275, 107)];
 const ORDERS: [[usize; 3]; 6] = [
     [0, 1, 2],
     [0, 2, 1],
