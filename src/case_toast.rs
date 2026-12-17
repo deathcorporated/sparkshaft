@@ -34,6 +34,8 @@ pub enum Outcome {
     Received,
     Full,
     Scrapped(u64),
+    Exchanged(u16),
+    Known,
     NoEffect,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -119,9 +121,11 @@ impl Item {
                 .map_or("Чертёж", |g| g.name)
                 .into(),
             Self::Coupler => "Муфта усиления".into(),
+            Self::Health(0) => "Аптечка".into(),
             Self::Health(n) => format!("Аптечка: +{n} ОЗ"),
             Self::Tokens(0) => "Пакет жетонов".into(),
             Self::Tokens(n) => format!("Жетоны: +{n}"),
+            Self::Experience(0) => "Пакет опыта".into(),
             Self::Experience(n) => format!("Опыт: +{n} XP"),
         }
     }
@@ -160,6 +164,10 @@ fn caption(item: Item, outcome: Outcome) -> String {
         (Item::Spell(_), Outcome::Full) => "ГРИМУАР ПОЛОН: X РАЗОБРАТЬ".into(),
         (_, Outcome::Full) => "НЕ ВЗЯТО: ИНВЕНТАРЬ ПОЛОН".into(),
         (_, Outcome::Scrapped(xp)) => format!("РАЗОБРАНО: +{xp} XP"),
+        (_, Outcome::Exchanged(n)) => format!("ОБМЕНЯНО: +{n} ЖЕТОНОВ"),
+        (Item::Spell(_), Outcome::Known) => "УЖЕ ИЗУЧЕНО: X РАЗОБРАТЬ".into(),
+        (Item::Blueprint(_), Outcome::Known) => "УЖЕ ЕСТЬ: X ОБМЕНЯТЬ".into(),
+        (_, Outcome::Known) => "НЕ ВЗЯТО: УЖЕ ЕСТЬ".into(),
         (Item::Gun(_), Outcome::Received) => "ВЗЯТО · I ИНВЕНТАРЬ".into(),
         (Item::Coupler, Outcome::Received) => "ВЗЯТО · I ПРИМЕНИТЬ".into(),
         (Item::Spell(_), Outcome::Received) => "ПОЛУЧЕНО · В ГРИМУАРЕ".into(),
@@ -234,7 +242,10 @@ pub fn paint(out: &mut [u8], run: &Run, toast: &Toast, reduced: bool) {
         return;
     }
     let (x, y) = card_origin(run);
-    let status_col = if matches!(toast.outcome, Outcome::Full | Outcome::NoEffect) {
+    let status_col = if matches!(
+        toast.outcome,
+        Outcome::Full | Outcome::NoEffect | Outcome::Known
+    ) {
         RED
     } else {
         ICE

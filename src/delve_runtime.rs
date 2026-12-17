@@ -19,7 +19,7 @@ use bevy::{
     winit::WinitPlugin,
 };
 use sparkshaft::{
-    delve::{Input, Mode, Run},
+    delve::{CaseReward, Input, Mode, Run},
     delve_build::Build,
 };
 use sparkshaft::{
@@ -89,6 +89,7 @@ fn resume_checkpoint(path: &std::path::Path) -> Option<Run> {
         return load_checkpoint(path);
     }
     [
+        "arena-checkpoint-v4.txt",
         "arena-checkpoint-v3.txt",
         "arena-checkpoint-v2.txt",
         "arena-checkpoint-v1.txt",
@@ -355,47 +356,91 @@ fn save_field(p: &ArenaPlay) {
         warn!("Could not save room inventory: {err}");
     }
 }
-fn reserve_case_reward(
-    p: &mut ArenaPlay,
-    preferred: crate::case_toast::Item,
-    amount: u16,
-) -> crate::case_toast::Item {
-    use crate::case_toast::Item;
-    let cap = sparkshaft::hero_progress::Progress::threshold(30);
-    let hp = p.run.max_hp().saturating_sub(p.run.hp).min(2);
-    let xp = cap.saturating_sub(p.town.hero.xp).min(35);
-    let tokens = 9999u16.saturating_sub(p.town.profile.tokens).min(amount);
+fn reserve_case_reward(p: &ArenaPlay, preferred: CaseReward, amount: u16) -> CaseReward {
+    let hp = p.run.hp < p.run.max_hp();
+    let xp = p.town.hero.xp < sparkshaft::hero_progress::Progress::threshold(30);
+    let tokens = p.town.profile.tokens < 9999;
     match preferred {
-        Item::Health(_) if hp > 0 => Item::Health(hp),
-        Item::Experience(_) if xp > 0 => Item::Experience(xp),
-        _ if tokens > 0 => Item::Tokens(tokens),
-        _ if xp > 0 => Item::Experience(xp),
-        _ if hp > 0 => Item::Health(hp),
-        _ => Item::Tokens(0),
+        CaseReward::Health(_) if hp => CaseReward::Health(2),
+        CaseReward::Experience(_) if xp => CaseReward::Experience(35),
+        _ if tokens => CaseReward::Tokens(amount),
+        _ if xp => CaseReward::Experience(35),
+        _ if hp => CaseReward::Health(2),
+        _ => CaseReward::Tokens(amount),
     }
 }
-fn apply_case_resource(p: &mut ArenaPlay, item: crate::case_toast::Item) -> (bool, bool) {
+fn apply_case_resource(
+    p: &mut ArenaPlay,
+    stock: CaseReward,
+) -> (crate::case_toast::Item, bool, bool) {
     use crate::case_toast::Item;
-    match item {
-        Item::Health(n) if n > 0 => {
-            p.run.hp += n;
-            (true, false)
+    match stock {
+        CaseReward::Health(n) => {
+            let actual = p.run.max_hp().saturating_sub(p.run.hp).min(n);
+            p.run.hp += actual;
+            (Item::Health(actual), actual > 0, false)
         }
-        Item::Experience(n) if n > 0 => {
-            p.town.hero.xp += n;
-            (true, true)
+        CaseReward::Experience(n) => {
+            let cap = sparkshaft::hero_progress::Progress::threshold(30);
+            let actual = cap.saturating_sub(p.town.hero.xp).min(n);
+            p.town.hero.xp += actual;
+            (Item::Experience(actual), actual > 0, actual > 0)
         }
-        Item::Tokens(n) if n > 0 => {
-            p.town.profile.tokens += n;
-            (true, true)
+        CaseReward::Tokens(n) => {
+            let actual = 9999u16.saturating_sub(p.town.profile.tokens).min(n);
+            p.town.profile.tokens += actual;
+            (Item::Tokens(actual), actual > 0, actual > 0)
         }
-        _ => (false, false),
+        _ => unreachable!("cache reward that is not a resource"),
+    }
+}
+fn choose_cache_reward(p: &ArenaPlay) -> CaseReward {
+    let (mut drop, rng) = p.run.chest_roll();
+    if drop == 0 && p.town.hero.school.is_none() {
+        drop = 5;
+    }
+    match drop {
+        0 => {
+            let hero = &p.town.hero;
+            let base = u16::from(hero.school.unwrap()) * 30;
+            let tier = usize::from(hero.tier()) * 10;
+            (0..tier)
+                .map(|k| base + ((rng as usize + k) % tier) as u16)
+                .find(|&id| !hero.knows(id) && !hero.is_scrapped(id))
+                .map_or_else(
+                    || reserve_case_reward(p, CaseReward::Experience(35), 3),
+                    CaseReward::Spell,
+                )
+        }
+        1 => {
+            let pool = sparkshaft::gun_catalog::GUNS
+                .iter()
+                .enumerate()
+                .filter(|&(i, g)| i >= 3 && g.unlock <= p.run.room + 4)
+                .map(|(i, _)| i as u8)
+                .collect::<Vec<_>>();
+            CaseReward::Gun(if pool.is_empty() {
+                (rng % 3) as u8
+            } else {
+                pool[rng as usize % pool.len()]
+            })
+        }
+        2 => (0..3)
+            .map(|i| (rng as usize + i) % 3)
+            .find(|&i| p.town.master.recipes & (1 << i) == 0)
+            .map_or_else(
+                || reserve_case_reward(p, CaseReward::Tokens(5), 5),
+                CaseReward::Blueprint,
+            ),
+        3 => CaseReward::Coupler,
+        4 => reserve_case_reward(p, CaseReward::Health(2), 3),
+        _ => reserve_case_reward(p, CaseReward::Tokens(3), 3),
     }
 }
 fn resolve_case(p: &mut ArenaPlay) -> bool {
     use crate::case_toast::{Item, Outcome, Toast};
     let a = std::mem::take(&mut p.run.case_action);
-    // A repeat interaction only finishes the animation, never samples a reward.
+    // F during the reel only advances the presentation, never opens another case.
     if a == 1
         && p.loot_toast
             .as_mut()
@@ -406,116 +451,135 @@ fn resolve_case(p: &mut ArenaPlay) -> bool {
     if p.run.case_taken || !p.run.has_case() || a == 0 {
         return false;
     }
-    let (mut drop, rng) = p.run.chest_roll();
-    if drop == 0 && p.town.hero.school.is_none() {
-        drop = 5;
-    }
-    let (item, fallback) = match drop {
-        0 => {
-            let hero = &p.town.hero;
-            let base = u16::from(hero.school.unwrap()) * 30;
-            let tier = usize::from(hero.tier()) * 10;
-            let available = (0..tier)
-                .map(|k| base + ((rng as usize + k) % tier) as u16)
-                .find(|&id| !hero.knows(id) && !hero.is_scrapped(id));
-            available.map_or(
-                (reserve_case_reward(p, Item::Experience(0), 3), true),
-                |id| (Item::Spell(id), false),
+    let stock = p.run.pending_case.unwrap_or_else(|| choose_cache_reward(p));
+    p.run.pending_case = Some(stock);
+    let (item, received, persistent, outcome) = match stock {
+        CaseReward::Spell(id) => {
+            let hero = &mut p.town.hero;
+            let cap = sparkshaft::hero_progress::Progress::threshold(30);
+            let before_xp = hero.xp;
+            let duplicate = hero.knows(id) || hero.is_scrapped(id);
+            let (got, outcome) = if a == 2 && before_xp >= cap {
+                (false, Outcome::NoEffect)
+            } else if a == 2 && duplicate {
+                // Salvage the copy in the case, never remove an already learned spell.
+                hero.xp = hero
+                    .xp
+                    .saturating_add(24 * u64::from(id % 30 / 10 + 1))
+                    .min(cap);
+                (true, Outcome::Scrapped(hero.xp - before_xp))
+            } else if a == 2 && hero.scrap(id) {
+                (true, Outcome::Scrapped(hero.xp - before_xp))
+            } else if a != 2 && hero.learn(id) {
+                (true, Outcome::Received)
+            } else if duplicate {
+                (false, Outcome::Known)
+            } else {
+                (false, Outcome::Full)
+            };
+            (Item::Spell(id), got, got, outcome)
+        }
+        CaseReward::Gun(id) => {
+            let got = p.run.place_found_gun(id);
+            (
+                Item::Gun(id),
+                got,
+                false,
+                if got {
+                    Outcome::Received
+                } else {
+                    Outcome::Full
+                },
             )
         }
-        1 => {
-            let pool = sparkshaft::gun_catalog::GUNS
-                .iter()
-                .enumerate()
-                .filter(|&(i, g)| i >= 3 && g.unlock <= p.run.room + 4)
-                .map(|(i, _)| i as u8)
-                .collect::<Vec<_>>();
-            let id = if pool.is_empty() {
-                (rng % 3) as u8
-            } else {
-                pool[rng as usize % pool.len()]
-            };
-            (Item::Gun(id), false)
-        }
-        2 => {
-            let n = (0..3)
-                .map(|i| (rng as usize + i) % 3)
-                .find(|&i| p.town.master.recipes & (1 << i) == 0);
-            n.map_or((reserve_case_reward(p, Item::Tokens(0), 5), true), |id| {
-                (Item::Blueprint(id), false)
-            })
-        }
-        3 => (Item::Coupler, false),
-        4 => (reserve_case_reward(p, Item::Health(0), 3), true),
-        _ => (reserve_case_reward(p, Item::Tokens(0), 3), true),
-    };
-    let (received, persistent, outcome) = if fallback {
-        let (received, persistent) = apply_case_resource(p, item);
-        (
-            received,
-            persistent,
-            if received {
-                Outcome::Received
-            } else {
-                Outcome::NoEffect
-            },
-        )
-    } else {
-        match item {
-            Item::Spell(id) => {
-                let hero = &mut p.town.hero;
-                let before_xp = hero.xp;
-                let at_cap = before_xp >= sparkshaft::hero_progress::Progress::threshold(30);
-                let before_full = !hero.bag.contains(&None);
-                if a == 2 && before_full && at_cap {
-                    (false, false, Outcome::NoEffect)
-                } else if a == 2 && hero.scrap(id) {
-                    (
-                        true,
-                        true,
-                        Outcome::Scrapped(hero.xp.saturating_sub(before_xp)),
-                    )
-                } else if a != 2 && hero.learn(id) {
-                    (true, true, Outcome::Received)
-                } else {
-                    (false, false, Outcome::Full)
-                }
-            }
-            Item::Gun(id) => {
-                let got = p.run.place_found_gun(id);
-                (
-                    got,
-                    false,
-                    if got {
-                        Outcome::Received
-                    } else {
-                        Outcome::Full
-                    },
-                )
-            }
-            Item::Blueprint(id) => {
+        CaseReward::Blueprint(id) => {
+            let first = p.town.master.recipes & (1 << id) == 0;
+            if first {
                 p.town.master.recipes |= 1 << id;
                 p.run.master_stock = p.town.master.clone();
-                (true, true, Outcome::Received)
+                (Item::Blueprint(id), true, true, Outcome::Received)
+            } else if a == 2 {
+                let (tokens, got, persistent) = apply_case_resource(p, CaseReward::Tokens(5));
+                if let Item::Tokens(n) = tokens
+                    && got
+                {
+                    (Item::Blueprint(id), true, persistent, Outcome::Exchanged(n))
+                } else {
+                    (Item::Blueprint(id), false, false, Outcome::Known)
+                }
+            } else {
+                (Item::Blueprint(id), false, false, Outcome::Known)
             }
-            Item::Coupler if p.run.upgrade_kits < 4 => {
-                p.run.upgrade_kits += 1;
-                (true, false, Outcome::Received)
-            }
-            Item::Coupler => (false, false, Outcome::Full),
-            _ => unreachable!("non-resource cache reward"),
+        }
+        CaseReward::Coupler if p.run.upgrade_kits < 4 => {
+            p.run.upgrade_kits += 1;
+            (Item::Coupler, true, false, Outcome::Received)
+        }
+        CaseReward::Coupler => (Item::Coupler, false, false, Outcome::Full),
+        _ => {
+            let (item, received, persistent) = apply_case_resource(p, stock);
+            (
+                item,
+                received,
+                persistent,
+                if received {
+                    Outcome::Received
+                } else {
+                    Outcome::NoEffect
+                },
+            )
         }
     };
-    p.run.field_notice = 0; // The cache receipt supersedes any earlier spare-weapon notice.
+    p.run.field_notice = 0;
     p.loot_toast = Some(Toast::new(&p.run, item, outcome, p.options.reduced));
     if received {
         p.run.case_taken = true;
+        p.run.pending_case = None;
         p.cues.push("upgrade");
-        save_field(p);
     }
+    // A blocked pickup must still survive leaving for town or restarting the app.
+    save_field(p);
     persistent
 }
 
+fn cache_token(stock: Option<CaseReward>) -> String {
+    match stock {
+        None => "-".into(),
+        Some(CaseReward::Spell(id)) => format!("s{id}"),
+        Some(CaseReward::Gun(id)) => format!("g{id}"),
+        Some(CaseReward::Blueprint(id)) => format!("b{id}"),
+        Some(CaseReward::Coupler) => "m".into(),
+        Some(CaseReward::Health(n)) => format!("h{n}"),
+        Some(CaseReward::Tokens(n)) => format!("t{n}"),
+        Some(CaseReward::Experience(n)) => format!("e{n}"),
+    }
+}
+
+fn decode_cache_token(token: &str) -> Option<Option<CaseReward>> {
+    if token == "-" {
+        return Some(None);
+    }
+    if token == "m" {
+        return Some(Some(CaseReward::Coupler));
+    }
+    if !token.is_ascii() || token.len() < 2 {
+        return None;
+    }
+    let (prefix, amount) = token.split_at(1);
+    let n: u16 = amount.parse().ok()?;
+    let item = match prefix {
+        "s" if sparkshaft::magic_catalog::spell(n).is_some() => CaseReward::Spell(n),
+        "g" if usize::from(n) < sparkshaft::gun_catalog::GUNS.len() => CaseReward::Gun(n as u8),
+        "b" if usize::from(n) < sparkshaft::supercraft::MASTERWORKS.len() => {
+            CaseReward::Blueprint(n as usize)
+        }
+        "h" if (1..=2).contains(&n) => CaseReward::Health(n as u8),
+        "t" if (1..=5).contains(&n) => CaseReward::Tokens(n),
+        "e" if (1..=35).contains(&n) => CaseReward::Experience(u64::from(n)),
+        _ => return None,
+    };
+    (cache_token(Some(item)) == token).then_some(Some(item))
+}
 fn decode_checkpoint(src: &str) -> Option<Run> {
     use sparkshaft::delve_build::RANKS;
     if src.len() > 1024 {
@@ -527,6 +591,7 @@ fn decode_checkpoint(src: &str) -> Option<Run> {
         "sparkshaft-arena-2" => 2,
         "sparkshaft-arena-3" => 3,
         "sparkshaft-arena-4" => 4,
+        "sparkshaft-arena-5" => 5,
         _ => return None,
     };
     let v2 = v >= 2;
@@ -602,6 +667,11 @@ fn decode_checkpoint(src: &str) -> Option<Run> {
     } else {
         (1, 0, false)
     };
+    let pending = if v >= 5 {
+        decode_cache_token(parts.next()?)?
+    } else {
+        None
+    };
     if parts.next().is_some() {
         return None;
     }
@@ -627,7 +697,11 @@ fn decode_checkpoint(src: &str) -> Option<Run> {
     } else if route > 2 {
         return None;
     }
+    if pending.is_some() && (looted || !run.has_case()) {
+        return None;
+    }
     run.case_taken = looted;
+    run.pending_case = pending;
     run.upgrade_kits = kits;
     run.spare_guns = spare;
     if let Some(forge) = forge {
@@ -662,7 +736,7 @@ fn checkpoint(run: &Run) -> String {
         .map(|b| if *b { '1' } else { '0' })
         .collect();
     format!(
-        "sparkshaft-arena-4 {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n",
+        "sparkshaft-arena-5 {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n",
         run.room,
         run.route,
         run.hp,
@@ -684,7 +758,8 @@ fn checkpoint(run: &Run) -> String {
         run.spare_guns[0].unwrap_or(255),
         run.spare_guns[1].unwrap_or(255),
         run.spare_guns[2].unwrap_or(255),
-        run.spare_guns[3].unwrap_or(255)
+        run.spare_guns[3].unwrap_or(255),
+        cache_token(run.pending_case)
     )
 }
 
@@ -1704,12 +1779,11 @@ fn smoke_feedback(p: &mut ArenaPlay, exit: &mut MessageWriter<AppExit>) {
             let (x, y) = p.run.case_spot();
             if p.run.case_taken {
                 assert_eq!(p.run.upgrade_kits, 1);
-                let toast = p.loot_toast.as_mut().expect("case produced a receipt");
+                let toast = p.loot_toast.as_ref().expect("case produced a receipt");
                 assert_eq!(toast.item, crate::case_toast::Item::Coupler);
                 assert_eq!(toast.outcome, crate::case_toast::Outcome::Received);
                 assert!(toast.visible(&p.run));
-                toast.skip(&p.run, false);
-                Some("spark-feedback-case-loot.png")
+                Some("spark-feedback-case-reel.png")
             } else {
                 if (p.run.px - x).hypot(p.run.py - y) < 22. {
                     p.run.step(Input {
@@ -1724,19 +1798,23 @@ fn smoke_feedback(p: &mut ArenaPlay, exit: &mut MessageWriter<AppExit>) {
             }
         }
         9 => {
+            p.loot_toast.as_mut().unwrap().skip(&p.run, false);
+            Some("spark-feedback-case-loot.png")
+        }
+        10 => {
             p.bag_open = true;
             p.bag_choice = 4;
             Some("spark-feedback-bag.png")
         }
-        10 => {
+        11 => {
             p.bag_open = false;
             p.run.resume_seeded(2, 0, 9, 13);
             assert!(!p.loot_toast.as_ref().unwrap().visible(&p.run));
             p.run.invuln = 600;
-            p.stage = 11;
+            p.stage = 12;
             None
         }
-        11 => {
+        12 => {
             if p.run.hazards.iter().any(|h| h.warn > 0) {
                 Some("spark-feedback-hazards.png")
             } else {
@@ -1744,7 +1822,7 @@ fn smoke_feedback(p: &mut ArenaPlay, exit: &mut MessageWriter<AppExit>) {
                 None
             }
         }
-        12 => {
+        13 => {
             println!(
                 "Difficulty 9, four world doors, rainbow entry, physical workshop, double-slot refill, deterministic case receipt, and bag rendered."
             );
@@ -2318,7 +2396,7 @@ fn sound(
 mod tests {
     use super::*;
     #[test]
-    fn v3_checkpoint_migrates_and_v4_preserves_seed_bag_and_claim() {
+    fn v3_v4_checkpoints_migrate_and_v5_preserves_seed_bag_and_claim() {
         let mut r = Run::new();
         r.resume_seeded(5, 0, 9, 13);
         r.gun_ids[0] = 6;
@@ -2338,6 +2416,13 @@ mod tests {
         );
         assert_eq!(cur.spare_guns[1], Some(19));
         let words = s.split_whitespace().collect::<Vec<_>>();
+        let v4 = format!("sparkshaft-arena-4 {}", words[1..23].join(" "));
+        let v4 = decode_checkpoint(&v4).unwrap();
+        assert_eq!(
+            (v4.difficulty, v4.run_seed, v4.upgrade_kits, v4.case_taken),
+            (9, 13, 2, true)
+        );
+        assert!(v4.pending_case.is_none());
         let old = format!("sparkshaft-arena-3 {}", words[1..15].join(" "));
         let old = decode_checkpoint(&old).unwrap();
         assert_eq!((old.room, old.gun_ids[0], old.difficulty), (5, 6, 1));
@@ -2451,6 +2536,48 @@ mod cache_receipt_tests {
         assert_eq!(p.loot_toast.unwrap().item, full.item);
         open(&mut p);
         assert_eq!(p.run.upgrade_kits, 4);
+    }
+    #[test]
+    fn full_grimoire_reload_preserves_spell_id_even_if_preferred_id_becomes_available() {
+        let mut p = seeded_case(0);
+        use sparkshaft::hero_progress::Progress;
+        p.town.hero.xp = Progress::threshold(15);
+        p.town.hero.tasks = 0b111;
+        assert!(p.town.hero.choose_school(0));
+        let (_, rng) = p.run.chest_roll();
+        let first = (rng as usize % 20) as u16;
+        for i in 0..10 {
+            assert!(p.town.hero.learn((first + i) % 20));
+        }
+        open(&mut p);
+        let receipt = p.loot_toast.unwrap();
+        assert_eq!(receipt.outcome, Outcome::Full);
+        let Item::Spell(reserved) = receipt.item else {
+            panic!("expected spell");
+        };
+        assert_ne!(reserved, first);
+        assert_eq!(p.run.pending_case, Some(CaseReward::Spell(reserved)));
+        let written = checkpoint(&p.run);
+        assert!(written.starts_with("sparkshaft-arena-5 "));
+        assert!(decode_checkpoint(&written.replace(&format!("s{reserved}"), "s150")).is_none());
+        let mut reloaded = load_play(&[], None).unwrap();
+        reloaded.run = decode_checkpoint(&written).unwrap();
+        (reloaded.run.px, reloaded.run.py) = reloaded.run.case_spot();
+        reloaded.town.hero = p.town.hero.clone();
+        reloaded.town.hero.bag[0] = None;
+        assert_eq!(
+            choose_cache_reward(&reloaded),
+            CaseReward::Spell(first),
+            "fixture would have rerolled"
+        );
+        open(&mut reloaded);
+        assert_eq!(reloaded.loot_toast.unwrap().item, Item::Spell(reserved));
+        assert!(reloaded.town.hero.knows(reserved));
+        assert!(!reloaded.town.hero.knows(first));
+        assert!(reloaded.run.pending_case.is_none());
+        assert!(reloaded.run.case_taken);
+        reloaded.run.resume_seeded(8, 0, 1, reloaded.run.run_seed);
+        assert!(reloaded.run.pending_case.is_none());
     }
     #[test]
     fn full_health_gives_actual_tokens_and_all_caps_hold_the_packet() {

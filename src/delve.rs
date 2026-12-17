@@ -158,6 +158,18 @@ struct GravityField {
     ttl: u8,
 }
 
+/// The exact reward reserved by an opened but unclaimed case.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CaseReward {
+    Spell(u16),
+    Gun(u8),
+    Blueprint(usize),
+    Coupler,
+    Health(u8),
+    Tokens(u16),
+    Experience(u64),
+}
+
 pub struct Run {
     pub room: usize,
     pub route: u8,
@@ -177,6 +189,7 @@ pub struct Run {
     pub side_event: u8,
     pub exit_menu: bool,
     pub case_taken: bool,
+    pub pending_case: Option<CaseReward>,
     pub case_action: u8,
     pub field_notice: u8,
     pub spare_guns: [Option<u8>; 4],
@@ -268,6 +281,7 @@ impl Run {
             side_event: 255,
             exit_menu: false,
             case_taken: false,
+            pending_case: None,
             case_action: 0,
             field_notice: 0,
             spare_guns: [None; 4],
@@ -425,6 +439,7 @@ impl Run {
         self.hazards.clear();
         self.exit_menu = false;
         self.case_taken = false;
+        self.pending_case = None;
         self.case_action = 0;
         self.field_notice = 0;
         self.layout = layout;
