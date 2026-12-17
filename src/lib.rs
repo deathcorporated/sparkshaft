@@ -35,3 +35,5 @@ pub mod options;
 pub mod side_rooms;
 
 pub mod story_act;
+
+pub mod story_expeditions;
