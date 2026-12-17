@@ -1219,6 +1219,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn native_classic_rasters_all_modes_and_strata() {
+        let art = ArtCache::new();
+        let mut game = Game::new(None);
+        let mut p = vec![0; crate::hi_canvas::WIDTH * crate::hi_canvas::HEIGHT * 4];
+        game.forks = vec![0, 1, 2];
+        game.transit = 0.1;
+        for i in 0..4 {
+            game.room.sector = i;
+            for mode in [
+                Mode::Title,
+                Mode::Play,
+                Mode::Reward,
+                Mode::Fork,
+                Mode::Armory,
+                Mode::Transit,
+            ] {
+                game.mode = mode;
+                draw(&mut p, &game, &art);
+                assert!(p.chunks_exact(4).all(|p| p[3] == 255));
+            }
+        }
+        let block = Block {
+            x: 40.,
+            y: 31.,
+            w: 60.,
+            h: 12.,
+        };
+        p.fill(0);
+        native_platform(&mut p, &block, 0);
+        let width = crate::hi_canvas::WIDTH;
+        let y = (H - 43) * N;
+        let pixel = |u: i32, v: i32| &p[(v as usize * width + u as usize) * 4..][..4];
+        assert_ne!(
+            pixel(42 * N, y + 1),
+            pixel(42 * N, y + 2),
+            "surface bevel must use native subpixels"
+        );
+    }
+
+    #[test]
     fn raster_supports_last_room_last_weapon_and_new_menus() {
         let art = ArtCache::new();
         let mut g = Game::new(None);
