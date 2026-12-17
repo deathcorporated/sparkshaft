@@ -11,6 +11,8 @@ mod bestiary_fight;
 
 #[path = "delve_magic.rs"]
 mod delve_magic;
+#[path = "melee.rs"]
+pub mod melee;
 
 pub fn guardian(kind: u8) -> bool {
     kind == 4 || crate::bestiary_boss::boss(kind).is_some()
@@ -183,6 +185,7 @@ pub enum CaseReward {
 }
 
 pub struct Run {
+    pub melee: melee::MeleeState,
     pub room: usize,
     pub route: u8,
     pub layout: Layout,
@@ -298,6 +301,7 @@ impl Run {
             run_seed: 0,
             special_room: 0,
             side_event: 255,
+            melee: Default::default(),
             contour: Default::default(),
             mech: Default::default(),
             mech_wave_cd: 0,
@@ -484,6 +488,7 @@ impl Run {
         self.py = 180.;
         self.aim = (0., -1.);
         self.aim_manual = self.aim;
+        self.melee = Default::default();
         self.aim_target = None;
         self.spell_lock = None;
         self.dodge = 0;

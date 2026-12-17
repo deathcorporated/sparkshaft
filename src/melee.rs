@@ -1,0 +1,591 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Experimental keyboard melee simulation; nothing equips a melee tool yet.
+use super::*;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u16)]
+pub enum MeleeId {
+    RushDrill,
+    Damper,
+    ChainHook,
+    Flywheel,
+    Clamp,
+    Quencher,
+    Ram,
+    FanTooth,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Phase {
+    Windup,
+    Active,
+    Recovery,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct MeleeSpec {
+    pub name: &'static str,
+    pub hint: &'static str,
+    pub windup: u8,
+    pub active: u8,
+    pub recovery: u8,
+    pub stamina: f32,
+    pub inner: f32,
+    pub outer: f32,
+    /// Minimum cosine between the attack and enemy direction, -1 for a ring.
+    pub cone: f32,
+}
+
+pub const MELEE: [MeleeSpec; 8] = [
+    MeleeSpec {
+        name: "РЫВКОВЫЙ БУР",
+        hint: "ВВИНЧИВАЕТСЯ ВПЕРЁД. НЕ БЬЁТ СБОКУ.",
+        windup: 7,
+        active: 6,
+        recovery: 15,
+        stamina: 18.,
+        inner: 2.,
+        outer: 30.,
+        cone: 0.91,
+    },
+    MeleeSpec {
+        name: "АМОРТИЗАТОР",
+        hint: "ЛОВИТ СНАРЯДЫ СПЕРЕДИ И ОТВЕЧАЕТ.",
+        windup: 4,
+        active: 7,
+        recovery: 18,
+        stamina: 15.,
+        inner: 0.,
+        outer: 24.,
+        cone: 0.48,
+    },
+    MeleeSpec {
+        name: "ЦЕПНОЙ КРЮК",
+        hint: "ТЯНЕТ ОДНУ ЦЕЛЬ. ВПЛОТНУЮ БЕСПОЛЕЗЕН.",
+        windup: 10,
+        active: 3,
+        recovery: 18,
+        stamina: 15.,
+        inner: 20.,
+        outer: 63.,
+        cone: 0.96,
+    },
+    MeleeSpec {
+        name: "МАХОВИК",
+        hint: "РАСКРУЧИВАЕТСЯ И БЬЁТ ПО КОЛЬЦУ.",
+        windup: 17,
+        active: 7,
+        recovery: 18,
+        stamina: 23.,
+        inner: 11.,
+        outer: 31.,
+        cone: -1.,
+    },
+    MeleeSpec {
+        name: "СКОБА",
+        hint: "ДВА ЗУБЦА ПО КРАЯМ. СИЛЬНЕЕ ПО МЕТКЕ.",
+        windup: 8,
+        active: 4,
+        recovery: 12,
+        stamina: 12.,
+        inner: 2.,
+        outer: 28.,
+        cone: 0.38,
+    },
+    MeleeSpec {
+        name: "ГАСИТЕЛЬ",
+        hint: "ПРОСЕКАЕТ ЗАМАХ, НО НЕ ТРОГАЕТ ПУЛИ.",
+        windup: 5,
+        active: 4,
+        recovery: 11,
+        stamina: 12.,
+        inner: 0.,
+        outer: 22.,
+        cone: 0.72,
+    },
+    MeleeSpec {
+        name: "ОТБОЙНЫЙ МОЛОТ",
+        hint: "УДАР В ЗЕМЛЮ ТОЛКАЕТ ТОЛПУ.",
+        windup: 15,
+        active: 3,
+        recovery: 22,
+        stamina: 20.,
+        inner: 0.,
+        outer: 24.,
+        cone: -1.,
+    },
+    MeleeSpec {
+        name: "ВЕЕРНЫЙ ЗУБ",
+        hint: "ДВА ВЗМАХА, СНАЧАЛА СЛЕВА, ЗАТЕМ СПРАВА.",
+        windup: 8,
+        active: 10,
+        recovery: 15,
+        stamina: 19.,
+        inner: 0.,
+        outer: 27.,
+        cone: 0.6,
+    },
+];
+
+impl MeleeId {
+    pub fn from_index(index: u16) -> Option<Self> {
+        [
+            Self::RushDrill,
+            Self::Damper,
+            Self::ChainHook,
+            Self::Flywheel,
+            Self::Clamp,
+            Self::Quencher,
+            Self::Ram,
+            Self::FanTooth,
+        ]
+        .get(index as usize)
+        .copied()
+    }
+    pub fn spec(self) -> &'static MeleeSpec {
+        &MELEE[self as usize]
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct MeleePose {
+    pub id: MeleeId,
+    pub phase: Phase,
+    pub tick: u8,
+    pub aim: (f32, f32),
+}
+#[derive(Clone, Copy, Debug)]
+struct Swing {
+    id: MeleeId,
+    aim: (f32, f32),
+    time: u8,
+    hit: u64,
+    bank: u8,
+    took_target: bool,
+}
+
+#[derive(Default, Debug)]
+pub struct MeleeState {
+    swing: Option<Swing>,
+    lock: u8,
+    held: bool,
+}
+impl MeleeState {
+    pub fn pose(&self) -> Option<MeleePose> {
+        let s = self.swing?;
+        let spec = s.id.spec();
+        let (phase, tick) = if s.time < spec.windup {
+            (Phase::Windup, s.time)
+        } else if s.time < spec.windup + spec.active {
+            (Phase::Active, s.time - spec.windup)
+        } else {
+            (Phase::Recovery, s.time - spec.windup - spec.active)
+        };
+        Some(MeleePose {
+            id: s.id,
+            phase,
+            tick,
+            aim: s.aim,
+        })
+    }
+}
+
+impl Run {
+    /// Call exactly once per fixed Fight tick after manual/assisted aim and
+    /// walking. Returns true when equipped: J is then not a gun-fire input.
+    /// Pass None on a non-melee selection; the old swing aborts but its timing
+    /// remains locked until the former recovery would have ended.
+    pub fn melee_frame(&mut self, selected: Option<MeleeId>, i: Input) -> bool {
+        self.melee.lock = self.melee.lock.saturating_sub(1);
+        let trigger = i.fire && !self.melee.held;
+        self.melee.held = i.fire;
+        let Some(id) = selected else {
+            self.melee.swing = None;
+            return false;
+        };
+        if self.mode != Mode::Fight {
+            self.melee.swing = None;
+            return true;
+        }
+        if self.melee.swing.is_some_and(|s| s.id != id) {
+            self.melee.swing = None;
+        }
+        if self.melee.swing.is_none()
+            && trigger
+            && self.melee.lock == 0
+            && self.dodge == 0
+            && self.stamina >= id.spec().stamina
+        {
+            let spec = id.spec();
+            self.melee.lock = spec.windup + spec.active + spec.recovery;
+            self.stamina -= spec.stamina;
+            self.stamina_delay = self.stamina_delay.max(32);
+            let aim = unit(self.aim.0, self.aim.1);
+            let aim = if aim == (0., 0.) { (0., -1.) } else { aim };
+            self.melee.swing = Some(Swing {
+                id,
+                aim,
+                time: 0,
+                hit: 0,
+                bank: 0,
+                took_target: false,
+            });
+            self.attack_count = self.attack_count.saturating_add(1);
+            return true;
+        }
+        if let Some(mut swing) = self.melee.swing.take() {
+            swing.time += 1;
+            let spec = swing.id.spec();
+            if (spec.windup..spec.windup + spec.active).contains(&swing.time) && self.dodge == 0 {
+                self.melee_active(&mut swing);
+            }
+            if swing.time < spec.windup + spec.active + spec.recovery {
+                self.melee.swing = Some(swing);
+            }
+        }
+        true
+    }
+
+    fn melee_active(&mut self, s: &mut Swing) {
+        use MeleeId::*;
+        let spec = s.id.spec();
+        let elapsed = s.time - spec.windup;
+        let dir = s.aim;
+        // Lock facing through a swing: lateral movement doesn't redirect a
+        // committed windup. Drill strides use normal solid-cover collision.
+        if s.id == RushDrill {
+            move_body(
+                &self.layout.cover,
+                &mut self.px,
+                &mut self.py,
+                dir.0 * 1.75,
+                dir.1 * 1.75,
+                PLAYER_R,
+            );
+        }
+        if s.id == Damper && elapsed < 5 {
+            let origin = (self.px, self.py);
+            let mut bank = s.bank;
+            self.shots.retain(|p| {
+                let incoming = (p.x - origin.0) * p.vx + (p.y - origin.1) * p.vy < 0.;
+                if p.hostile
+                    && incoming
+                    && bank < 3
+                    && inside(origin, dir, (p.x, p.y), 0., 33., 0.45)
+                    && line_clear(&self.layout.cover, origin, (p.x, p.y))
+                {
+                    bank += 1;
+                    false
+                } else {
+                    true
+                }
+            });
+            if bank != s.bank {
+                self.effect(origin.0, origin.1, 22., 12, 5);
+            }
+            s.bank = bank;
+            return;
+        }
+        if s.id == ChainHook && s.took_target {
+            return;
+        }
+        if s.id == FanTooth && elapsed == 5 {
+            s.hit = 0;
+        }
+        let aim = if s.id == FanTooth {
+            rotate(dir, if elapsed < 5 { -0.72 } else { 0.72 })
+        } else {
+            dir
+        };
+        let origin = if s.id == Ram {
+            (self.px + dir.0 * 17., self.py + dir.1 * 17.)
+        } else {
+            (self.px, self.py)
+        };
+        if s.id == Ram && !line_clear(&self.layout.cover, (self.px, self.py), origin) {
+            return;
+        }
+        let mut hits: Vec<(usize, f32)> = Vec::new();
+        for (n, e) in self.enemies.iter().take(64).enumerate() {
+            if s.hit & (1 << n) != 0 || e.hp <= 0 {
+                continue;
+            }
+            let target = (e.x, e.y);
+            let delta = unit(e.x - origin.0, e.y - origin.1);
+            let notch = delta.0 * aim.0 + delta.1 * aim.1;
+            if s.id == Clamp && notch > 0.93 {
+                continue;
+            }
+            if inside(origin, aim, target, spec.inner, spec.outer, spec.cone)
+                && line_clear(&self.layout.cover, origin, target)
+            {
+                hits.push((n, dist2(e.x - origin.0, e.y - origin.1)));
+            }
+        }
+        if s.id == ChainHook {
+            hits.sort_by(|a, b| a.1.total_cmp(&b.1));
+            hits.truncate(1);
+        }
+        for (n, _) in hits {
+            let e = &self.enemies[n];
+            let boss = guardian(e.kind);
+            let marked = e.marked > 0;
+            let winding = e.windup > 0;
+            let damage = match s.id {
+                RushDrill => 3,
+                Damper => 1 + i16::from(s.bank),
+                ChainHook => 1,
+                Flywheel | FanTooth => 2,
+                Clamp => {
+                    if marked {
+                        5
+                    } else {
+                        2
+                    }
+                }
+                Quencher => {
+                    if winding {
+                        4
+                    } else {
+                        1
+                    }
+                }
+                Ram => 3,
+            };
+            let before = e.hp;
+            self.damage(n, damage);
+            if self.enemies[n].hp >= before {
+                continue;
+            }
+            s.hit |= 1 << n;
+            let e = &mut self.enemies[n];
+            if s.id == ChainHook {
+                s.took_target = true;
+            }
+            if e.hp == 0 || boss {
+                continue;
+            }
+            if s.id == Quencher && winding {
+                e.windup = 0;
+                e.recovery = e.recovery.max(18);
+            }
+            if s.id == Clamp && marked {
+                e.marked = 0;
+            }
+            if matches!(s.id, ChainHook | Ram) {
+                let v = unit(e.x - origin.0, e.y - origin.1);
+                let step = if s.id == ChainHook { -1.8 } else { 1.8 };
+                let radius = e.radius();
+                for _ in 0..5 {
+                    move_body(
+                        &self.layout.cover,
+                        &mut e.x,
+                        &mut e.y,
+                        v.0 * step,
+                        v.1 * step,
+                        radius,
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn inside(
+    origin: (f32, f32),
+    dir: (f32, f32),
+    at: (f32, f32),
+    low: f32,
+    high: f32,
+    cone: f32,
+) -> bool {
+    let v = (at.0 - origin.0, at.1 - origin.1);
+    let d2 = dist2(v.0, v.1);
+    d2 >= low * low
+        && d2 <= high * high
+        && (cone <= -1. || v.0 * dir.0 + v.1 * dir.1 >= d2.sqrt() * cone)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn enemy(x: f32, y: f32) -> Enemy {
+        Enemy {
+            x,
+            y,
+            hp: 40,
+            max_hp: 40,
+            kind: 0,
+            windup: 0,
+            recovery: 0,
+            attack_dir: (0., 0.),
+            marked: 0,
+            cooldown: 0,
+            lunge: 0,
+        }
+    }
+    fn ready() -> Run {
+        let mut run = Run::new();
+        run.mode = Mode::Fight;
+        run.layout.cover.clear();
+        run.enemies.clear();
+        run.px = 175.;
+        run.py = 120.;
+        run.aim = (1., 0.);
+        run
+    }
+    fn swing(run: &mut Run, id: MeleeId) {
+        assert!(run.melee_frame(
+            Some(id),
+            Input {
+                fire: true,
+                ..Input::default()
+            }
+        ));
+        assert_eq!(run.melee.pose().unwrap().phase, Phase::Windup);
+        for _ in 0..id.spec().windup + id.spec().active {
+            run.melee_frame(Some(id), Input::default());
+        }
+    }
+
+    #[test]
+    fn hook_misses_inner_and_cover_then_pulls_only_one_target() {
+        let mut r = ready();
+        r.enemies = vec![
+            enemy(180., 120.),
+            enemy(209., 120.),
+            enemy(226., 120.),
+            enemy(217., 128.),
+        ];
+        r.layout.cover.push(Rect {
+            x: 223,
+            y: 116,
+            w: 4,
+            h: 9,
+        });
+        swing(&mut r, MeleeId::ChainHook);
+        assert_eq!(
+            r.enemies.iter().map(|e| e.hp).collect::<Vec<_>>(),
+            [40, 39, 40, 40]
+        );
+        assert!(r.enemies[1].x < 207.);
+    }
+
+    #[test]
+    fn flywheel_hits_rear_but_not_inner_ring_and_cannot_multi_hit() {
+        let mut r = ready();
+        r.enemies = vec![enemy(182., 120.), enemy(151., 120.), enemy(198., 120.)];
+        swing(&mut r, MeleeId::Flywheel);
+        assert_eq!(
+            r.enemies.iter().map(|e| e.hp).collect::<Vec<_>>(),
+            [40, 38, 38]
+        );
+    }
+
+    #[test]
+    fn clamp_notch_misses_directly_ahead_and_spends_marks() {
+        let mut r = ready();
+        r.enemies = vec![enemy(193., 120.), enemy(181., 104.), enemy(181., 106.)];
+        r.enemies[1].marked = 90;
+        swing(&mut r, MeleeId::Clamp);
+        assert_eq!(
+            r.enemies.iter().map(|e| e.hp).collect::<Vec<_>>(),
+            [40, 40, 38]
+        );
+        assert_eq!(r.enemies[1].marked, 90);
+        let mut r = ready();
+        r.enemies = vec![enemy(187., 107.)];
+        r.enemies[0].marked = 90;
+        swing(&mut r, MeleeId::Clamp);
+        assert_eq!((r.enemies[0].hp, r.enemies[0].marked), (35, 0));
+    }
+
+    #[test]
+    fn quencher_only_cancels_normal_live_windups() {
+        let mut r = ready();
+        r.enemies = vec![enemy(191., 120.), enemy(188., 127.), enemy(190., 112.)];
+        r.enemies[0].windup = 14;
+        r.enemies[2].windup = 15;
+        r.enemies[2].kind = 4;
+        swing(&mut r, MeleeId::Quencher);
+        assert_eq!(
+            (r.enemies[0].hp, r.enemies[0].windup, r.enemies[0].recovery),
+            (36, 0, 18)
+        );
+        assert_eq!(r.enemies[1].hp, 39);
+        assert_eq!(r.enemies[2].windup, 15);
+    }
+
+    #[test]
+    fn fan_has_two_ordered_pulses_and_a_switch_does_not_discard_lockout() {
+        let mut r = ready();
+        r.enemies = vec![enemy(193., 120.), enemy(183., 101.), enemy(183., 138.)];
+        swing(&mut r, MeleeId::FanTooth);
+        assert_eq!(
+            r.enemies.iter().map(|e| e.hp).collect::<Vec<_>>(),
+            [36, 38, 38]
+        );
+        assert!(!r.melee_frame(None, Input::default()));
+        let before = r.stamina;
+        r.melee_frame(
+            Some(MeleeId::Ram),
+            Input {
+                fire: true,
+                ..Input::default()
+            },
+        );
+        assert_eq!(r.stamina, before);
+        assert!(r.melee.pose().is_none());
+    }
+
+    #[test]
+    fn damper_banks_only_incoming_hostile_bolts_before_reply() {
+        let mut r = ready();
+        r.enemies = vec![enemy(195., 120.)];
+        for (x, heading, hostile) in [
+            (192., -1., true),
+            (192., 1., true),
+            (190., -1., false),
+            (163., 1., true),
+        ] {
+            r.friendly(x, 120., (heading, 0.), r.build.stats(), false, false, 0);
+            r.shots.last_mut().unwrap().hostile = hostile;
+        }
+        swing(&mut r, MeleeId::Damper);
+        assert_eq!(r.shots.len(), 3);
+        assert_eq!(r.enemies[0].hp, 38);
+    }
+
+    #[test]
+    fn ram_pushes_outward_without_passage_through_cover() {
+        let mut r = ready();
+        r.enemies = vec![enemy(197., 120.), enemy(191., 137.)];
+        r.layout.cover.push(Rect {
+            x: 208,
+            y: 110,
+            w: 7,
+            h: 19,
+        });
+        swing(&mut r, MeleeId::Ram);
+        assert_eq!(r.enemies[0].hp, 37);
+        assert!(r.enemies[0].x > 198. && r.enemies[0].x < 202.);
+        assert!(r.enemies[1].y > 143.);
+    }
+
+    #[test]
+    fn no_windup_or_damage_at_zero_stamina() {
+        let mut r = ready();
+        r.stamina = 0.;
+        r.enemies = vec![enemy(190., 120.)];
+        assert!(r.melee_frame(
+            Some(MeleeId::RushDrill),
+            Input {
+                fire: true,
+                ..Input::default()
+            }
+        ));
+        assert!(r.melee.pose().is_none());
+        assert_eq!(r.enemies[0].hp, 40);
+        assert_eq!(r.attack_count, 0);
+    }
+}
