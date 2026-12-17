@@ -283,12 +283,15 @@ fn battle_controls(
     enter: bool,
     delta: f64,
 ) -> bool {
-    use KeyCode::*;
     let Some(battle) = p.story_battle.as_ref() else {
         return false;
     };
     let (phase, episode) = (battle.phase, battle.case.episode);
-    if keys.just_pressed(Escape) || phase == StoryPhase::Lost && enter {
+    let pressed = p.controls.snapshot(keys);
+    if pressed.hit(Bind::Mute) {
+        p.muted = !p.muted;
+    }
+    if Controls::cancel(keys) || phase == StoryPhase::Lost && enter {
         leave_battle(p);
         return true;
     }
@@ -298,10 +301,12 @@ fn battle_controls(
         }
         return true;
     }
-    let axis = |plus, minus| keys.pressed(plus) as i8 - keys.pressed(minus) as i8;
+    let axis = |plus, minus| pressed.axis(plus, minus);
     p.run.auto_aim = p.options.auto_aim;
     p.run.show_target = p.options.target_marker;
-    p.pulse.dodge |= keys.any_just_pressed([Space, ShiftLeft, ShiftRight]);
+    p.run.ui_hints = p.options.hints;
+    p.pulse.dodge |= pressed.hit(Bind::Dodge);
+    p.pulse.tool |= pressed.hit(Bind::Tool);
     p.lag += delta.min(0.10);
     while p.lag >= 1. / 60. {
         p.lag -= 1. / 60.;
@@ -309,13 +314,17 @@ fn battle_controls(
         let before = battle.phase;
         let attack = p.run.attack_count;
         let hp = p.run.hp;
+        let tool = std::mem::take(&mut p.pulse.tool);
+        let mech = tool && p.run.mech_interaction_available();
         let input = Input {
-            dx: axis(KeyD, KeyA),
-            dy: axis(KeyS, KeyW),
-            ax: axis(ArrowRight, ArrowLeft),
-            ay: axis(ArrowDown, ArrowUp),
-            fire: keys.any_pressed([KeyJ, KeyX, ControlLeft]),
+            dx: axis(Bind::MoveRight, Bind::MoveLeft),
+            dy: axis(Bind::MoveDown, Bind::MoveUp),
+            ax: axis(Bind::AimRight, Bind::AimLeft),
+            ay: axis(Bind::AimDown, Bind::AimUp),
+            fire: pressed.hit(Bind::Fire),
             dodge: std::mem::take(&mut p.pulse.dodge),
+            tool: tool && !mech,
+            mech,
             ..default()
         };
         battle.step(&mut p.run, input);
