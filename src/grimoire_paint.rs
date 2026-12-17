@@ -208,6 +208,14 @@ fn grimoire(c: &mut Canvas<'_>, h: &Town, school: usize) {
     let page = selected / 5;
     let id = (school * 30 + selected) as u16;
     book(c, h, SCHOOLS[school], tone);
+    c.r(16, 10, 352, 11, DARK);
+    c.fit(
+        "В БОЮ: Q E 1 2 3 / СТРЕЛКИ: ПРИЦЕЛ / O: НАСТРОЙКИ",
+        22,
+        12,
+        56,
+        ICE,
+    );
     c.fit(
         &format!("ЧАРЫ {}-{} / 30", page * 5 + 1, page * 5 + 5),
         25,
@@ -328,7 +336,11 @@ fn grimoire(c: &mut Canvas<'_>, h: &Town, school: usize) {
             ICE,
         );
         c.fit(
-            &format!("КД {:.1} С", s.cooldown as f32 / 60.),
+            &format!(
+                "ПАУЗА {:.1} С / ЗОНА {}",
+                s.cooldown as f32 / 60.,
+                s.radius as u32
+            ),
             220,
             153,
             23,
