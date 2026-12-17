@@ -43,6 +43,8 @@ use sparkshaft::{
 };
 use std::path::PathBuf;
 use std::time::Duration;
+#[path = "guardian_desk_runtime.rs"]
+mod guardian_desk_runtime;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StartScope {
@@ -54,6 +56,7 @@ enum StartScope {
 struct ArenaPlay {
     data_root: Option<PathBuf>,
     run: Run,
+    guardian_desk: guardian_desk_runtime::Session,
     file: Option<PathBuf>,
     profile_file: Option<PathBuf>,
     town: Town,
@@ -535,6 +538,7 @@ fn start_full_game(p: &mut ArenaPlay) -> std::io::Result<()> {
     let dir = crate::save_slots::start(base, &checkpoint(&run))?;
     p.file = Some(dir.join(crate::save_slots::ARENA));
     p.profile_file = Some(dir.join(crate::save_slots::TOWN));
+    p.guardian_desk = guardian_desk_runtime::Session::load(p.file.as_deref(), false);
     p.town = Town::default();
     p.story = StoryAct::default();
     p.relay = Relay::default();
@@ -1487,9 +1491,14 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         echo_done,
         outpost_done: echo_done && completed(Episode::Outpost),
     };
+    let guardian_desk = guardian_desk_runtime::Session::load(
+        file.as_deref(),
+        town.hero.has_campaign_clear() || town.profile.plot_depth() >= 2,
+    );
     Ok(ArenaPlay {
         data_root,
         run: Run::new(),
+        guardian_desk,
         file,
         profile_file,
         story,
@@ -1561,7 +1570,7 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
 pub fn run(args: &[String]) {
     if args.iter().any(|a| a == "--help") {
         println!(
-            "Искрошахта · Подземные узлы\nWASD движение | стрелки прицел | J огонь с автоприцелом | Space рывок | Tab/R оружие | Q E 1 2 3 способности\nEnter в город | F говорить / верстак | V аптечка | G снаряжение | L стойка / Y ближний бой / P стенд пар | O настройки, C клавиши\n--classic: платформенный режим 0.2 | --arena-render-smoke / --town-render-smoke / --descent-render-smoke / --arcade-render-smoke / --permits-render-smoke / --inventory-render-smoke / --update-render-smoke / --pairs-render-smoke / --story-acts-render-smoke: автопрогон"
+            "Искрошахта · Подземные узлы\nWASD движение | стрелки прицел | J огонь с автоприцелом | Space рывок | Tab/R оружие | Q E 1 2 3 способности\nEnter в город | F говорить / верстак | V аптечка | G снаряжение | L стойка / Y ближний бой / P стенд пар | N диспетчерская в посёлке | O настройки, C клавиши\n--classic: платформенный режим 0.2 | --arena-render-smoke / --town-render-smoke / --descent-render-smoke / --arcade-render-smoke / --permits-render-smoke / --inventory-render-smoke / --update-render-smoke / --pairs-render-smoke / --story-acts-render-smoke: автопрогон"
         );
         return;
     }
@@ -1945,6 +1954,9 @@ fn update(
                 p.difficulty_open = None;
             }
         }
+        return;
+    }
+    if guardian_desk_runtime::route(&mut p, &keys, time.delta_secs_f64(), enter) {
         return;
     }
     if pair_setup::controls(
@@ -2354,6 +2366,10 @@ fn update(
         let old_mech_cd = p.run.mech_wave_cd;
         let empty_before = p.run.fusion.slots.iter().any(Option::is_none);
         p.run.step(i);
+        {
+            let p = &mut *p;
+            p.guardian_desk.observe_clear(&p.run, before);
+        }
         if observe_roster(&mut p, i.dx != 0 || i.dy != 0) {
             return;
         }
@@ -3224,8 +3240,15 @@ fn compose(
                 );
             }
             Panel::Settings
+        } else if guardian_desk_runtime::paint(out, &p) {
+            if p.guardian_desk.arena().is_some() {
+                Panel::Arena
+            } else {
+                Panel::Town
+            }
         } else if p.home {
             town_paint::paint(out, &p.town);
+            guardian_desk_runtime::sign(out, &p);
             if p.town.magic_menu {
                 Panel::Grimoire
             } else {
@@ -3274,7 +3297,11 @@ fn compose(
         );
         if let Some(guide) = &p.field_guide {
             crate::field_guide::paint(out, guide);
-        } else if !p.settings_open && p.difficulty_open.is_none() {
+        } else if !p.settings_open
+            && p.difficulty_open.is_none()
+            && p.guardian_desk.arena().is_none()
+            && !p.guardian_desk.open
+        {
             field_loadout::paint(out, &p);
             melee_depot::paint(out, &p);
             pair_setup::paint(out, &p);

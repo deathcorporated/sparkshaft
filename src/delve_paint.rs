@@ -1682,6 +1682,13 @@ pub fn paint_adjusted(out: &mut [u8], r: &Run, reduced: bool) {
         world_fixtures(&mut c, r, reduced);
         world_contour(&mut c, r);
     }
+    if let Some(cue) = r.extra_guardians.cue() {
+        crate::extra_guardians_paint::telegraph(c.0, cue, &r.layout.cover, reduced);
+    } else if let Some(cue) = r.guardian_wave_b_trial.and_then(|t| t.cue) {
+        crate::guardian_wave_b_paint::cue(c.0, cue, &r.layout.cover, reduced);
+    } else if let Some(cue) = r.guardian_wave_c_trial.and_then(|t| t.cue) {
+        crate::guardian_wave_c_paint::telegraph(c.0, cue, &r.layout.cover, reduced);
+    }
     for e in &r.enemies {
         if e.hp > 0 && e.windup > 0 {
             telegraph(
@@ -1729,7 +1736,40 @@ pub fn paint_adjusted(out: &mut [u8], r: &Run, reduced: bool) {
             continue;
         }
         let (x, y) = (e.x as i32, e.y as i32);
-        if e.kind >= 5 {
+        if std::ptr::eq(e, &r.enemies[0])
+            && r.guardian_trial.is_some()
+            && crate::hi_canvas::is_native(c.0)
+        {
+            let trial = r.guardian_trial.unwrap();
+            let phase = r
+                .extra_guardians
+                .cue()
+                .map_or(sparkshaft::delve::extra_guardians::Phase::Tell, |q| q.phase);
+            crate::extra_guardians_paint::draw_guardian(
+                c.0,
+                trial.id.guardian(),
+                (e.x, e.y),
+                phase,
+            );
+        } else if std::ptr::eq(e, &r.enemies[0])
+            && r.guardian_wave_b_trial.is_some()
+            && crate::hi_canvas::is_native(c.0)
+        {
+            let trial = r.guardian_wave_b_trial.unwrap();
+            let phase = trial
+                .cue
+                .map_or(sparkshaft::delve::guardian_wave_b::Phase::Tell, |q| q.phase);
+            crate::guardian_wave_b_paint::boss(c.0, trial.id, (e.x, e.y), phase, reduced);
+        } else if std::ptr::eq(e, &r.enemies[0])
+            && r.guardian_wave_c_trial.is_some()
+            && crate::hi_canvas::is_native(c.0)
+        {
+            let trial = r.guardian_wave_c_trial.unwrap();
+            let phase = trial
+                .cue
+                .map_or(sparkshaft::delve::guardian_wave_c::Phase::Tell, |q| q.phase);
+            crate::guardian_wave_c_paint::boss(c.0, trial.id, (e.x, e.y), phase, reduced);
+        } else if e.kind >= 5 {
             crate::bestiary_paint::draw(
                 c.0,
                 e.kind,

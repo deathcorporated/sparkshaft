@@ -106,6 +106,10 @@ pub enum MenuAction {
     Start(GuardianC),
 }
 impl DeskC {
+    pub fn visual_cursor(mut self, other: Self) -> Self {
+        self.cursor = other.cursor;
+        self
+    }
     pub fn selected(self) -> GuardianC {
         GuardianC::ALL[self.cursor]
     }
