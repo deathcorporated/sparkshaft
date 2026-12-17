@@ -162,6 +162,20 @@ impl Canvas<'_> {
         }
     }
     fn plate(&mut self, x: i32, y: i32, w: i32, h: i32, col: C) {
+        if w >= 100 && h >= 65 && crate::hi_canvas::is_native(self.0) {
+            self.r(x - 3, y + 3, w + 5, h + 2, INK);
+            self.r(x, y, w, h, col);
+            self.r(x + 1, y + 1, w - 2, h - 2, 0x151d27);
+            self.r(x + 2, y + 2, w - 4, h - 4, 0x202c3b);
+            font::brushed_face(self.0, x + 2, y + 2, w - 4, h - 4, 0x202c3b);
+            font::seam(self.0, x, y, w, h, 0xe7b286, 0x6a483d);
+            for u in [x + 5, x + w - 6] {
+                for v in [y + 5, y + h - 6] {
+                    font::bolt(self.0, u, v);
+                }
+            }
+            return;
+        }
         self.r(x - 3, y + 3, w + 5, h + 2, INK);
         self.r(x, y, w, h, DARK);
         self.border(x, y, w, h, col);
@@ -605,7 +619,7 @@ fn smith(c: &mut Canvas<'_>, r: &Run, reduced: bool) {
             if r.bench_burst > 35 {
                 "ДАВЛЕНИЕ РАСТЁТ"
             } else {
-                "КОРПУС РАСПАЛСЯ"
+                "КОРПУС РАЗЛЕТЕЛСЯ"
             },
             160,
             112,
@@ -665,7 +679,7 @@ fn smith(c: &mut Canvas<'_>, r: &Run, reduced: bool) {
                 },
             );
             if !ready[i] {
-                c.t("×", 343, y, 1, RED);
+                c.t("X", 343, y, 1, RED);
             }
         }
     }
@@ -697,7 +711,7 @@ fn smith(c: &mut Canvas<'_>, r: &Run, reduced: bool) {
         1 => "СОБРАНО",
         2 => "НУЖНА РЕЛИКВИЯ",
         3 => "НЕ ХВАТАЕТ ДЕТАЛИ. ЗАРЯД НЕ ПОТРАЧЕН.",
-        _ if r.bench_cursor == 0 => "ОСНОВА ОСТАНЕТСЯ. ДОНОР ОТДАСТ ПАТТЕРН И РЕЛИКВИИ.",
+        _ if r.bench_cursor == 0 => "ОСНОВА ОСТАНЕТСЯ. ДОНОР ДОБАВИТ ЗАЛП И РЕЛИКВИИ.",
         _ => "РЕЛИКВИЯ ДОБАВЛЯЕТСЯ К ОСНОВЕ, НЕ ЗАМЕНЯЯ ДРУГИЕ.",
     };
     gun_model(r, None).rail(c.0, 41, 151);

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 use crate::{
-    hi_canvas,
-    delve_paint, town_paint,
+    delve_paint, hi_canvas, town_paint,
     town_runtime::{Action as TownAction, Keys as TownKeys, Town},
 };
 use bevy::{
@@ -13,7 +12,10 @@ use bevy::{
         render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages},
         view::screenshot::{Screenshot, save_to_disk},
     },
-    window::{ExitCondition, Monitor, MonitorSelection, PrimaryMonitor, PrimaryWindow, WindowMode, WindowResolution},
+    window::{
+        ExitCondition, Monitor, MonitorSelection, PrimaryMonitor, PrimaryWindow, WindowMode,
+        WindowResolution,
+    },
     winit::WinitPlugin,
 };
 use sparkshaft::{
@@ -855,7 +857,9 @@ pub fn run(args: &[String]) {
     } else {
         app.add_plugins(plugins);
     }
-    if !smoke { app.add_systems(Update, choose_pixel_window); }
+    if !smoke {
+        app.add_systems(Update, choose_pixel_window);
+    }
     app.insert_resource(play)
         .add_systems(Startup, setup)
         .add_systems(Update, (update, compose).chain());
@@ -864,12 +868,26 @@ pub fn run(args: &[String]) {
     app.run();
 }
 
-fn choose_pixel_window(monitors: Query<&Monitor, With<PrimaryMonitor>>, mut windows: Query<&mut Window, With<PrimaryWindow>>, mut chosen: Local<bool>) {
-    if *chosen { return; }
-    let (Ok(monitor), Ok(mut window)) = (monitors.single(), windows.single_mut()) else { return; };
-    if window.mode != WindowMode::Windowed { return; }
-    let scale = (monitor.physical_width.saturating_sub(24) / 384).min(monitor.physical_height.saturating_sub(72) / 216).clamp(1, hi_canvas::SCALE as u32);
-    window.resolution.set_physical_resolution(384 * scale, 216 * scale);
+fn choose_pixel_window(
+    monitors: Query<&Monitor, With<PrimaryMonitor>>,
+    mut windows: Query<&mut Window, With<PrimaryWindow>>,
+    mut chosen: Local<bool>,
+) {
+    if *chosen {
+        return;
+    }
+    let (Ok(monitor), Ok(mut window)) = (monitors.single(), windows.single_mut()) else {
+        return;
+    };
+    if window.mode != WindowMode::Windowed {
+        return;
+    }
+    let scale = (monitor.physical_width.saturating_sub(24) / 384)
+        .min(monitor.physical_height.saturating_sub(72) / 216)
+        .clamp(1, hi_canvas::SCALE as u32);
+    window
+        .resolution
+        .set_physical_resolution(384 * scale, 216 * scale);
     *chosen = true;
 }
 
@@ -902,7 +920,12 @@ fn setup(mut cmd: Commands, mut images: ResMut<Assets<Image>>, play: Res<ArenaPl
         ))
         .id();
     let target = if play.smoke {
-        let mut i = Image::new_target_texture(hi_canvas::WIDTH as u32, hi_canvas::HEIGHT as u32, TextureFormat::Rgba8UnormSrgb, None);
+        let mut i = Image::new_target_texture(
+            hi_canvas::WIDTH as u32,
+            hi_canvas::HEIGHT as u32,
+            TextureFormat::Rgba8UnormSrgb,
+            None,
+        );
         i.texture_descriptor.usage |= TextureUsages::COPY_SRC;
         let h = images.add(i);
         cmd.entity(camera)
@@ -2052,7 +2075,12 @@ fn smoke(p: &mut ArenaPlay, exit: &mut MessageWriter<AppExit>) {
 }
 
 #[derive(Default)]
-struct FrameStats { count: u32, sum: Duration, longest: Duration }
+struct FrameStats {
+    first: Option<std::time::Instant>,
+    count: u32,
+    sum: Duration,
+    longest: Duration,
+}
 
 fn compose(
     mut cmd: Commands,
@@ -2105,11 +2133,18 @@ fn compose(
     }
     if let Some(started) = started {
         let elapsed = started.elapsed();
+        let first = *timings.first.get_or_insert(started);
         timings.count += 1;
         timings.sum += elapsed;
         timings.longest = timings.longest.max(elapsed);
         if timings.count.is_multiple_of(60) {
-            eprintln!("Native CPU paint {:0.2} ms avg, {:0.2} ms max ({} frames; GPU upload/present excluded)",timings.sum.as_secs_f64()*1000./f64::from(timings.count), timings.longest.as_secs_f64()*1000.,timings.count);
+            let paint_avg = timings.sum.as_secs_f64() * 1000. / f64::from(timings.count);
+            let paint_max = timings.longest.as_secs_f64() * 1000.;
+            let hz = f64::from(timings.count - 1) / started.duration_since(first).as_secs_f64();
+            eprintln!(
+                "Offscreen submit {hz:.1} frames/s (60 cap; no display present), CPU paint {paint_avg:.2} ms avg, {paint_max:.2} ms max ({} frames)",
+                timings.count
+            );
         }
     }
     if let (Some(file), Some(target)) = (p.shot, &s.target) {
