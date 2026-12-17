@@ -68,6 +68,7 @@ struct ArenaPlay {
     field_guide: Option<crate::field_guide::Guide>,
     settings_selected: usize,
     arcade_smoke: bool,
+    permits_smoke: bool,
     aim_smoke: bool,
     feedback_smoke: bool,
     grimoire_smoke: bool,
@@ -907,9 +908,11 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
     let grimoire_smoke = args.iter().any(|a| a == "--grimoire-render-smoke");
     let aim_smoke = args.iter().any(|a| a == "--aim-render-smoke");
     let arcade_smoke = args.iter().any(|a| a == "--arcade-render-smoke");
+    let permits_smoke = args.iter().any(|a| a == "--permits-render-smoke");
     let feedback_smoke = args.iter().any(|a| a == "--feedback-render-smoke");
     let smoke = feedback_smoke
         || arcade_smoke
+        || permits_smoke
         || aim_smoke
         || town_smoke
         || descent_smoke
@@ -1021,6 +1024,7 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         settings_selected: 0,
         grimoire_smoke,
         arcade_smoke,
+        permits_smoke,
         aim_smoke,
         feedback_smoke,
         home_pulse: TownKeys::default(),
@@ -1057,7 +1061,7 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
 pub fn run(args: &[String]) {
     if args.iter().any(|a| a == "--help") {
         println!(
-            "Искрошахта · Подземные узлы\nWASD движение | стрелки прицел | J огонь с автоприцелом | Space рывок | Tab/R оружие | Q E 1 2 3 способности\nEnter в город | F говорить / верстак | V аптечка | G снаряжение | H домой из паузы | K справочник | M звук\n--classic: платформенный режим 0.2 | --arena-render-smoke / --town-render-smoke / --descent-render-smoke / --arcade-render-smoke: автопрогон"
+            "Искрошахта · Подземные узлы\nWASD движение | стрелки прицел | J огонь с автоприцелом | Space рывок | Tab/R оружие | Q E 1 2 3 способности\nEnter в город | F говорить / верстак | V аптечка | G снаряжение | H домой из паузы | K справочник | M звук\n--classic: платформенный режим 0.2 | --arena-render-smoke / --town-render-smoke / --descent-render-smoke / --arcade-render-smoke / --permits-render-smoke: автопрогон"
         );
         return;
     }
@@ -1192,7 +1196,9 @@ fn update(
     p.shot = None;
     p.cues.clear();
     if p.smoke {
-        if p.arcade_smoke {
+        if p.permits_smoke {
+            permits_smoke::advance(&mut p, &mut exit);
+        } else if p.arcade_smoke {
             arcade_smoke::advance(&mut p, &mut exit);
         } else if p.feedback_smoke {
             smoke_feedback(&mut p, &mut exit);
@@ -2431,7 +2437,7 @@ fn compose(
             delve_paint::paint_adjusted(out, &p.run, p.options.reduced);
             Panel::Arena
         };
-        if (!p.smoke || p.feedback_smoke) && !p.settings_open {
+        if (!p.smoke || p.feedback_smoke || p.permits_smoke) && !p.settings_open {
             if let Some(scope) = p.difficulty_open {
                 crate::feedback_menu::difficulty(
                     out,
@@ -2809,3 +2815,6 @@ mod progression_controls_qa;
 
 #[path = "field_loadout.rs"]
 mod field_loadout;
+
+#[path = "permits_smoke.rs"]
+mod permits_smoke;

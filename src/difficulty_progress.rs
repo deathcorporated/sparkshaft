@@ -77,7 +77,7 @@ impl DifficultyProgress {
             _ => return None,
         };
         let all = cleared | resumed_clears | u16::from(legacy_bridge);
-        let prefix = (1u32 << (u16::BITS - cleared.leading_zeros())) as u16 - 1;
+        let prefix = ((1u32 << (u16::BITS - cleared.leading_zeros())) - 1) as u16;
         if all & !Self::VALID != 0
             || (all & prefix) != prefix
             || cleared & resumed_clears != 0
