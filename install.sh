@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
 set -euo pipefail
 
-version=0.8.1
-sha256=f8678455d9d4b53d889e62050ea85c16bd04a3044e5c9d3c134f079cb20fd7d9
+version=0.9.0
+sha256=897ecf5936df4a561267ec9b37d2bb0494e2cbd6749d362ba00cd2886182e355
 base="sparkshaft-${version}-linux-x86_64"
-url="https://github.com/deathcorporated/sparkshaft/releases/download/v${version}/${base}.tar.xz"
+url="https://github.com/deathcorporated/sparkshaft/releases/download/v${version}/${base}.tar.xz?download=1"
 
 if [[ ${1:-} == --help && $# == 1 ]]; then
     printf '%s\n' 'Install Искрошахта for the current Linux x86_64 user without sudo.' \
