@@ -200,6 +200,10 @@ fn code(x: i32, y: i32, z: usize) -> u32 {
     (k ^ (k >> 13)).wrapping_mul(0x136951b5) ^ (k >> 7)
 }
 fn gate(c: &mut Canvas<'_>, x: i32, y: i32, open: bool, col: C, t: u32) {
+    if crate::hi_canvas::is_native(c.0) {
+        crate::hi_environment::door(c.0, x, y, col, open, t, false);
+        return;
+    }
     c.r(x - 20, y + 13, 40, 4, INK);
     c.r(x - 17, y, 34, 14, 0x45323a);
     c.r(x - 15, y, 30, 3, 0x8c665e);
@@ -226,6 +230,13 @@ fn gate(c: &mut Canvas<'_>, x: i32, y: i32, open: bool, col: C, t: u32) {
     }
 }
 fn terrain(c: &mut Canvas<'_>, zone: usize, room: usize, t: u32, open: Option<bool>) {
+    if crate::hi_canvas::is_native(c.0) {
+        crate::hi_environment::arena(c.0, zone, room);
+        if let Some(open) = open {
+            gate(c, 192, 46, open, if open { ICE } else { RED }, t);
+        }
+        return;
+    }
     let [base, tile, soil, wall, face, metal, lamp] = THEMES[zone];
     c.r(0, 0, W, H, INK);
     c.r(4, 48, 376, 164, wall);
@@ -606,14 +617,25 @@ fn smith(c: &mut Canvas<'_>, r: &Run, reduced: bool) {
     } else {
         r.bench_burst
     };
-    crate::forge_bench_art::draw(
-        c.0,
-        82,
-        122,
-        remaining,
-        if reduced { 0 } else { r.tick },
-        pulse,
-    );
+    if crate::hi_canvas::is_native(c.0) {
+        crate::hi_environment::workbench(
+            c.0,
+            82,
+            122,
+            remaining,
+            if reduced { 0 } else { r.tick },
+            pulse,
+        );
+    } else {
+        crate::forge_bench_art::draw(
+            c.0,
+            82,
+            122,
+            remaining,
+            if reduced { 0 } else { r.tick },
+            pulse,
+        );
+    }
     if r.bench_burst > 0 {
         c.t(
             if r.bench_burst > 35 {
@@ -896,24 +918,28 @@ fn hazard_tiles(c: &mut Canvas<'_>, r: &Run) {
 fn arena_props(c: &mut Canvas<'_>, r: &Run) {
     for p in &r.props {
         let (x, y) = (p.x.round() as i32, p.y.round() as i32);
-        c.r(x - 8, y + 5, 16, 3, 0x201822);
-        if p.spent {
-            c.r(x - 7, y + 3, 14, 3, 0x574155);
-            c.r(x - 2, y + 2, 4, 2, 0x91685c);
-        } else if p.kind == 0 {
-            c.r(x - 5, y - 7, 10, 14, INK);
-            c.r(x - 4, y - 6, 8, 12, 0xa0403c);
-            c.r(x - 3, y - 5, 2, 10, 0xe87555);
-            c.r(x - 5, y - 4, 10, 1, GOLD);
-            c.r(x - 5, y + 3, 10, 1, 0x60303a);
-            c.t("!", x - 2, y - 3, 1, PAPER);
+        if crate::hi_canvas::is_native(c.0) {
+            crate::hi_environment::prop(c.0, x, y, p.kind, p.spent, p.fuse > 0);
         } else {
-            c.r(x - 7, y - 4, 14, 8, INK);
-            c.r(x - 6, y - 3, 12, 6, 0x4e8d89);
-            c.r(x - 7, y - 2, 2, 4, PAPER);
-            c.r(x + 5, y - 2, 2, 4, PAPER);
-            c.circle(x, y - 5, 4, ICE, false);
-            c.r(x - 1, y - 8, 2, 7, ICE);
+            c.r(x - 8, y + 5, 16, 3, 0x201822);
+            if p.spent {
+                c.r(x - 7, y + 3, 14, 3, 0x574155);
+                c.r(x - 2, y + 2, 4, 2, 0x91685c);
+            } else if p.kind == 0 {
+                c.r(x - 5, y - 7, 10, 14, INK);
+                c.r(x - 4, y - 6, 8, 12, 0xa0403c);
+                c.r(x - 3, y - 5, 2, 10, 0xe87555);
+                c.r(x - 5, y - 4, 10, 1, GOLD);
+                c.r(x - 5, y + 3, 10, 1, 0x60303a);
+                c.t("!", x - 2, y - 3, 1, PAPER);
+            } else {
+                c.r(x - 7, y - 4, 14, 8, INK);
+                c.r(x - 6, y - 3, 12, 6, 0x4e8d89);
+                c.r(x - 7, y - 2, 2, 4, PAPER);
+                c.r(x + 5, y - 2, 2, 4, PAPER);
+                c.circle(x, y - 5, 4, ICE, false);
+                c.r(x - 1, y - 8, 2, 7, ICE);
+            }
         }
         if p.fuse > 0 && !p.spent {
             let (radius, col) = if p.kind == 0 { (44, RED) } else { (54, ICE) };
@@ -937,14 +963,25 @@ fn world_fixtures(c: &mut Canvas<'_>, r: &Run, reduced: bool) {
     if r.forge_available() {
         let (x, y) = r.bench_spot();
         let remaining = 3u8.saturating_sub(r.fusion.spent_at(r.room + 1).unwrap_or(0));
-        crate::forge_bench_art::draw(
-            c.0,
-            x as i32,
-            y as i32,
-            remaining,
-            if reduced { 0 } else { r.tick },
-            0,
-        );
+        if crate::hi_canvas::is_native(c.0) {
+            crate::hi_environment::workbench(
+                c.0,
+                x as i32,
+                y as i32,
+                remaining,
+                if reduced { 0 } else { r.tick },
+                0,
+            );
+        } else {
+            crate::forge_bench_art::draw(
+                c.0,
+                x as i32,
+                y as i32,
+                remaining,
+                if reduced { 0 } else { r.tick },
+                0,
+            );
+        }
         world_label(
             c,
             x as i32,
@@ -962,18 +999,22 @@ fn world_fixtures(c: &mut Canvas<'_>, r: &Run, reduced: bool) {
     if r.has_case() {
         let (x, y) = r.case_spot();
         let (xx, yy) = (x as i32, y as i32);
-        c.r(xx - 13, yy + 5, 26, 4, INK);
-        c.plate(
-            xx - 12,
-            yy - 8,
-            24,
-            16,
-            if r.case_taken { MUTE } else { ICE },
-        );
-        c.r(xx - 12, yy - 1, 24, 1, INK);
-        c.r(xx - 2, yy - 3, 4, 5, if r.case_taken { INK } else { GOLD });
-        if r.case_taken {
-            c.r(xx - 9, yy - 5, 18, 5, INK);
+        if crate::hi_canvas::is_native(c.0) {
+            crate::hi_environment::chest(c.0, xx, yy, r.case_taken, false);
+        } else {
+            c.r(xx - 13, yy + 5, 26, 4, INK);
+            c.plate(
+                xx - 12,
+                yy - 8,
+                24,
+                16,
+                if r.case_taken { MUTE } else { ICE },
+            );
+            c.r(xx - 12, yy - 1, 24, 1, INK);
+            c.r(xx - 2, yy - 3, 4, 5, if r.case_taken { INK } else { GOLD });
+            if r.case_taken {
+                c.r(xx - 9, yy - 5, 18, 5, INK);
+            }
         }
         world_label(
             c,
@@ -992,9 +1033,13 @@ fn world_fixtures(c: &mut Canvas<'_>, r: &Run, reduced: bool) {
     if r.fusion.slots.iter().any(Option::is_none) {
         let (x, y) = r.crate_spot();
         let (xx, yy) = (x as i32, y as i32);
-        c.plate(xx - 11, yy - 7, 22, 14, GOLD);
-        c.line((xx - 8, yy + 4), (xx + 8, yy - 4), 0x946753, false);
-        c.r(xx - 4, yy, 8, 2, GOLD);
+        if crate::hi_canvas::is_native(c.0) {
+            crate::hi_environment::chest(c.0, xx, yy, false, true);
+        } else {
+            c.plate(xx - 11, yy - 7, 22, 14, GOLD);
+            c.line((xx - 8, yy + 4), (xx + 8, yy - 4), 0x946753, false);
+            c.r(xx - 4, yy, 8, 2, GOLD);
+        }
         world_label(
             c,
             xx,
@@ -1028,17 +1073,29 @@ fn world_doors(c: &mut Canvas<'_>, r: &Run, reduced: bool) {
     for d in r.room_doors() {
         let (x, y) = (d.x.round() as i32, d.y.round() as i32);
         let here = nearest.is_some_and(|n| n.route == d.route);
-        gate(
-            c,
-            x,
-            y - 10,
-            true,
-            d.color,
-            if reduced { 0 } else { r.tick },
-        );
-        if d.route == 3 {
-            for (i, col) in [RED, GOLD, ICE, 0x82b9ff, VIOLET].into_iter().enumerate() {
-                c.r(x - 15 + i as i32 * 6, y - 10, 6, 2, col);
+        if crate::hi_canvas::is_native(c.0) {
+            crate::hi_environment::door(
+                c.0,
+                x,
+                y - 10,
+                d.color,
+                true,
+                if reduced { 0 } else { r.tick },
+                d.route == 3,
+            );
+        } else {
+            gate(
+                c,
+                x,
+                y - 10,
+                true,
+                d.color,
+                if reduced { 0 } else { r.tick },
+            );
+            if d.route == 3 {
+                for (i, col) in [RED, GOLD, ICE, 0x82b9ff, VIOLET].into_iter().enumerate() {
+                    c.r(x - 15 + i as i32 * 6, y - 10, 6, 2, col);
+                }
             }
         }
         let label_y = if y > 172 { y - 25 } else { y + 9 };
@@ -1385,7 +1442,11 @@ pub fn paint_adjusted(out: &mut [u8], r: &Run, reduced: bool) {
     );
     hazard_tiles(&mut c, r);
     for (n, b) in r.layout.cover.iter().enumerate() {
-        cover(&mut c, b, zone, n);
+        if crate::hi_canvas::is_native(c.0) {
+            crate::hi_environment::cover(c.0, b, zone, n, r.room);
+        } else {
+            cover(&mut c, b, zone, n);
+        }
     }
     arena_props(&mut c, r);
     if matches!(r.mode, Mode::Fork) && r.run_seed != 0 && !r.bench_ui {

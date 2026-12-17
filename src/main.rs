@@ -12,6 +12,7 @@ mod grimoire_paint;
 mod gun_texture;
 mod hi_actors;
 mod hi_canvas;
+mod hi_environment;
 mod options_paint;
 mod paint;
 mod pixel;

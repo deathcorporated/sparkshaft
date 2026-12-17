@@ -331,54 +331,61 @@ fn sprite(c: &mut Canvas<'_>, i: usize, x: i32, y: i32, tick: u32, player: bool)
 }
 
 fn station_screen(c: &mut Canvas<'_>, h: &Town) {
-    c.r(0, 0, W, H, 0x211c28);
-    // Riveted masonry above a continuous open floor; brass conduits frame both rows.
-    for y in (28..195).step_by(9) {
-        for x in (11..379).step_by(17) {
-            let v = noise(x, y) % 4;
-            c.r(
-                x - (y % 2) * 7,
-                y,
-                16,
-                8,
-                [0x342c36, 0x362e38, 0x393038, 0x373035][v as usize],
-            );
-            if v == 2 {
-                c.p(x + 3, y + 1, 0x4a3b3d);
-                c.p(x + 4, y + 1, 0x4a3b3d);
+    let native = crate::hi_canvas::is_native(c.0);
+    if native {
+        crate::hi_environment::town(c.0);
+    } else {
+        c.r(0, 0, W, H, 0x211c28);
+        // Riveted masonry above a continuous open floor; brass conduits frame both rows.
+        for y in (28..195).step_by(9) {
+            for x in (11..379).step_by(17) {
+                let v = noise(x, y) % 4;
+                c.r(
+                    x - (y % 2) * 7,
+                    y,
+                    16,
+                    8,
+                    [0x342c36, 0x362e38, 0x393038, 0x373035][v as usize],
+                );
+                if v == 2 {
+                    c.p(x + 3, y + 1, 0x4a3b3d);
+                    c.p(x + 4, y + 1, 0x4a3b3d);
+                }
             }
         }
-    }
-    for y in [28, 99, 166] {
-        c.r(4, y, 376, 2, 0x5c4a4b);
-        c.r(6, y + 2, 372, 5, 0x4b3b40);
-        c.r(10, y + 6, 364, 1, 0xa67658);
-        for x in (14..378).step_by(24) {
-            rivet(c, x, y + 3);
+        for y in [28, 99, 166] {
+            c.r(4, y, 376, 2, 0x5c4a4b);
+            c.r(6, y + 2, 372, 5, 0x4b3b40);
+            c.r(10, y + 6, 364, 1, 0xa67658);
+            for x in (14..378).step_by(24) {
+                rivet(c, x, y + 3);
+            }
         }
-    }
-    for x in [9, 104, 192, 278, 373] {
-        c.r(x, 30, 4, 162, 0x342833);
-        c.r(x, 32, 1, 156, 0x755347);
-        for y in [33, 92, 114, 159, 182] {
-            c.r(x - 1, y, 6, 3, 0x9a6d54);
-            c.p(x, y, 0xc38963);
+        for x in [9, 104, 192, 278, 373] {
+            c.r(x, 30, 4, 162, 0x342833);
+            c.r(x, 32, 1, 156, 0x755347);
+            for y in [33, 92, 114, 159, 182] {
+                c.r(x - 1, y, 6, 3, 0x9a6d54);
+                c.p(x, y, 0xc38963);
+            }
         }
-    }
-    for y in [108, 174, 189] {
-        c.r(15, y, 355, 1, 0x504047);
-        for x in (18..370).step_by(11) {
-            c.r(x, y + 3, 4, 1, 0x514246);
+        for y in [108, 174, 189] {
+            c.r(15, y, 355, 1, 0x504047);
+            for x in (18..370).step_by(11) {
+                c.r(x, y + 3, 4, 1, 0x514246);
+            }
         }
-    }
-    // Left-to-right central track with brass crossing buttons; every NPC has a nameplate.
-    for x in (16..374).step_by(14) {
-        c.r(x, 112, 3, 1, 0x936b52);
-        c.r(x + 1, 113, 1, 1, 0x826149);
+        // Left-to-right central track with brass crossing buttons; every NPC has a nameplate.
+        for x in (16..374).step_by(14) {
+            c.r(x, 112, 3, 1, 0x936b52);
+            c.r(x + 1, 113, 1, 1, 0x826149);
+        }
     }
     for (i, n) in NPCS.iter().enumerate() {
         let active = h.near == Some(i);
-        place(c, i, n.x, n.y, active, h.tick);
+        if !native {
+            place(c, i, n.x, n.y, active, h.tick);
+        }
         if active {
             c.circle(n.x, n.y - 1, 12, 0xb9855f, true);
             c.p(n.x, n.y - 20, GOLD);
