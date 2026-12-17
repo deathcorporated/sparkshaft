@@ -589,16 +589,16 @@ fn portrait(
                 gem,
             );
         }
-        Effect::Push | Effect::Pull => {
-            let inward = model.primary == Effect::Pull;
-            e.path(&[(40, 42), (55, 55), (40, 68)], 3, main);
-            e.path(&[(55, 42), (70, 55), (55, 68)], 3, gem);
-            if inward {
-                e.path(&[(74, 36), (78, 36), (78, 74), (74, 74)], 2, main);
-            } else {
-                e.path(&[(33, 39), (30, 55), (33, 71)], 2, sh);
-                e.path(&[(64, 42), (79, 55), (64, 68)], 1, main);
-            }
+        Effect::Push => {
+            e.path(&[(54, 42), (39, 55), (54, 68)], 3, main);
+            e.path(&[(58, 42), (73, 55), (58, 68)], 3, gem);
+            e.path(&[(43, 55), (32, 55)], 1, main);
+            e.path(&[(69, 55), (80, 55)], 1, gem);
+        }
+        Effect::Pull => {
+            e.path(&[(36, 43), (48, 55), (36, 67)], 3, main);
+            e.path(&[(76, 43), (64, 55), (76, 67)], 3, gem);
+            jewel(&mut e, 56, 55, 4, sh);
         }
         Effect::Echo => {
             e.path(
