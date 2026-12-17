@@ -515,6 +515,29 @@ mod tests {
         assert_eq!(ids.len(), 30);
     }
     #[test]
+    fn native_parts_have_quarter_pixel_detail_and_distinct_silhouettes() {
+        let mut seen = HashSet::new();
+        let stride = 1536 * 4;
+        let mut out = vec![0; stride * 864];
+        for id in 0..SPECS.len() {
+            out.fill(0);
+            draw(&mut out, id, (48., 34.), (1., 0.), 1., 0, 0);
+            let mut contour = Vec::new();
+            for y in 80..184 {
+                for x in 152..320 {
+                    contour.push(out[y * stride + x * 4 + 3] != 0);
+                }
+            }
+            assert!(contour.iter().filter(|&&a| a).count() > 900);
+            assert!(seen.insert(contour));
+            assert!((84..180).step_by(4).any(|y| (156..316).step_by(4).any(|x| {
+                let i = y * stride + x * 4;
+                out[i..i + 4] != out[i + 4..i + 8]
+            })));
+        }
+    }
+
+    #[test]
     fn each_relic_uses_the_same_own_socket_on_every_model() {
         for id in 0..30 {
             for (bit, x, y, c) in [

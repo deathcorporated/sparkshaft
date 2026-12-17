@@ -372,6 +372,22 @@ mod tests {
     }
 
     #[test]
+    fn native_badges_use_relieved_subpixels_without_growing_footprint() {
+        let mut out = vec![0; 1536 * 864 * 4];
+        draw(&mut out, Icon::Artifact(3), 9, 3, 1, false);
+        let mut max = (0, 0);
+        let mut hues = std::collections::BTreeSet::new();
+        for (i, p) in out.chunks_exact(4).enumerate().filter(|(_, p)| p[3] != 0) {
+            let at = (i % 1536, i / 1536);
+            assert!(at.0 >= 36 && at.1 >= 12);
+            max = (max.0.max(at.0), max.1.max(at.1));
+            hues.insert([p[0], p[1], p[2]]);
+        }
+        assert!(max.0 < 64 && max.1 < 40);
+        assert!(hues.len() >= 3);
+    }
+
+    #[test]
     fn clips_and_retains_shape_while_muted() {
         let mut lit = vec![0; 384 * 216 * 4];
         let mut muted = lit.clone();
