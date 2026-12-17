@@ -21,11 +21,17 @@ pub struct BenchDraft {
     pub loaded: [Option<BenchSource>; 3],
     target: Option<BenchSocket>,
 }
+impl BenchDraft {
+    pub fn target_index(&self) -> Option<usize> {
+        self.target.map(|socket| socket as usize)
+    }
+}
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BenchPreview {
     pub gun: FusedGun,
     pub gun_id: usize,
     pub donor_id: Option<usize>,
+    model_ids: [u8; 3],
 }
 
 pub const SOURCES: [BenchSource; 10] = [
@@ -60,10 +66,26 @@ impl Run {
             }
             BenchSource::Spare(i) => {
                 let id = usize::from(self.spare_guns.get(i).copied().flatten()?);
-                Some((FusedGun::plain(chassis(GUNS.get(id)?.chassis)?), id))
+                let gun = self
+                    .spare_gun_meta
+                    .get(i)?
+                    .map(|meta| meta.gun)
+                    .unwrap_or(FusedGun::plain(chassis(GUNS.get(id)?.chassis)?));
+                Some((gun, id))
             }
             BenchSource::Relic(_) => None,
         }
+    }
+
+    fn bench_source_models(&self, src: BenchSource) -> Option<(FusedGun, usize, [u8; 3])> {
+        let (gun, id) = self.bench_gun_source(src)?;
+        let mut models = match src {
+            BenchSource::Equipped(_) => self.gun_ids,
+            BenchSource::Spare(i) => self.spare_gun_meta[i].map_or([0, 1, 2], |g| g.model_ids),
+            _ => [0, 1, 2],
+        };
+        models[gun.weapon.index()] = id as u8;
+        Some((gun, id, models))
     }
 
     pub fn bench_source_relic(&self, source: BenchSource) -> Option<Item> {
@@ -88,7 +110,9 @@ impl Run {
             return Err(FusionError::Occupied);
         }
         match dst {
-            BenchSocket::Base if !matches!(src, BenchSource::Equipped(_)) => {
+            BenchSocket::Base
+                if !matches!(src, BenchSource::Equipped(_) | BenchSource::Spare(_)) =>
+            {
                 return Err(FusionError::MissingGun);
             }
             BenchSocket::Base | BenchSocket::Donor if self.bench_gun_source(src).is_none() => {
@@ -116,32 +140,49 @@ impl Run {
             return Err(FusionError::Spent);
         }
         let [base, donor, relic] = self.bench_draft.loaded;
-        let (mut gun, gun_id) = self
-            .bench_gun_source(base.ok_or(FusionError::MissingGun)?)
+        let base = base.ok_or(FusionError::MissingGun)?;
+        let (mut gun, gun_id, mut model_ids) = self
+            .bench_source_models(base)
             .ok_or(FusionError::MissingGun)?;
         if donor.is_some() == relic.is_some() {
             return Err(FusionError::Slot);
         }
         let mut donor_id = None;
         if let Some(src) = donor {
-            let (b, id) = self.bench_gun_source(src).ok_or(FusionError::MissingGun)?;
+            let (b, id, donor_models) = self
+                .bench_source_models(src)
+                .ok_or(FusionError::MissingGun)?;
             if b.weapon == gun.weapon
                 || b.patterns & !gun.patterns == 0 && b.relics & !gun.relics == 0
             {
                 return Err(FusionError::AlreadyFused);
             }
-            let d = b.weapon.index();
-            // A new donor pattern cannot silently reprogram a third owned frame.
-            if !matches!(src, BenchSource::Equipped(_))
-                && self
-                    .fusion
-                    .slots
-                    .iter()
-                    .flatten()
-                    .any(|g| g.patterns & (1 << d) != 0)
-                && usize::from(self.gun_ids[d]) != id
+            // A bag result is storable without touching shared active model IDs,
+            // but do not let the weld remove the last equipped gun.
+            if matches!(base, BenchSource::Spare(_))
+                && matches!(src, BenchSource::Equipped(_))
+                && self.fusion.slots.iter().flatten().count() <= 1
             {
                 return Err(FusionError::Occupied);
+            }
+            for d in 0..3 {
+                if b.patterns & (1 << d) == 0 {
+                    continue;
+                }
+                if gun.patterns & (1 << d) != 0 && model_ids[d] != donor_models[d] {
+                    return Err(FusionError::Occupied);
+                }
+                if matches!(base, BenchSource::Equipped(_))
+                    && self.gun_ids[d] != donor_models[d]
+                    && self.fusion.slots.iter().enumerate().any(|(i, g)| {
+                        src != BenchSource::Equipped(i)
+                            && base != BenchSource::Equipped(i)
+                            && g.is_some_and(|g| g.patterns & (1 << d) != 0)
+                    })
+                {
+                    return Err(FusionError::Occupied);
+                }
+                model_ids[d] = donor_models[d];
             }
             gun.patterns |= b.patterns;
             gun.relics |= b.relics;
@@ -160,33 +201,48 @@ impl Run {
             gun,
             gun_id,
             donor_id,
+            model_ids,
         })
     }
 
     pub fn bench_commit(&mut self) -> Result<(), FusionError> {
         let preview = self.bench_preview()?;
-        let [Some(BenchSource::Equipped(base)), donor, relic] = self.bench_draft.loaded else {
+        let [Some(base), donor, relic] = self.bench_draft.loaded else {
             return Err(FusionError::MissingGun);
         };
-        let consumed_donor = donor.and_then(|s| {
-            self.bench_gun_source(s)
-                .map(|(g, id)| (s, g.weapon.index(), id))
-        });
         let consumed_relic = relic.and_then(|s| self.bench_source_relic(s));
         let outcome = self.fusion.fabricate()?;
-        if let Some((source, pattern, id)) = consumed_donor {
-            match source {
-                BenchSource::Equipped(i) => self.fusion.slots[i] = None,
-                BenchSource::Reserve => self.fusion.consume_reserve(),
-                BenchSource::Spare(i) => self.spare_guns[i] = None,
-                BenchSource::Relic(_) => unreachable!(),
+        match donor {
+            Some(BenchSource::Equipped(i)) => self.fusion.slots[i] = None,
+            Some(BenchSource::Reserve) => self.fusion.consume_reserve(),
+            Some(BenchSource::Spare(i)) => {
+                self.spare_guns[i] = None;
+                self.spare_gun_meta[i] = None;
             }
-            self.gun_ids[pattern] = id as u8;
+            _ => (),
         }
         if let Some(item) = consumed_relic {
             self.fusion.consume_held_relic(item);
         }
-        self.fusion.slots[base] = Some(preview.gun);
+        match base {
+            BenchSource::Equipped(i) => {
+                for d in 0..3 {
+                    if preview.gun.patterns & (1 << d) != 0 {
+                        self.gun_ids[d] = preview.model_ids[d];
+                    }
+                }
+                self.fusion.slots[i] = Some(preview.gun);
+            }
+            BenchSource::Spare(i) => {
+                let master = self.spare_gun_meta[i].map_or(u8::MAX, |g| g.master);
+                self.spare_gun_meta[i] = Some(super::inventory_arena::ArenaStoredGun {
+                    gun: preview.gun,
+                    master,
+                    model_ids: preview.model_ids,
+                });
+            }
+            _ => unreachable!("only usable bases enter the draft"),
+        }
         self.bench_draft = BenchDraft::default();
         self.craft_count = self.craft_count.saturating_add(1);
         self.sync_weapon();
@@ -233,7 +289,9 @@ impl Run {
                 let source = SOURCES[self.bench_cursor - 7];
                 let destination = self.bench_draft.target.unwrap_or_else(|| match source {
                     BenchSource::Relic(_) => BenchSocket::Relic,
-                    BenchSource::Equipped(_) if self.bench_draft.loaded[0].is_none() => {
+                    BenchSource::Equipped(_) | BenchSource::Spare(_)
+                        if self.bench_draft.loaded[0].is_none() =>
+                    {
                         BenchSocket::Base
                     }
                     _ => BenchSocket::Donor,
@@ -325,5 +383,59 @@ mod tests {
         key(&mut r, 3);
         assert_eq!(r.fusion.remaining(), 3);
         assert_eq!(r.fusion.held_relics(), 1);
+    }
+}
+
+#[cfg(test)]
+mod stored_tests {
+    use super::*;
+    #[test]
+    fn parked_hybrid_donor_transfers_every_model_and_relic_once() {
+        let mut r = Run::new();
+        r.run_seed = 1;
+        assert!(r.fusion.open(6, false, false));
+        r.fusion.award_relic(Item::RingEtching);
+        r.fusion.fuse_guns(1).unwrap();
+        r.fusion.fuse_relic(1, Item::RingEtching).unwrap();
+        r.fusion.claim_reserve(0).unwrap();
+        r.gun_ids = [14, 20, 21];
+        r.bag_transfer(5, 3).unwrap();
+        r.gun_ids[0] = 0; // parked donor owns the old pattern snapshot
+        r.bench_ui = true;
+        r.bench_transfer(BenchSource::Equipped(0), BenchSocket::Base)
+            .unwrap();
+        r.bench_transfer(BenchSource::Spare(3), BenchSocket::Donor)
+            .unwrap();
+        let result = r.bench_preview().unwrap();
+        assert_eq!(
+            (result.gun.patterns, result.gun.relics, result.model_ids),
+            (7, 1, [14, 20, 21])
+        );
+        r.bench_commit().unwrap();
+        assert_eq!(r.fusion.slots[0], Some(result.gun));
+        assert_eq!(r.gun_ids, [14, 20, 21]);
+        assert_eq!(r.spare_guns[3], None);
+        assert_eq!(r.spare_gun_meta[3], None);
+        assert_eq!(r.fusion.remaining(), 0);
+    }
+    #[test]
+    fn bag_base_welds_without_replacing_active_or_using_an_extra_bag_cell() {
+        let mut r = Run::new();
+        r.run_seed = 1;
+        r.fusion.open(6, false, false);
+        r.fusion.award_relic(Item::RingEtching);
+        r.spare_guns = [Some(3); 4];
+        r.bench_ui = true;
+        let active = r.fusion.slots;
+        r.bench_transfer(BenchSource::Spare(0), BenchSocket::Base)
+            .unwrap();
+        r.bench_transfer(BenchSource::Relic(Item::RingEtching), BenchSocket::Relic)
+            .unwrap();
+        r.bench_commit().unwrap();
+        assert_eq!(r.fusion.slots, active);
+        assert_eq!(r.spare_guns, [Some(3); 4]);
+        assert_eq!(r.spare_gun_meta[0].unwrap().gun.relics, 1);
+        assert_eq!(r.spare_gun_meta[0].unwrap().model_ids[0], 3);
+        assert_eq!(r.fusion.held_relics(), 0);
     }
 }

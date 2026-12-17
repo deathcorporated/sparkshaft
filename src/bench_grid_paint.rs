@@ -4,6 +4,66 @@ use sparkshaft::delve::bench_grid::{BenchSource, SOURCES};
 use sparkshaft::delve_forge::Item;
 use sparkshaft::gun_catalog::GUNS;
 
+use crate::slot_grid::{Direction, SlotRect};
+use crate::ui_icons::{self, Icon};
+
+const CELLS: [usize; 16] = [0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+
+fn cell_rect(index: usize) -> Option<SlotRect> {
+    let (x, y, w) = match index {
+        0..=2 => (271, 79 + (index as i32) * 15, 83),
+        3 => (214, 152, 140),
+        5 => (29, 152, 84),
+        6 => (117, 152, 84),
+        7..=16 => {
+            let i = (index - 7) as i32;
+            (29 + (i % 2) * 88, 78 + (i / 2) * 14, 84)
+        }
+        _ => return None,
+    };
+    Some(SlotRect { x, y, w, h: 10 })
+}
+
+pub(crate) fn hit(x: i32, y: i32) -> Option<usize> {
+    CELLS.into_iter().find(|i| {
+        cell_rect(*i).is_some_and(|r| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)
+    })
+}
+
+pub(crate) fn navigate(current: usize, direction: Direction) -> usize {
+    let Some(origin) = cell_rect(current) else {
+        return 7;
+    };
+    let (x, y) = origin.center();
+    CELLS
+        .into_iter()
+        .filter_map(|i| {
+            let (a, b) = cell_rect(i)?.center();
+            let (dx, dy) = (a - x, b - y);
+            let (forward, cross) = match direction {
+                Direction::Left => (-dx, dy),
+                Direction::Right => (dx, dy),
+                Direction::Up => (-dy, dx),
+                Direction::Down => (dy, dx),
+            };
+            (forward > 0).then_some((4 * cross.abs() + forward, i))
+        })
+        .min()
+        .map_or(current, |(_, i)| i)
+}
+
+fn icon(r: &Run, source: BenchSource) -> Option<Icon> {
+    match source {
+        BenchSource::Relic(_) => Some(Icon::Relic(match r.bench_source_relic(source)? {
+            Item::RingEtching => 0,
+            Item::MarkSeal => 1,
+            Item::SpellSpark => 2,
+            _ => return None,
+        })),
+        _ => Some(Icon::Gun(r.bench_gun_source(source)?.1)),
+    }
+}
+
 fn source_name(r: &Run, source: BenchSource) -> Option<&'static str> {
     match source {
         BenchSource::Relic(_) => Some(match r.bench_source_relic(source)? {
@@ -15,14 +75,22 @@ fn source_name(r: &Run, source: BenchSource) -> Option<&'static str> {
         _ => GUNS.get(r.bench_gun_source(source)?.1).map(|g| g.name),
     }
 }
-fn cell(c: &mut Canvas, x: i32, y: i32, w: i32, text: &str, focus: bool, bright: bool) {
-    c.r(x, y, w, 10, if focus { 0x50392e } else { 0x211a24 });
+fn cell(c: &mut Canvas, index: usize, text: &str, focus: bool, bright: bool, badge: Option<Icon>) {
+    let SlotRect { x, y, w, h } = cell_rect(index).unwrap();
+    c.r(x, y, w, h, if focus { 0x50392e } else { 0x211a24 });
     c.r(x, y, w, 1, if focus { GOLD } else { 0x694e49 });
+    let pad = if let Some(badge) = badge {
+        c.r(x + 2, y + 1, 9, 9, 0x100e19);
+        ui_icons::draw(c.0, badge, x + 3, y + 2, 1, false);
+        14
+    } else {
+        3
+    };
     c.fit(
         text,
-        x + 3,
+        x + pad,
         y + 2,
-        ((w - 6) / 6) as usize,
+        ((w - pad - 2) / 6) as usize,
         if focus {
             GOLD
         } else if bright {
@@ -45,34 +113,29 @@ pub(super) fn draw(c: &mut Canvas, r: &Run) {
         ICE,
     );
     for (i, source) in SOURCES.into_iter().enumerate() {
-        let name = source_name(r, source);
-        let label = if r.bench_draft.loaded.contains(&Some(source)) {
-            "НА ВЕРСТАКЕ"
-        } else {
-            name.unwrap_or("—")
-        };
+        let reserved = r.bench_draft.loaded.contains(&Some(source));
+        let name = (!reserved).then(|| source_name(r, source)).flatten();
         cell(
             c,
-            29 + (i % 2) as i32 * 88,
-            78 + (i / 2) as i32 * 14,
-            84,
-            label,
+            7 + i,
+            name.unwrap_or(""),
             r.bench_cursor == 7 + i,
-            name.is_some() && !r.bench_draft.loaded.contains(&Some(source)),
+            name.is_some(),
+            (!reserved).then(|| icon(r, source)).flatten(),
         );
     }
     for (i, header) in ["ОСНОВА", "ДОНОР", "РЕЛИКВИЯ"].into_iter().enumerate() {
         let y = 79 + i as i32 * 15;
         c.t(header, 214, y + 3, 1, PAPER);
-        let name = r.bench_draft.loaded[i].and_then(|s| source_name(r, s));
+        let src = r.bench_draft.loaded[i];
+        let name = src.and_then(|s| source_name(r, s));
         cell(
             c,
-            271,
-            y,
-            83,
-            name.unwrap_or("ПУСТО"),
-            r.bench_cursor == i,
+            i,
+            name.unwrap_or(""),
+            r.bench_cursor == i || r.bench_draft.target_index() == Some(i),
             name.is_some(),
+            src.and_then(|s| icon(r, s)),
         );
     }
     if let Ok(result) = r.bench_preview() {
@@ -98,15 +161,14 @@ pub(super) fn draw(c: &mut Canvas, r: &Run) {
     }
     cell(
         c,
-        214,
-        152,
-        140,
-        "ПОДТВЕРДИТЬ  -1 ЗАРЯД",
+        3,
+        "ПОДТВЕРДИТЬ -1 ЗАРЯД",
         r.bench_cursor == 3,
         r.bench_preview().is_ok(),
+        None,
     );
-    cell(c, 29, 152, 84, "НОВАЯ ПУШКА", r.bench_cursor == 5, true);
-    cell(c, 117, 152, 84, "СВЕРХКРАФТ", r.bench_cursor == 6, true);
+    cell(c, 5, "НОВАЯ ПУШКА", r.bench_cursor == 5, true, None);
+    cell(c, 6, "СВЕРХКРАФТ", r.bench_cursor == 6, true, None);
     c.center(
         match r.bench_notice {
             1 => "СОБРАНО",

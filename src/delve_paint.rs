@@ -8,7 +8,7 @@ use sparkshaft::{
 };
 
 #[path = "bench_grid_paint.rs"]
-mod bench_grid_paint;
+pub(crate) mod bench_grid_paint;
 
 const W: i32 = 384;
 const H: i32 = 216;
