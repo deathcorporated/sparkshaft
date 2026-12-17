@@ -123,7 +123,15 @@ fn keyboard_can_roundtrip_a_whole_hybrid_without_flattening_any_parts() {
     };
     {
         let mut p = app.world_mut().resource_mut::<ArenaPlay>();
-        p.run.fusion.slots[1] = Some(hybrid);
+        use sparkshaft::delve_forge::Item::{MarkSeal, RingEtching};
+        assert!(p.run.fusion.open(6, true, false));
+        for relic in [RingEtching, MarkSeal] {
+            assert!(p.run.fusion.award_relic(relic));
+            p.run.fusion.fuse_relic(1, relic).unwrap();
+        }
+        p.run.fusion.leave();
+        p.run.fusion.slots[1].as_mut().unwrap().patterns |= 1;
+        assert_eq!(p.run.fusion.slots[1], Some(hybrid));
         p.run.gun_ids[1] = 18;
     }
     tap(&mut app, KeyI);
@@ -473,4 +481,49 @@ fn real_town_grimoire_drag_uses_exact_slot_and_rejects_duplicate() {
     mouse(&mut app, window, learned, false);
     assert_eq!(play(&app).town.hero.slots, [None; 5]);
     assert!(play(&app).town.hero.knows(30));
+}
+
+#[test]
+fn real_forge_drag_reserves_and_click_consumes_exactly_one_use() {
+    use crate::delve_paint::bench_grid_paint::hit;
+    use sparkshaft::delve::bench_grid::BenchSource;
+    let mut app = arena();
+    let window = pointer_window(&mut app);
+    bench(&mut app);
+    let base_src = (71.5, 83.5);
+    let donor_src = (159.5, 83.5);
+    let base_dst = (312.5, 84.5);
+    let donor_dst = (312.5, 99.5);
+    let result = (284.5, 157.5);
+    for (point, id) in [
+        (base_src, 7),
+        (donor_src, 8),
+        (base_dst, 0),
+        (donor_dst, 1),
+        (result, 3),
+    ] {
+        assert_eq!(hit(point.0 as i32, point.1 as i32), Some(id));
+    }
+    let original = bag_assets(&play(&app).run);
+    mouse(&mut app, window, base_src, true);
+    mouse(&mut app, window, base_dst, false);
+    mouse(&mut app, window, donor_src, true);
+    mouse(&mut app, window, donor_dst, false);
+    assert_eq!(
+        play(&app).run.bench_draft.loaded,
+        [
+            Some(BenchSource::Equipped(0)),
+            Some(BenchSource::Equipped(1)),
+            None
+        ]
+    );
+    assert_eq!(bag_assets(&play(&app).run), original);
+    assert_eq!(play(&app).run.fusion.remaining(), 3);
+    mouse(&mut app, window, result, true);
+    assert_eq!(play(&app).run.fusion.remaining(), 3);
+    mouse(&mut app, window, result, false);
+    assert_eq!(play(&app).run.fusion.remaining(), 2);
+    assert_eq!(play(&app).run.fusion.slots[1], None);
+    frame(&mut app, ButtonInput::default());
+    assert_eq!(play(&app).run.fusion.remaining(), 2);
 }
