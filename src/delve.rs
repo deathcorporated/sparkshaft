@@ -3,6 +3,7 @@ use crate::delve_forge::{FusedGun, Fusion, FusionError, Item};
 use crate::{
     delve_build::{Build, Stats},
     delve_layout::{Layout, ROOM_COUNT, Rect, room},
+    gun_catalog::{GUNS, Motion, Ray},
 };
 
 pub const HP: u8 = 6;
@@ -23,6 +24,7 @@ const X: (f32, f32) = (16., 368.);
 const Y: (f32, f32) = (57., 203.);
 const PLAYER_R: f32 = 6.;
 const MAX_SHOTS: usize = 180;
+const MAX_QUEUED_RAYS: usize = 80;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
@@ -88,6 +90,34 @@ pub struct Shot {
     subshot: bool,
     charge: bool,
     frame: usize,
+    motion: Motion,
+    stats: Option<Stats>,
+    origin: (f32, f32),
+    speed: f32,
+    elapsed: u16,
+    heading: (f32, f32),
+}
+
+#[derive(Clone, Copy)]
+struct QueuedRay {
+    frames: u8,
+    origin: (f32, f32),
+    dir: (f32, f32),
+    stats: Stats,
+    frame: usize,
+    motion: Motion,
+    speed: f32,
+    echo: bool,
+    subshot: bool,
+    charge: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Echo {
+    frames: u8,
+    dir: (f32, f32),
+    gun: usize,
+    stats: Stats,
 }
 
 pub struct Effect {
@@ -95,8 +125,15 @@ pub struct Effect {
     pub y: f32,
     pub radius: f32,
     pub ttl: u16,
-    /// 0 spark, 1 pulse, 2 link, 3 dodge, 4 overload.
+    /// 0 spark, 1 pulse, 2 link, 3 dodge, 4 overload, 5 catch, 6 afterimage, 7 gravity.
     pub kind: u8,
+}
+
+#[derive(Clone, Copy)]
+struct GravityField {
+    x: f32,
+    y: f32,
+    ttl: u8,
 }
 
 pub struct Run {
@@ -122,6 +159,14 @@ pub struct Run {
     pub kills: u32,
     pub attack_count: u32,
     pub weapon: usize,
+    pub gun_ids: [u8; 3],
+    pub masterguns: [u8; 3],
+    pub master_built: u8,
+    pub master_stock: crate::supercraft::MasterStock,
+    pub master_menu: bool,
+    pub master_sel: usize,
+    pub atelier: bool,
+    pub atelier_sel: usize,
     pub fusion: Fusion,
     pub bench_ui: bool,
     pub bench_cursor: usize,
@@ -136,11 +181,18 @@ pub struct Run {
     pub last_spell_reward: Option<usize>,
     pub synergies: u32,
     pub entry_hp: u8,
+    pub contract: Option<usize>,
+    pub hub_dodge: u8,
+    pub hub_medic: u8,
     pub next_route: u8,
     dodge_dir: (f32, f32),
     stamina_delay: u16,
     shot_cd: u16,
-    echo: Option<(u8, (f32, f32), usize)>,
+    echo: Option<Echo>,
+    queued_rays: Vec<QueuedRay>,
+    master_cd: [u8; 3],
+    dodge_footprints: [Option<(f32, f32)>; 2],
+    gravity: Option<GravityField>,
     paused: Mode,
 }
 impl Default for Run {
@@ -173,6 +225,14 @@ impl Run {
             kills: 0,
             attack_count: 0,
             weapon: 0,
+            gun_ids: [0, 1, 2],
+            masterguns: [255; 3],
+            master_built: 0,
+            master_stock: Default::default(),
+            master_menu: false,
+            master_sel: 0,
+            atelier: false,
+            atelier_sel: 3,
             fusion: Fusion::default(),
             bench_ui: false,
             bench_cursor: 0,
@@ -187,11 +247,18 @@ impl Run {
             last_spell_reward: None,
             synergies: 0,
             entry_hp: HP,
+            contract: None,
+            hub_dodge: 0,
+            hub_medic: 0,
             next_route: 0,
             dodge_dir: (0., -1.),
             stamina_delay: 0,
             shot_cd: 0,
             echo: None,
+            queued_rays: Vec::new(),
+            master_cd: [0; 3],
+            dodge_footprints: [None; 2],
+            gravity: None,
             paused: Mode::Fight,
         }
     }
@@ -207,9 +274,23 @@ impl Run {
         Some(run)
     }
 
+    pub fn from_contract(index: usize) -> Option<Self> {
+        let c = crate::town_contracts::CONTRACTS.get(index)?;
+        let mut r = Self::new();
+        r.contract = Some(index);
+        r.hp = c.hp;
+        r.spells_unlocked = c.spell_mask;
+        r.enter_layout(0, 0, crate::town_contracts::layout(index)?);
+        Some(r)
+    }
+
     fn enter(&mut self, n: usize, route: u8) {
+        self.enter_layout(n, route, room(n, route));
+    }
+
+    fn enter_layout(&mut self, n: usize, route: u8, layout: Layout) {
         self.room = n;
-        self.layout = room(n, route);
+        self.layout = layout;
         self.route = if self.layout.boss || self.layout.rest {
             0
         } else {
@@ -224,6 +305,12 @@ impl Run {
         self.stamina = STAMINA;
         self.stamina_delay = 0;
         self.echo = None;
+        self.queued_rays.clear();
+        self.atelier = false;
+        self.master_menu = false;
+        self.master_cd = [0; 3];
+        self.dodge_footprints = [None; 2];
+        self.gravity = None;
         self.relic_spell_spark = false;
         self.fusion.leave();
         self.bench_ui = false;
@@ -295,6 +382,16 @@ impl Run {
                 } else if self.enemies.iter().all(|e| e.hp <= 0) {
                     self.shots.clear();
                     self.echo = None;
+                    self.queued_rays.clear();
+                    if self.contract.is_some() {
+                        self.mode = Mode::Won;
+                        return;
+                    }
+                    let depth = self.room + 1;
+                    let battles = depth - (depth + 6) / 12;
+                    if self.hub_medic > 0 && battles % (7 - self.hub_medic.min(3) as usize) == 0 {
+                        self.hp = (self.hp + 1).min(HP);
+                    }
                     self.grant_spell();
                     self.grant_forge_relic();
                     if self.room + 1 == ROOM_COUNT {
@@ -376,7 +473,12 @@ impl Run {
                 }
             }
             Mode::Dead => {
-                if i.confirm {
+                if i.confirm
+                    && let Some(index) = self.contract
+                    && let Some(r) = Self::from_contract(index)
+                {
+                    *self = r;
+                } else if i.confirm {
                     self.hp = self.entry_hp.max(3);
                     self.enter(self.room, self.route);
                 } else if i.escape {
@@ -422,6 +524,12 @@ impl Run {
         Fusion::qualifies(self.room + 1, self.route == 1, self.layout.boss)
     }
 
+    pub fn active_gun_id(&self) -> usize {
+        let chassis = self.weapon.min(2);
+        let id = self.gun_ids[chassis] as usize;
+        GUNS.get(id).map_or(chassis, |_| id)
+    }
+
     pub fn active_gun(&self) -> Option<FusedGun> {
         self.fusion
             .slots
@@ -431,7 +539,7 @@ impl Run {
             .find(|g| g.weapon.index() == self.weapon)
     }
 
-    fn shift_weapon(&mut self) {
+    pub(crate) fn shift_weapon(&mut self) {
         let [a, b] = self.fusion.slots;
         self.weapon = match (a, b) {
             (Some(a), Some(b)) => {
@@ -473,6 +581,14 @@ impl Run {
             self.bench_burst -= 1;
             return;
         }
+        if self.master_menu {
+            self.master_step(i);
+            return;
+        }
+        if self.atelier {
+            self.atelier_step(i);
+            return;
+        }
         if i.forge || i.escape {
             self.bench_ui = false;
             self.fusion.leave();
@@ -488,12 +604,22 @@ impl Run {
         if i.weapon_shift != 0 {
             self.shift_weapon();
         }
-        if let Some(n) = i.select.filter(|n| *n < 5) {
+        if let Some(n) = i.select.filter(|n| *n < 7) {
             self.bench_cursor = n;
         } else if i.nav != 0 {
-            self.bench_cursor = (self.bench_cursor as i8 + i.nav.signum()).rem_euclid(5) as usize;
+            self.bench_cursor = (self.bench_cursor as i8 + i.nav.signum()).rem_euclid(7) as usize;
         }
         if !i.confirm {
+            return;
+        }
+        if self.bench_cursor == 5 {
+            self.open_atelier();
+            return;
+        }
+        if self.bench_cursor == 6 {
+            self.master_menu = true;
+            self.master_sel = 0;
+            self.bench_notice = 0;
             return;
         }
         let slot = self
@@ -509,7 +635,17 @@ impl Run {
             3 => self.fusion.fuse_relic(slot, Item::SpellSpark),
             _ => {
                 let free = self.fusion.slots.iter().position(Option::is_none);
-                self.bench_notice = if free.is_some_and(|n| self.fusion.claim_reserve(n).is_ok()) {
+                let result = if let Some(empty) = free {
+                    self.fusion.claim_reserve(empty)
+                } else {
+                    self.fusion.swap_plain_reserve(slot)
+                };
+                self.bench_notice = if result.is_ok() {
+                    if free.is_none()
+                        && let Some(g) = self.fusion.slots[slot]
+                    {
+                        self.weapon = g.weapon.index();
+                    }
                     1
                 } else {
                     3
@@ -656,12 +792,168 @@ impl Run {
         }
     }
 
+    fn mastergot(&mut self, s: Stats) {
+        let id = self.masterguns.get(self.weapon).copied().unwrap_or(255) as usize;
+        if id >= 3 || self.master_cd[id] != 0 {
+            return;
+        }
+        let (x, y) = (self.px, self.py);
+        match id {
+            0 => {
+                let mut catches = Vec::with_capacity(8);
+                self.shots.retain(|p| {
+                    let catch = p.hostile
+                        && catches.len() < 8
+                        && dist2(p.x - x, p.y - y) <= 64. * 64.
+                        && line_clear(&self.layout.cover, (x, y), (p.x, p.y));
+                    if catch {
+                        catches.push((p.x, p.y));
+                    }
+                    !catch
+                });
+                if catches.is_empty() {
+                    return;
+                }
+                for (u, v) in catches {
+                    let direction = unit(u - x, v - y);
+                    self.emit_ray(QueuedRay {
+                        frames: 0,
+                        origin: (u, v),
+                        dir: if direction == (0., 0.) {
+                            self.aim
+                        } else {
+                            direction
+                        },
+                        stats: s,
+                        frame: self.weapon,
+                        motion: Motion::Seek,
+                        speed: 5.7,
+                        subshot: true,
+                        echo: false,
+                        charge: false,
+                    });
+                    self.effect(u, v, 10., 20, 5);
+                }
+                self.effect(x, y, 64., 22, 5);
+                self.master_cd[0] = 46;
+            }
+            1 => {
+                let marks = std::mem::take(&mut self.dodge_footprints);
+                let mut done = 0;
+                for mark in marks.into_iter().flatten() {
+                    if dist2(x - mark.0, y - mark.1) < 8. * 8. {
+                        continue;
+                    }
+                    for a in [-0.20, 0., 0.20] {
+                        self.emit_ray(QueuedRay {
+                            frames: 0,
+                            origin: mark,
+                            dir: rotate(self.aim, a),
+                            stats: s,
+                            frame: self.weapon,
+                            motion: Motion::Ghost,
+                            speed: 5.25,
+                            subshot: true,
+                            echo: true,
+                            charge: false,
+                        });
+                    }
+                    self.effect(mark.0, mark.1, 14., 27, 6);
+                    done += 1;
+                }
+                if done == 0 {
+                    return;
+                }
+                self.master_cd[1] = 27;
+            }
+            _ => {
+                let mut origin = (x, y);
+                // Stop positioning at the first piece of solid terrain.
+                for k in 1..=16 {
+                    let n = k as f32 * 4.;
+                    let probe = (x + self.aim.0 * n, y + self.aim.1 * n);
+                    if blocked(&self.layout.cover, probe.0, probe.1, 3.) {
+                        break;
+                    }
+                    origin = probe;
+                }
+                self.gravity = Some(GravityField {
+                    x: origin.0,
+                    y: origin.1,
+                    ttl: 81,
+                });
+                self.effect(origin.0, origin.1, 52., 14, 7);
+                self.master_cd[2] = 135;
+            }
+        }
+        self.synergies = self.synergies.saturating_add(1);
+    }
+
+    fn gravity_step(&mut self) {
+        let Some(mut g) = self.gravity.take() else {
+            return;
+        };
+        let now = g.ttl;
+        g.ttl = g.ttl.saturating_sub(1);
+        if g.ttl > 0 {
+            self.gravity = Some(g);
+        }
+        let near = (g.x, g.y);
+        for e in &mut self.enemies {
+            if e.hp <= 0
+                || dist2(e.x - g.x, e.y - g.y) > 66. * 66.
+                || !line_clear(&self.layout.cover, (e.x, e.y), near)
+            {
+                continue;
+            }
+            let delta = unit(g.x - e.x, g.y - e.y);
+            let r = e.radius();
+            let speed = if e.kind >= 4 { 0.30 } else { 1.10 };
+            if dist2(e.x - g.x, e.y - g.y) > speed * speed {
+                move_body(
+                    &self.layout.cover,
+                    &mut e.x,
+                    &mut e.y,
+                    delta.0 * speed,
+                    delta.1 * speed,
+                    r,
+                );
+            }
+        }
+        let mut removed = 0;
+        self.shots.retain_mut(|p| {
+            if !p.hostile
+                || dist2(p.x - g.x, p.y - g.y) > 55. * 55.
+                || !line_clear(&self.layout.cover, (p.x, p.y), near)
+            {
+                return true;
+            }
+            if removed < 3 && dist2(p.x - g.x, p.y - g.y) < 23. * 23. {
+                removed += 1;
+                return false;
+            }
+            let delta = unit(g.x - p.x, g.y - p.y);
+            p.vx = (p.vx * 0.9 + delta.0 * 0.29).clamp(-4., 4.);
+            p.vy = (p.vy * 0.9 + delta.1 * 0.29).clamp(-4., 4.);
+            true
+        });
+        if now % 9 == 0 {
+            self.effect(g.x, g.y, 52., 12, 7);
+        }
+        if now % 18 == 0 {
+            self.area(g.x, g.y, 23., 1, None);
+        }
+    }
+
     fn fight(&mut self, i: Input) {
         use crate::delve_build::Effect as Mod;
         if i.weapon_shift != 0 {
             self.shift_weapon();
         }
         self.recoil = self.recoil.saturating_sub(1);
+        for c in &mut self.master_cd {
+            *c = c.saturating_sub(1);
+        }
         self.trail.rotate_right(1);
         self.trail[0] = (self.px, self.py);
         let mut s = self.build.stats();
@@ -692,6 +984,7 @@ impl Run {
         self.stamina_delay = self.stamina_delay.saturating_sub(1);
         self.shot_cd = self.shot_cd.saturating_sub(1);
         if self.dodge == 0 && i.dodge && self.stamina >= 35. && self.stamina_delay <= 18 {
+            self.dodge_footprints = [Some((self.px, self.py)), None];
             self.dodge = 11 + u16::from(s.level(Mod::Phase));
             self.stamina -= 35.;
             self.stamina_delay = 42;
@@ -716,7 +1009,7 @@ impl Run {
                 self.synergies += 1;
             }
         } else if self.stamina_delay == 0 {
-            self.stamina = (self.stamina + 0.9).min(STAMINA);
+            self.stamina = (self.stamina + 0.9 + self.hub_dodge.min(3) as f32 * 0.15).min(STAMINA);
         }
         let (direction, speed) = if self.dodge > 0 {
             (self.dodge_dir, 4.65)
@@ -734,6 +1027,13 @@ impl Run {
             PLAYER_R,
         );
 
+        if self.dodge == 5
+            && self.dodge_footprints[0]
+                .is_some_and(|(x, y)| dist2(self.px - x, self.py - y) >= 11. * 11.)
+        {
+            self.dodge_footprints[1] = Some((self.px, self.py));
+        }
+
         if let Some(slot) = i.spell {
             let old = self.spell_cooldown.get(slot).copied();
             self.cast(slot, s);
@@ -746,7 +1046,9 @@ impl Run {
         }
         if i.fire && self.shot_cd == 0 && self.dodge == 0 {
             self.attack_count = self.attack_count.saturating_add(1);
-            self.shoot(self.aim, s, false, self.weapon);
+            let gun_id = self.active_gun_id();
+            self.shoot(self.aim, s, false, gun_id);
+            self.mastergot(s);
             self.recoil = 7;
             let donors = gun.map_or(0, |g| g.patterns & !(1 << self.weapon));
             for donor in 0..3 {
@@ -754,6 +1056,29 @@ impl Run {
                     continue;
                 }
                 let (x, y) = (self.px, self.py);
+                if let Some(spec) = GUNS
+                    .get(self.gun_ids[donor] as usize)
+                    .filter(|_| self.gun_ids[donor] >= 3)
+                    && let Some(ray) = spec
+                        .pattern
+                        .iter()
+                        .find(|r| !matches!(r.motion, Motion::Normal))
+                        .or_else(|| spec.pattern.first())
+                {
+                    self.emit_ray(QueuedRay {
+                        frames: 0,
+                        origin: (x, y),
+                        dir: rotate(self.aim, ray.angle + 0.12),
+                        stats: s,
+                        frame: spec.chassis,
+                        motion: ray.motion,
+                        speed: 5.2 * ray.speed,
+                        subshot: true,
+                        echo: false,
+                        charge: false,
+                    });
+                    continue;
+                }
                 match donor {
                     1 => {
                         for angle in [-0.31, 0.31] {
@@ -768,21 +1093,36 @@ impl Run {
                 self.friendly(self.px, self.py, rotate(self.aim, -0.15), s, true, true, 0);
                 self.relic_spell_spark = false;
             }
-            self.shot_cd = [13, 18, 24][self.weapon] + donors.count_ones() as u16 * 3;
+            self.shot_cd = GUNS[gun_id].cooldown + donors.count_ones() as u16 * 3;
             if s.echo && self.attack_count % u32::from(7 - s.level(Mod::Echo).min(6)) == 0 {
-                self.echo = Some((7, self.aim, self.weapon));
+                self.echo = Some(Echo {
+                    frames: 7,
+                    dir: self.aim,
+                    gun: gun_id,
+                    stats: s,
+                });
             }
         }
-        if let Some((remaining, dir, frame)) = self.echo {
-            if remaining == 0 {
-                self.shoot(dir, s, true, frame);
-                self.echo = None;
+        if let Some(mut echo) = self.echo.take() {
+            if echo.frames <= 1 {
+                self.shoot(echo.dir, echo.stats, true, echo.gun);
             } else {
-                self.echo = Some((remaining - 1, dir, frame));
+                echo.frames -= 1;
+                self.echo = Some(echo);
+            }
+        }
+        let queued = std::mem::take(&mut self.queued_rays);
+        for mut ray in queued {
+            if ray.frames <= 1 {
+                self.emit_ray(ray);
+            } else {
+                ray.frames -= 1;
+                self.queued_rays.push(ray);
             }
         }
 
         self.think();
+        self.gravity_step();
         self.move_shots(s);
     }
 
@@ -831,59 +1171,147 @@ impl Run {
         );
     }
 
-    fn shoot(&mut self, aim: (f32, f32), s: Stats, echo: bool, frame: usize) {
+    fn shoot(&mut self, aim: (f32, f32), s: Stats, echo: bool, gun: usize) {
         let (x, y) = (self.px, self.py);
-        match frame {
+        match gun {
             1 => {
-                self.friendly(x, y, aim, s, false, echo, frame);
-                for angle in [-0.28, 0.28] {
-                    self.friendly(x, y, rotate(aim, angle), s, true, echo, frame);
+                self.friendly(x, y, aim, s, false, echo, 1);
+                for a in [-0.28, 0.28] {
+                    self.friendly(x, y, rotate(aim, a), s, true, echo, 1);
                 }
             }
-            _ => self.friendly(x, y, aim, s, false, echo, frame),
+            0 | 2 => self.friendly(x, y, aim, s, false, echo, gun),
+            _ => {
+                let spec = &GUNS[gun];
+                for (
+                    n,
+                    &Ray {
+                        angle,
+                        delay,
+                        motion,
+                        speed,
+                    },
+                ) in spec.pattern.iter().enumerate()
+                {
+                    let ray = QueuedRay {
+                        frames: delay.saturating_add(1),
+                        origin: (x, y),
+                        dir: rotate(aim, angle),
+                        stats: s,
+                        frame: spec.chassis,
+                        motion,
+                        speed: 5.2 * speed,
+                        echo,
+                        subshot: n != 0,
+                        charge: self.charged(s),
+                    };
+                    if delay == 0 {
+                        self.emit_ray(ray);
+                    } else if self.queued_rays.len() < MAX_QUEUED_RAYS {
+                        self.queued_rays.push(ray);
+                    }
+                }
+            }
         }
         if echo && (s.bounce > 0 || s.pierce > 0 || s.split || s.chain) {
             self.synergies = self.synergies.saturating_add(1);
         }
     }
 
+    fn charged(&self, s: Stats) -> bool {
+        s.overload
+            && self.attack_count
+                % u32::from(9 - s.level(crate::delve_build::Effect::Overload).min(6))
+                == 0
+    }
+
     fn friendly(
         &mut self,
         x: f32,
         y: f32,
-        (dx, dy): (f32, f32),
+        dir: (f32, f32),
         s: Stats,
         subshot: bool,
         echo: bool,
         frame: usize,
     ) {
+        self.emit_ray(QueuedRay {
+            frames: 0,
+            origin: (x, y),
+            dir,
+            stats: s,
+            frame,
+            motion: Motion::Normal,
+            speed: [5.2, 4.65, 6.4][frame],
+            subshot,
+            echo,
+            charge: self.charged(s),
+        });
+    }
+
+    fn emit_ray(&mut self, ray: QueuedRay) {
+        let QueuedRay {
+            origin: (x, y),
+            dir: (dx, dy),
+            stats: s,
+            frame,
+            motion,
+            speed,
+            subshot,
+            echo,
+            charge,
+            ..
+        } = ray;
         if inside_cover(&self.layout.cover, x, y, 0.) {
             return;
         }
-        let speed = [5.2, 4.65, 6.4][frame];
+        let age = match motion {
+            Motion::Return => 104,
+            Motion::Stall => 85,
+            _ => [85, 33, 78][frame],
+        };
+        let bounce = s
+            .bounce
+            .saturating_add(if matches!(motion, Motion::Reflect) {
+                2
+            } else {
+                0
+            });
+        let pierce = s
+            .pierce
+            .saturating_add(u8::from(frame == 2))
+            .saturating_add(if matches!(motion, Motion::Pierce) {
+                2
+            } else {
+                0
+            });
         self.push_shot(Shot {
             x,
             y,
             vx: dx * speed,
             vy: dy * speed,
             hostile: false,
-            age: [85, 33, 78][frame],
-            bounce: s.bounce,
-            pierce: s.pierce + u8::from(frame == 2),
+            age,
+            bounce,
+            pierce,
             damage: if frame == 2 && !subshot { 2 } else { 1 },
             hit_mask: 0,
             subshot,
             bounced: false,
+            charge,
+            frame,
+            motion,
+            stats: Some(s),
             ghost: echo
+                || matches!(motion, Motion::Ghost)
                 || (s.phase
                     && self.attack_count
                         % u32::from(8 - s.level(crate::delve_build::Effect::Phase).min(6))
                         == 0),
-            charge: s.overload
-                && self.attack_count
-                    % u32::from(9 - s.level(crate::delve_build::Effect::Overload).min(6))
-                    == 0,
-            frame,
+            origin: (x, y),
+            speed,
+            elapsed: 0,
+            heading: (dx, dy),
         });
     }
 
@@ -1042,7 +1470,90 @@ impl Run {
                 ghost: false,
                 charge: false,
                 frame: 0,
+                motion: Motion::Normal,
+                stats: None,
+                origin: (x, y),
+                speed: sp,
+                elapsed: 0,
+                heading: (ax, ay),
             });
+        }
+    }
+
+    fn projectile_motion(&self, p: &mut Shot) -> bool {
+        if p.hostile {
+            return true;
+        }
+        p.elapsed = p.elapsed.saturating_add(1);
+        let d = match p.motion {
+            Motion::Swerve => {
+                let d = rotate(p.heading, (p.elapsed as f32 * 0.21).sin() * 0.72);
+                (d.0 * p.speed, d.1 * p.speed)
+            }
+            Motion::Seek => {
+                let Some((_, target)) = self
+                    .enemies
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, e)| {
+                        e.hp > 0
+                            && hit_bit(*i) & p.hit_mask == 0
+                            && dist2(e.x - p.x, e.y - p.y) < 120. * 120.
+                            && line_clear(&self.layout.cover, (p.x, p.y), (e.x, e.y))
+                    })
+                    .min_by(|(_, a), (_, b)| {
+                        dist2(a.x - p.x, a.y - p.y).total_cmp(&dist2(b.x - p.x, b.y - p.y))
+                    })
+                else {
+                    return true;
+                };
+                let t = unit(target.x - p.x, target.y - p.y);
+                let d = unit(
+                    p.heading.0 * 0.89 + t.0 * 0.11,
+                    p.heading.1 * 0.89 + t.1 * 0.11,
+                );
+                p.heading = d;
+                (d.0 * p.speed, d.1 * p.speed)
+            }
+            Motion::Return if p.elapsed >= 16 => {
+                let dx = p.origin.0 - p.x;
+                let dy = p.origin.1 - p.y;
+                if dist2(dx, dy) < (p.speed * 1.35).powi(2) {
+                    return false;
+                }
+                let toward = unit(dx, dy);
+                p.heading = toward;
+                (toward.0 * p.speed * 1.25, toward.1 * p.speed * 1.25)
+            }
+            Motion::Stall => {
+                let velocity = if (8..18).contains(&p.elapsed) {
+                    0.15
+                } else if p.elapsed >= 18 {
+                    1.38
+                } else {
+                    1.
+                };
+                (
+                    p.heading.0 * p.speed * velocity,
+                    p.heading.1 * p.speed * velocity,
+                )
+            }
+            _ => return true,
+        };
+        (p.vx, p.vy) = d;
+        true
+    }
+
+    fn projectile_burst(&mut self, p: &Shot, s: Stats, hit: Option<usize>) {
+        self.effect(p.x, p.y, 16., 19, 4);
+        let heading = unit(p.vx, p.vy);
+        for angle in [-1.25, -0.65, 0., 0.65, 1.25] {
+            let d = rotate(heading, angle);
+            let before = self.shots.len();
+            self.friendly(p.x, p.y, d, s, true, p.ghost, p.frame);
+            if let Some(q) = self.shots.get_mut(before) {
+                q.hit_mask = p.hit_mask | hit.map_or(0, hit_bit);
+            }
         }
     }
 
@@ -1054,6 +1565,10 @@ impl Run {
                 continue;
             }
             p.age -= 1;
+            let s = p.stats.unwrap_or(s);
+            if !self.projectile_motion(&mut p) {
+                continue;
+            }
             let px = p.x + p.vx;
             let py = p.y + p.vy;
             let wall_x = px < X.0 || px > X.1;
@@ -1066,15 +1581,25 @@ impl Run {
                 && !cy;
             if wall_x || wall_y || cx || cy || corner {
                 if p.bounce == 0 {
+                    match p.motion {
+                        Motion::Burst => self.projectile_burst(&p, s, None),
+                        Motion::Return if p.elapsed < 16 => {
+                            p.elapsed = 16;
+                            kept.push(p);
+                        }
+                        _ => {}
+                    }
                     continue;
                 }
                 p.bounce -= 1;
                 p.bounced = true;
                 if wall_x || cx || corner {
                     p.vx = -p.vx;
+                    p.heading.0 = -p.heading.0;
                 }
                 if wall_y || cy || corner {
                     p.vy = -p.vy;
+                    p.heading.1 = -p.heading.1;
                 }
                 if s.pulse && !p.subshot {
                     self.area(
@@ -1106,6 +1631,9 @@ impl Run {
                 });
                 if let Some(n) = hit {
                     self.impact(&p, n, s);
+                    if matches!(p.motion, Motion::Burst) && p.hit_mask == 0 {
+                        self.projectile_burst(&p, s, Some(n));
+                    }
                     if p.pierce == 0 {
                         continue;
                     }
@@ -1170,7 +1698,10 @@ impl Run {
                     .then_with(|| a.2.total_cmp(&b.2))
                     .then_with(|| a.0.cmp(&b.0))
             });
-            for (id, m, _) in candidates.into_iter().take(s.level(Mod::Chain) as usize) {
+            for (id, m, _) in candidates
+                .into_iter()
+                .take(s.level(Mod::Chain).max(1) as usize)
+            {
                 let (tx, ty) = (self.enemies[id].x, self.enemies[id].y);
                 self.damage(id, 1);
                 self.effect(tx, ty, 9., 12, 2);

@@ -2,8 +2,8 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 case "${1:-}" in
-    ""|--package|--package-render|--arena-package-render) ;;
-    *) printf 'Usage: %s [--package|--package-render|--arena-package-render]\n' "$0" >&2; exit 2 ;;
+    ""|--package|--package-render|--arena-package-render|--town-package-render) ;;
+    *) printf 'Usage: %s [--package|--package-render|--arena-package-render|--town-package-render]\n' "$0" >&2; exit 2 ;;
 esac
 cargo fmt --all -- --check
 cargo test --locked --no-default-features
@@ -16,6 +16,12 @@ rustc --edition 2024 -O tools/geometry-smoke.rs -o "$tmp/geometry-smoke"
 "$tmp/geometry-smoke"
 rustc --edition 2024 -O tools/delve-smoke.rs -o "$tmp/delve-smoke"
 "$tmp/delve-smoke"
+rustc --edition 2024 -O tools/town-smoke.rs -o "$tmp/town-smoke"
+"$tmp/town-smoke"
+rustc --edition 2024 -O tools/gun-smoke.rs -o "$tmp/gun-smoke"
+"$tmp/gun-smoke"
+rustc --edition 2024 -Awarnings -O --test tools/town-save-audit.rs -o "$tmp/town-save"
+"$tmp/town-save"
 bash -n play.sh
 bash -n package.sh
 bash -n tools/cloud-env.sh
@@ -42,6 +48,14 @@ if [[ -n "${1:-}" ]]; then
         (cd -- "$tmp"; XDG_RUNTIME_DIR="$tmp/runtime" XDG_DATA_HOME="$tmp/data" timeout 180 "$bundle/play.sh" --render-smoke)
         for shot in title combat workbench fork transit jump pause; do
             test -s "$bundle/spark-$shot.png"
+        done
+        test -z "$(find "$tmp/data" -type f -print -quit)"
+    elif [[ "$1" == --town-package-render ]]; then
+        mkdir -- "$tmp/runtime" "$tmp/data"
+        chmod 700 -- "$tmp/runtime"
+        (cd -- "$tmp"; XDG_RUNTIME_DIR="$tmp/runtime" XDG_DATA_HOME="$tmp/data" timeout 180 "$bundle/play.sh" --town-render-smoke)
+        for shot in square trader purchase contracts quest victory prize arsenal blueprints blueprint-purchase; do
+            test -s "$bundle/spark-town-$shot.png"
         done
         test -z "$(find "$tmp/data" -type f -print -quit)"
     elif [[ "$1" == --arena-package-render ]]; then

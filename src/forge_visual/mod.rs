@@ -122,6 +122,30 @@ impl DisplayGun {
 mod tests {
     use super::*;
     #[test]
+    fn catalog_has_48_distinct_raster_models() {
+        let mut sprites = std::collections::HashSet::new();
+        for p in sparkshaft::delve_forge::WEAPON_PRESETS {
+            let donor = p.patterns & !(1 << p.frame);
+            let d = DisplayGun {
+                frame: p.frame,
+                ranks: [0; 10],
+                part: (donor != 0).then(|| donor.trailing_zeros() as u8),
+                relic: (p.relics != 0).then(|| p.relics.trailing_zeros() as u8),
+                pattern_marks: donor,
+                relic_marks: p.relics,
+                tick: 20,
+            };
+            let mut out = vec![0; 384 * 216 * 4];
+            d.draw(&mut out, (132., 100.), (1., 0.), 2.5, false);
+            assert!(
+                sprites.insert(out),
+                "duplicate outline or visible marks for {}",
+                p.name
+            );
+        }
+    }
+
+    #[test]
     fn new_ranks_remain_visible_with_every_other_upgrade() {
         for frame in 0..3 {
             for f in 0..10 {

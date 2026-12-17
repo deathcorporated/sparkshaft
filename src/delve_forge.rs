@@ -465,6 +465,7 @@ impl FusedGun {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FusionError {
+    NotPlain,
     NoBench,
     Spent,
     Slot,
@@ -624,6 +625,25 @@ impl Fusion {
         Ok(self.consume_use(bench))
     }
 
+    /// Trade a plain equipped gun for the plain reserve without consuming a
+    /// weld charge. Modified guns cannot be parked in a plain reserve slot.
+    pub fn swap_plain_reserve(&mut self, slot: usize) -> Result<(), FusionError> {
+        self.available()?;
+        let dest = self.slots.get_mut(slot).ok_or(FusionError::Slot)?;
+        let gun = dest.ok_or(FusionError::MissingGun)?;
+        if gun != FusedGun::plain(gun.weapon) {
+            return Err(FusionError::NotPlain);
+        }
+        let incoming = self.reserve.ok_or(FusionError::NoReserve)?;
+        self.reserve = Some(gun.weapon);
+        *dest = Some(FusedGun::plain(incoming));
+        Ok(())
+    }
+
+    pub(crate) fn fabricate(&mut self) -> Result<FusionOutcome, FusionError> {
+        let bench = self.available()?;
+        Ok(self.consume_use(bench))
+    }
     /// Retrieving an unfused reserve gun is not a fusion. Can happen only at
     /// a working bench and only once; never remints consumed donor frames.
     pub fn claim_reserve(&mut self, slot: usize) -> Result<(), FusionError> {
@@ -831,5 +851,105 @@ mod fusion_save_tests {
         assert_eq!(loaded.slots, f.slots);
         assert_eq!(loaded.fuse_guns(1), Err(FusionError::Spent));
         assert!(Fusion::decode(&token.replace("2.7.1", "2.1.1")).is_none());
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WeaponPreset {
+    pub frame: usize,
+    pub patterns: u8,
+    pub relics: u8,
+    pub name: &'static str,
+    pub desc: &'static str,
+}
+
+macro_rules! presets {
+    ($(($frame:literal, $patterns:literal, $profile:literal; $plain:literal, $ring:literal, $seal:literal, $spark:literal)),+ $(,)?) => {
+        [
+            $(
+                WeaponPreset {frame:$frame,patterns:$patterns,relics:0,name:$plain,desc:$profile},
+                WeaponPreset {frame:$frame,patterns:$patterns,relics:1,name:$ring,desc:concat!($profile," Реликвия кольца добавляет пульс.")},
+                WeaponPreset {frame:$frame,patterns:$patterns,relics:2,name:$seal,desc:concat!($profile," Клеймо метит поражённую цель.")},
+                WeaponPreset {frame:$frame,patterns:$patterns,relics:4,name:$spark,desc:concat!($profile," Искра даёт эхо после чар.")},
+            )+
+        ]
+    };
+}
+
+/// Three frames × four possible donor sets × four single/no-relic variants.
+/// Multi-relic builds remain playable but are not counted as presets.
+pub const WEAPON_PRESETS: [WeaponPreset; 48] = presets![
+    (0, 1, "Быстрый одиночный импульс."; "Импульс", "Импульс Кольца", "Импульс Клейма", "Импульс Искры"),
+    (0, 3, "Импульс с боковыми лучами Веера."; "Всполох", "Всполох Кольца", "Всполох Клейма", "Всполох Искры"),
+    (0, 5, "Импульс с пробивающим лучом Бура."; "Шило", "Шило Кольца", "Шило Клейма", "Шило Искры"),
+    (0, 7, "Быстрый импульс с веером и пробойным лучом."; "Трещотка", "Трещотка Кольца", "Трещотка Клейма", "Трещотка Искры"),
+    (1, 2, "Широкий веер ближнего боя."; "Веер", "Веер Кольца", "Веер Клейма", "Веер Искры"),
+    (1, 3, "Веер с добавочным прямым импульсом."; "Метель", "Метель Кольца", "Метель Клейма", "Метель Искры"),
+    (1, 6, "Веер с пробивающим лучом Бура."; "Гребень", "Гребень Кольца", "Гребень Клейма", "Гребень Искры"),
+    (1, 7, "Широкий залп, импульс и пробивающий луч."; "Шквал", "Шквал Кольца", "Шквал Клейма", "Шквал Искры"),
+    (2, 4, "Медленный пробивающий луч."; "Бур", "Бур Кольца", "Бур Клейма", "Бур Искры"),
+    (2, 5, "Пробивающий луч с прямым импульсом."; "Шпиндель", "Шпиндель Кольца", "Шпиндель Клейма", "Шпиндель Искры"),
+    (2, 6, "Пробивающий луч с боковыми лучами Веера."; "Распорка", "Распорка Кольца", "Распорка Клейма", "Распорка Искры"),
+    (2, 7, "Тяжёлый луч с прямым импульсом и веером."; "Пролом", "Пролом Кольца", "Пролом Клейма", "Пролом Искры"),
+];
+
+#[cfg(test)]
+mod preset_tests {
+    use super::*;
+    use std::collections::{HashSet, VecDeque};
+
+    #[test]
+    fn catalog_has_48_named_distinct_reachable_presets() {
+        let distinct: HashSet<_> = WEAPON_PRESETS
+            .iter()
+            .map(|w| (w.frame, w.patterns, w.relics))
+            .collect();
+        assert_eq!(distinct.len(), 48);
+        assert_eq!(
+            WEAPON_PRESETS
+                .iter()
+                .map(|w| w.name)
+                .collect::<HashSet<_>>()
+                .len(),
+            48
+        );
+        let mut f = Fusion::default();
+        for relic in [RingEtching, MarkSeal, SpellSpark] {
+            assert!(f.award_relic(relic));
+        }
+        assert!(f.open(42, false, false));
+        let mut queue = VecDeque::from([f]);
+        let mut seen = HashSet::new();
+        let mut reached = HashSet::new();
+        while let Some(f) = queue.pop_front() {
+            if !seen.insert(f.encode()) {
+                continue;
+            }
+            for w in f.slots.iter().flatten() {
+                reached.insert((w.weapon.index(), w.patterns, w.relics));
+            }
+            for slot in 0..2 {
+                let mut next = f.clone();
+                if next.fuse_guns(slot).is_ok() {
+                    queue.push_back(next);
+                }
+                let mut next = f.clone();
+                if next.claim_reserve(slot).is_ok() {
+                    queue.push_back(next);
+                }
+                let mut next = f.clone();
+                if next.swap_plain_reserve(slot).is_ok() {
+                    queue.push_back(next);
+                }
+                for relic in [RingEtching, MarkSeal, SpellSpark] {
+                    let mut next = f.clone();
+                    if next.fuse_relic(slot, relic).is_ok() {
+                        queue.push_back(next);
+                    }
+                }
+            }
+        }
+        let missing: Vec<_> = distinct.difference(&reached).collect();
+        assert!(missing.is_empty(), "unreachable presets: {missing:?}");
     }
 }

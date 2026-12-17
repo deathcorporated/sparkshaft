@@ -6,8 +6,11 @@ mod delve_runtime;
 mod font;
 mod forge_bench_art;
 mod forge_visual;
+mod gun_texture;
 mod paint;
 mod pixel;
+mod town_paint;
+mod town_runtime;
 use bevy::{
     app::ScheduleRunnerPlugin,
     asset::{AssetPlugin, RenderAssetUsages},

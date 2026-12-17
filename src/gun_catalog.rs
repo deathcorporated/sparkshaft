@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Thirty authored fantasy weapon blueprints. Relics and run modules are not
+//! weapons and never affect this count. A donated pattern combines with a
+//! blueprint's own volley; chips/relics layer independently through combat.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Motion {
+    Normal,
+    /// Turns periodically, creating a wave around the firing vector.
+    Swerve,
+    /// Nudges its heading toward a living target.
+    Seek,
+    /// Swings back toward the shooter once it has travelled outward.
+    Return,
+    /// Pauses during flight, then continues along its path.
+    Stall,
+    /// Starts with native enemy penetration.
+    Pierce,
+    /// Starts with a native ricochet.
+    Reflect,
+    /// Detonates on impact.
+    Burst,
+    /// Passes through cover independently of run upgrades.
+    Ghost,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Ray {
+    /// Offset in radians from the player's aim.
+    pub angle: f32,
+    /// Fixed 60 Hz simulation ticks after the trigger pull.
+    pub delay: u8,
+    pub motion: Motion,
+    /// Multiplier of the baseline arcade projectile speed.
+    pub speed: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct GunSpec {
+    pub name: &'static str,
+    pub desc: &'static str,
+    /// Earliest eligible cleared depth; zero means a starting chassis.
+    pub unlock: usize,
+    pub chassis: usize,
+    pub cooldown: u16,
+    pub pattern: &'static [Ray],
+}
+
+use Motion::*;
+const fn ray(angle: f32, delay: u8, motion: Motion, speed: f32) -> Ray {
+    Ray {
+        angle,
+        delay,
+        motion,
+        speed,
+    }
+}
+
+macro_rules! gun {
+    ($name:literal,$desc:literal,$unlock:literal,$chassis:literal,$cooldown:literal; $($ray:expr),+ $(,)?) => {
+        GunSpec {name:$name,desc:$desc,unlock:$unlock,chassis:$chassis,cooldown:$cooldown,pattern:&[$($ray),+]}
+    };
+}
+
+pub const GUNS: [GunSpec; 30] = [
+    gun!("ИМПУЛЬС","Быстрый прямой одиночный выстрел.",0,0,13;
+        ray(0.,0,Normal,1.0)),
+    gun!("ВЕЕР","Прямой заряд и два боковых луча.",0,1,18;
+        ray(0.,0,Normal,0.90),ray(-0.28,0,Normal,0.90),ray(0.28,0,Normal,0.90)),
+    gun!("БУР","Прямой заряд проходит сквозь врага.",0,2,24;
+        ray(0.,0,Pierce,1.23)),
+    gun!("УЖ","Один заряд петляет и заходит сбоку.",3,0,16;
+        ray(0.,0,Swerve,1.0)),
+    gun!("СТРУНА","Одиночный выстрел повторяется с паузой.",5,0,17;
+        ray(0.,0,Normal,1.10),ray(0.,8,Normal,1.10)),
+    gun!("СКОБА","Два боковых заряда отражаются от стен.",6,1,22;
+        ray(-0.40,0,Reflect,0.94),ray(0.40,0,Reflect,0.94)),
+    gun!("ИЩЕЙКА","Заряд отклоняется к ближайшей цели.",8,0,21;
+        ray(0.,0,Seek,0.93)),
+    gun!("ЗАСЛОН","Медленные заряды замирают и перекрывают подход.",9,1,25;
+        ray(-0.31,0,Stall,0.82),ray(0.31,0,Stall,0.82)),
+    gun!("КРЮК","Ушедший вперёд заряд возвращается к тебе.",11,2,23;
+        ray(0.,0,Return,1.04)),
+    gun!("КАПЛЯ","Тяжёлый заряд лопается при попадании.",12,2,25;
+        ray(0.,0,Burst,0.84)),
+    gun!("ПРОСВЕТ","Быстрый заряд проходит сквозь укрытия.",13,2,27;
+        ray(0.,0,Ghost,1.25)),
+    gun!("ПРИБОЙ","Два петляющих заряда выходят навстречу друг другу.",14,1,25;
+        ray(-0.24,0,Swerve,0.98),ray(0.31,8,Swerve,1.08)),
+    gun!("МАЯТНИК","Первый луч отскакивает, следом идёт ищущий.",15,1,26;
+        ray(-0.42,0,Reflect,1.06),ray(0.16,7,Seek,0.92)),
+    gun!("ШПАЛА","Пробой по центру, задержанные заряды по бокам.",17,2,27;
+        ray(0.,0,Pierce,1.18),ray(-0.38,6,Stall,0.78),ray(0.38,6,Stall,0.78)),
+    gun!("ВИЛКА","Два расходящихся заряда сходятся на обратном пути.",18,1,28;
+        ray(-0.42,0,Return,1.06),ray(0.42,0,Return,1.06)),
+    gun!("ГРОЗДЬ","Две лопающиеся капли с разной задержкой.",19,0,28;
+        ray(-0.11,0,Burst,0.78),ray(0.16,10,Burst,0.92)),
+    gun!("ЩЕЛЬ","Фазовый центр и обычный широкий веер.",20,1,28;
+        ray(0.,0,Ghost,1.14),ray(-0.55,0,Normal,0.9),ray(0.55,0,Normal,0.9)),
+    gun!("ГНЕЗДО","Три ищущих заряда выходят по очереди.",21,0,28;
+        ray(-0.35,0,Seek,0.82),ray(0.35,6,Seek,0.9),ray(0.,12,Seek,1.0)),
+    gun!("ЗУБЕЦ","Два рикошета расходятся, петля идёт центром.",22,1,30;
+        ray(-0.55,0,Reflect,0.94),ray(0.55,0,Reflect,0.94),ray(0.,0,Swerve,1.12)),
+    gun!("ЗАВЕСА","Два заряда тормозят, фазовая игла догоняет их.",23,2,30;
+        ray(-0.30,0,Stall,0.86),ray(0.30,0,Stall,0.86),ray(0.,8,Ghost,1.02)),
+    gun!("ОРБИТА","Четыре расходящихся заряда возвращаются с разных сторон.",24,1,34;
+        ray(0.,0,Return,0.95),ray(1.5708,0,Return,0.95),
+        ray(-1.5708,0,Return,0.95),ray(3.14159,0,Return,0.95)),
+    gun!("ЛОМАНЫЙ СВОД","Две волны отскоков образуют перекрёстные линии.",26,1,34;
+        ray(-0.66,0,Reflect,0.92),ray(0.66,0,Reflect,0.92),
+        ray(-0.25,8,Reflect,1.05),ray(0.25,8,Reflect,1.05)),
+    gun!("ЛЕСТНИЦА","Три пробойные иглы прошивают зал по диагонали.",27,2,33;
+        ray(-0.24,0,Pierce,0.94),ray(0.,7,Pierce,1.09),ray(0.24,14,Pierce,1.22)),
+    gun!("РАЗВЕДЧИК","Лопающийся центр и два ищущих фланга.",29,0,34;
+        ray(0.,0,Burst,0.83),ray(-0.52,6,Seek,1.01),ray(0.52,6,Seek,1.01)),
+    gun!("ПРОТИВОТОК","Пробивает врагов спереди и проходит сквозь стену сзади.",30,2,32;
+        ray(0.,0,Pierce,1.2),ray(3.14159,0,Ghost,1.1)),
+    gun!("ПЕРЕХВАТ","Тормозящие заряды удерживают проход, за ними идёт ищущий залп.",32,0,37;
+        ray(-0.44,0,Stall,0.76),ray(0.44,0,Stall,0.76),
+        ray(-0.18,13,Seek,1.12),ray(0.18,13,Seek,1.12)),
+    gun!("ЧЕТЫРЕ ТАКТА","Пробой, петля, отскок и разрыв в разном ритме.",34,2,39;
+        ray(0.,0,Pierce,1.07),ray(-0.33,5,Swerve,0.93),
+        ray(0.43,11,Reflect,0.94),ray(0.,17,Burst,1.10)),
+    gun!("ЗЕРКАЛЬНЫЙ ХОР","Три отражения открывают путь двум фазовым зарядам.",36,1,40;
+        ray(-0.63,0,Reflect,0.96),ray(0.,0,Reflect,0.96),ray(0.63,0,Reflect,0.96),
+        ray(-0.2,12,Ghost,1.1),ray(0.2,12,Ghost,1.1)),
+    gun!("ЗАТМЕНИЕ","Лопающийся заряд и четыре поздних возврата.",40,0,42;
+        ray(0.,0,Burst,0.80),ray(-0.55,8,Return,1.01),ray(0.55,8,Return,1.01),
+        ray(-1.19,16,Return,0.94),ray(1.19,16,Return,0.94)),
+    gun!("ХОД ПЕЧИ","Пробивает центр, отражается по краям, ищет и возвращает остаточный залп.",43,2,45;
+        ray(0.,0,Pierce,1.20),ray(-0.52,0,Reflect,1.),ray(0.52,0,Reflect,1.),
+        ray(-0.24,9,Seek,1.04),ray(0.24,9,Seek,1.04),
+        ray(-0.85,18,Return,0.94),ray(0.85,18,Return,0.94)),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn thirty_blueprints_have_distinct_mechanical_signatures() {
+        let mut names = HashSet::new();
+        let mut patterns = HashSet::new();
+        for (i, spec) in GUNS.iter().enumerate() {
+            assert!(names.insert(spec.name));
+            // Ignore palette, chassis, labels, speed and angle: each spec still
+            // has a different combination of attack motion and firing rhythm.
+            let signature = spec
+                .pattern
+                .iter()
+                .map(|r| (r.delay, r.motion))
+                .collect::<Vec<_>>();
+            assert!(patterns.insert(signature), "duplicate blueprint at {i}");
+            assert!(spec.pattern.iter().all(|r| {
+                r.angle.abs() <= std::f32::consts::PI
+                    && (0.65..=1.35).contains(&r.speed)
+                    && r.delay <= 30
+            }));
+            assert!(spec.chassis < 3);
+            assert!(spec.cooldown > u16::from(spec.pattern.iter().map(|r| r.delay).max().unwrap()));
+            assert!(spec.pattern.len() <= 12);
+            assert!(!spec.desc.is_empty());
+            if i < 3 {
+                assert_eq!(spec.unlock, 0);
+                assert_eq!(spec.chassis, i);
+            } else {
+                assert!(spec.unlock > GUNS[i - 1].unlock);
+            }
+        }
+        assert_eq!(GUNS.last().unwrap().unlock, 43);
+    }
+}

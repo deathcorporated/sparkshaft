@@ -10,8 +10,16 @@ mod delve_bot;
 mod delve_build;
 #[path = "../src/delve_forge.rs"]
 mod delve_forge;
+#[path="../src/supercraft.rs"]
+mod supercraft;
+#[path="../src/gun_catalog.rs"]
+mod gun_catalog;
+#[path="../src/delve_atelier.rs"]
+mod delve_atelier;
 #[path = "../src/delve_layout.rs"]
 mod delve_layout;
+#[path="../src/town_contracts.rs"]
+mod town_contracts;
 #[path = "../src/delve_paint.rs"]
 mod delve_paint;
 #[path = "../src/font.rs"]

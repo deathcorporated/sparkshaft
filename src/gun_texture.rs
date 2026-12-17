@@ -1,0 +1,477 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Original weapon-scale relief sprites. All geometry is in forward-facing coordinates.
+const W: i32 = 36;
+const H: i32 = 23;
+const LEFT: i32 = 5;
+const MID: i32 = 11;
+const INK: u32 = 0x352c3f;
+const STEEL: u32 = 0x5d596f;
+const EDGE: u32 = 0x9392a3;
+const BOLT: u32 = 0xe9c9a1;
+
+struct Stamp([u32; (W * H) as usize]);
+impl Stamp {
+    fn box_at(&mut self, x: i32, y: i32, w: i32, h: i32, c: u32) {
+        for py in (y + MID).max(0)..(y + MID + h).min(H) {
+            for px in (x + LEFT).max(0)..(x + LEFT + w).min(W) {
+                self.0[(py * W + px) as usize] = c;
+            }
+        }
+    }
+    fn plate(&mut self, x: i32, y: i32, w: i32, h: i32, c: u32, gleam: u32) {
+        self.box_at(x, y, w, h, INK);
+        self.box_at(x + 1, y + 1, w - 2, h - 2, c);
+        self.box_at(x + 2, y + 1, w - 4, 1, gleam);
+    }
+    fn disc(&mut self, x: i32, y: i32, r: i32, c: u32) {
+        for dy in -r..=r {
+            for dx in -r..=r {
+                if dx * dx + dy * dy <= r * r + r / 2 {
+                    self.box_at(x + dx, y + dy, 1, 1, c);
+                }
+            }
+        }
+    }
+    fn spindle(&mut self, x: i32, y: i32, r: i32, c: u32, lamp: u32) {
+        self.disc(x, y, r, INK);
+        self.disc(x, y, r - 1, c);
+        self.disc(x - 1, y - 1, (r - 2).max(1), STEEL);
+        self.box_at(x - 1, y - 1, 2, 2, lamp);
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn line(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, width: i32, col: u32) {
+        let span = (x1 - x0).abs().max((y1 - y0).abs()).max(1);
+        for i in 0..=span {
+            self.box_at(
+                x0 + (x1 - x0) * i / span,
+                y0 + (y1 - y0) * i / span,
+                width,
+                width,
+                col,
+            );
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Form {
+    Relay,
+    Fan,
+    Drill,
+    Hooks,
+    Piston,
+    Wheel,
+    Fork,
+    Furnace,
+    Orrery,
+    Hinge,
+    Tripod,
+    Loom,
+    Anchor,
+    Comet,
+    Compass,
+    Bell,
+    Loomwheel,
+    Reed,
+    Cage,
+    Kite,
+    FurnaceTwin,
+    Crook,
+    Hammer,
+    Beacon,
+    Wasp,
+    Star,
+    Halo,
+    Scissor,
+    Foundry,
+    Crown,
+}
+
+#[derive(Clone, Copy)]
+struct Spec(Form, u32, u32, u32);
+const SPECS: [Spec; 30] = [
+    Spec(Form::Relay, 0xae663a, 0xf2bb72, 0xf9df9e),
+    Spec(Form::Fan, 0x885795, 0xd899ce, 0xfcb8dc),
+    Spec(Form::Drill, 0x8e744e, 0xe0b778, 0xa9d9cf),
+    Spec(Form::Reed, 0x456d86, 0x71a4c7, 0xa9f5fc),
+    Spec(Form::Loomwheel, 0x763e53, 0xbd6c80, 0xffacb7),
+    Spec(Form::Hooks, 0x5d806e, 0x9ec2a0, 0xe6f4a8),
+    Spec(Form::Compass, 0x397d82, 0x71c8b3, 0xaafaec),
+    Spec(Form::Cage, 0x9a493c, 0xf18460, 0xffd49d),
+    Spec(Form::Crook, 0x545277, 0x9392bf, 0xeacaff),
+    Spec(Form::Bell, 0x75634a, 0xbfae7a, 0xeeebb2),
+    Spec(Form::Loom, 0x725580, 0xb88cc0, 0xfcc3f5),
+    Spec(Form::Orrery, 0x43615f, 0x82b1a2, 0xa5ffe3),
+    Spec(Form::Wheel, 0x515e7b, 0x8aa7c7, 0xa8ddff),
+    Spec(Form::Tripod, 0x93644b, 0xe6a16c, 0xffc7a6),
+    Spec(Form::Fork, 0x48807a, 0x89c7b9, 0xc0f4e3),
+    Spec(Form::FurnaceTwin, 0x825761, 0xc38099, 0xffc4c9),
+    Spec(Form::Comet, 0x706342, 0xd4b77a, 0xf7de8a),
+    Spec(Form::Kite, 0x3e798f, 0x73c0ca, 0xd9f4f3),
+    Spec(Form::Scissor, 0x604873, 0xaa85b8, 0xe9b7ff),
+    Spec(Form::Hammer, 0x936447, 0xd3a16d, 0xffffb3),
+    Spec(Form::Star, 0x985444, 0xe98e6c, 0xffd47d),
+    Spec(Form::Hinge, 0x4a727f, 0x7dbcca, 0xc8ebff),
+    Spec(Form::Piston, 0x805562, 0xcd8496, 0xffd0d6),
+    Spec(Form::Beacon, 0x4d7862, 0x83b4a1, 0xdaffa6),
+    Spec(Form::Wasp, 0x8a6738, 0xd0a361, 0xffe6a1),
+    Spec(Form::Anchor, 0x526581, 0x8d9ec8, 0xd2c3ff),
+    Spec(Form::Furnace, 0x4f6970, 0x84a8b2, 0xbbf8ed),
+    Spec(Form::Foundry, 0x7d5969, 0xbb8b9b, 0xffcede),
+    Spec(Form::Halo, 0xa25548, 0xe48c70, 0xffddaa),
+    Spec(Form::Crown, 0x655275, 0xbd91ca, 0xffbde7),
+];
+
+fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
+    let Spec(form, base, hi, glow) = SPECS[id];
+    let mut s = Stamp([0; (W * H) as usize]);
+    s.plate(-2, 1, 6, 6, STEEL, EDGE);
+    s.box_at(7, 0, 15, 3, 0x4a4155);
+    s.plate(0, -3, 13, 7, base, hi);
+    s.box_at(1, 0, 2, 2, glow);
+    s.box_at(5, -1, 1, 1, BOLT);
+    let lamp = if (tick / 11 + id as u32) % 4 == 3 {
+        hi
+    } else {
+        glow
+    };
+    let barrel = |s: &mut Stamp, x, y, w, h| s.plate(x, y, w, h, STEEL, EDGE);
+    use Form::*;
+    match form {
+        Relay => {
+            s.plate(8, -5, 9, 10, base, hi);
+            barrel(&mut s, 16, -2, 9, 5);
+            s.box_at(20, -1, 2, 3, lamp);
+        }
+        Fan => {
+            s.plate(7, -4, 9, 9, base, hi);
+            for y in [-7, -2, 3] {
+                barrel(&mut s, 13, y, 10, 4);
+                s.box_at(20, y + 1, 2, 2, lamp);
+            }
+        }
+        Drill => {
+            s.spindle(10, 0, 5, base, lamp);
+            for (x, y, w) in [(13, -4, 5), (18, -3, 5), (22, -2, 5), (26, -1, 3)] {
+                barrel(&mut s, x, y, w, 1 - y * 2);
+            }
+            s.box_at(20, 0, 5, 1, lamp);
+        }
+        Hooks => {
+            barrel(&mut s, 9, -2, 11, 5);
+            for y in [-6, 3] {
+                s.plate(17, y, 10, 4, base, hi);
+            }
+            s.box_at(25, -3, 2, 2, hi);
+            s.box_at(25, 1, 2, 2, hi);
+            s.box_at(23, 0, 3, 1, lamp);
+        }
+        Piston => {
+            s.plate(6, -6, 9, 11, base, hi);
+            barrel(&mut s, 12, -3, 8, 7);
+            s.plate(19, -4, 6, 9, base, hi);
+            s.box_at(25, 0, 3, 2, lamp);
+            s.box_at(8, -8, 3, 2, INK);
+        }
+        Wheel => {
+            s.spindle(13, 0, 7, base, lamp);
+            barrel(&mut s, 18, 0, 10, 4);
+            s.box_at(12, -7, 3, 1, hi);
+            s.box_at(25, 1, 2, 2, lamp);
+        }
+        Fork => {
+            s.plate(8, -2, 9, 5, base, hi);
+            for y in [-5, 3] {
+                s.line(16, 0, 25, y, 3, INK);
+                s.line(17, 1, 25, y + 1, 1, hi);
+                s.box_at(25, y, 3, 3, lamp);
+            }
+        }
+        Furnace => {
+            s.plate(6, -7, 12, 13, base, hi);
+            for x in [9, 12, 15] {
+                s.box_at(x, -5, 1, 8, lamp);
+            }
+            barrel(&mut s, 17, -4, 8, 9);
+            s.box_at(24, -6, 2, 11, INK);
+        }
+        Orrery => {
+            s.spindle(10, -1, 5, base, lamp);
+            s.spindle(18, -3, 5, base, lamp);
+            s.line(11, 2, 25, 5, 3, INK);
+            s.box_at(22, 4, 4, 2, hi);
+        }
+        Hinge => {
+            s.plate(7, -3, 9, 7, base, hi);
+            s.spindle(14, 2, 4, base, lamp);
+            s.line(15, 1, 24, -6, 4, INK);
+            s.line(15, 2, 25, -5, 2, EDGE);
+            s.box_at(25, -6, 3, 3, lamp);
+        }
+        Tripod => {
+            s.plate(7, -5, 9, 10, base, hi);
+            s.line(10, 1, 15, 7, 3, INK);
+            s.line(15, 2, 20, 7, 3, INK);
+            barrel(&mut s, 15, -3, 11, 5);
+            s.box_at(24, -2, 2, 3, lamp);
+        }
+        Loom => {
+            barrel(&mut s, 9, -5, 17, 3);
+            barrel(&mut s, 9, 4, 17, 3);
+            s.box_at(24, -4, 2, 9, EDGE);
+            for x in [12, 16, 20] {
+                s.box_at(x, -2, 1, 6, lamp);
+            }
+        }
+        Anchor => {
+            s.spindle(10, 0, 5, base, lamp);
+            barrel(&mut s, 15, -1, 8, 4);
+            s.plate(21, -7, 5, 15, base, hi);
+            s.box_at(23, -5, 4, 2, lamp);
+            s.box_at(23, 4, 4, 2, lamp);
+        }
+        Comet => {
+            s.plate(4, -5, 12, 10, base, hi);
+            s.line(11, -4, 26, -1, 3, INK);
+            s.line(11, 3, 26, 0, 3, INK);
+            s.line(14, -2, 25, 0, 2, hi);
+            s.box_at(26, -1, 3, 3, lamp);
+        }
+        Compass => {
+            s.spindle(14, 0, 8, base, lamp);
+            for (x, y) in [(13, -9), (13, 8), (5, -1), (22, -1)] {
+                s.box_at(x, y, 3, 2, hi);
+            }
+            barrel(&mut s, 20, -2, 7, 5);
+        }
+        Bell => {
+            s.plate(7, -2, 10, 5, base, hi);
+            for (x, y, h) in [(16, -3, 7), (19, -4, 9), (22, -6, 13), (25, -7, 15)] {
+                barrel(&mut s, x, y, 4, h);
+            }
+            s.box_at(27, -5, 1, 11, glow);
+        }
+        Loomwheel => {
+            barrel(&mut s, 7, -1, 19, 4);
+            for x in [10, 16, 22] {
+                s.spindle(x, 0, 4, base, lamp);
+            }
+            s.box_at(26, 0, 2, 2, hi);
+        }
+        Reed => {
+            s.plate(7, -3, 7, 9, base, hi);
+            for (x, y) in [(14, -7), (18, -4), (22, -1)] {
+                s.line(11, 0, x, y, 3, INK);
+                barrel(&mut s, x, y, 6, 3);
+                s.box_at(x + 4, y + 1, 2, 1, lamp);
+            }
+        }
+        Cage => {
+            s.plate(6, -3, 8, 8, base, hi);
+            s.spindle(18, 0, 6, base, lamp);
+            for y in [-7, 6] {
+                barrel(&mut s, 11, y, 16, 3);
+            }
+            s.box_at(24, -6, 2, 13, EDGE);
+        }
+        Kite => {
+            s.plate(5, -2, 10, 7, base, hi);
+            s.line(12, 0, 19, -7, 3, INK);
+            s.line(19, -7, 27, 0, 3, INK);
+            s.line(12, 0, 19, 6, 3, INK);
+            s.line(19, 6, 27, 0, 3, INK);
+            s.disc(19, 0, 3, lamp);
+        }
+        FurnaceTwin => {
+            for y in [-7, 1] {
+                s.plate(7, y, 12, 7, base, hi);
+                barrel(&mut s, 17, y + 2, 9, 4);
+                s.box_at(12, y + 2, 3, 2, lamp);
+            }
+            s.box_at(21, -1, 3, 3, hi);
+        }
+        Crook => {
+            s.spindle(11, 0, 4, base, lamp);
+            s.line(14, 1, 24, 3, 4, INK);
+            s.line(23, 3, 26, -6, 4, INK);
+            s.line(15, 2, 25, 4, 2, hi);
+            s.line(25, 4, 27, -5, 2, hi);
+            s.box_at(26, -6, 3, 3, lamp);
+        }
+        Hammer => {
+            barrel(&mut s, 9, -2, 14, 5);
+            s.plate(19, -8, 7, 16, base, hi);
+            s.box_at(25, -6, 3, 12, INK);
+            s.box_at(25, -4, 2, 8, lamp);
+        }
+        Beacon => {
+            s.plate(6, -2, 15, 6, base, hi);
+            s.plate(12, -8, 7, 7, base, hi);
+            s.box_at(14, -10, 3, 2, glow);
+            barrel(&mut s, 19, -1, 9, 4);
+            s.box_at(22, 0, 1, 2, lamp);
+        }
+        Wasp => {
+            s.spindle(12, 0, 5, base, lamp);
+            s.line(10, -2, 19, -7, 3, INK);
+            s.line(10, 1, 18, 5, 3, INK);
+            s.line(10, -1, 19, -6, 1, hi);
+            s.line(10, 2, 18, 6, 1, hi);
+            barrel(&mut s, 16, -2, 12, 4);
+        }
+        Star => {
+            s.plate(7, -4, 8, 8, base, hi);
+            s.spindle(18, 0, 5, base, lamp);
+            for (x, y) in [(18, -8), (23, -5), (24, 3), (18, 7)] {
+                s.line(18, 0, x, y, 3, INK);
+                s.box_at(x, y, 2, 2, hi);
+            }
+            s.box_at(17, -1, 2, 2, lamp);
+        }
+        Halo => {
+            s.plate(7, -2, 9, 6, base, hi);
+            s.disc(20, 0, 8, INK);
+            s.disc(20, 0, 7, hi);
+            s.disc(20, 0, 5, INK);
+            s.disc(20, 0, 4, 0);
+            s.box_at(25, -1, 4, 3, lamp);
+        }
+        Scissor => {
+            s.spindle(12, 0, 4, base, lamp);
+            s.line(13, -1, 26, 5, 4, INK);
+            s.line(13, 2, 26, -6, 4, INK);
+            s.line(14, 0, 26, 6, 2, hi);
+            s.line(14, 3, 26, -5, 2, hi);
+            s.box_at(25, -6, 3, 2, lamp);
+        }
+        Foundry => {
+            s.plate(5, -7, 16, 14, base, hi);
+            barrel(&mut s, 20, -4, 8, 9);
+            for x in [8, 11, 14, 17] {
+                s.box_at(x, -4, 1, 7, lamp);
+            }
+            s.box_at(5, -9, 4, 2, INK);
+            s.box_at(16, -9, 4, 2, INK);
+            s.box_at(22, 5, 3, 3, base);
+        }
+        Crown => {
+            s.plate(6, -4, 15, 8, base, hi);
+            for (x, y) in [(11, -8), (16, -10), (21, -7)] {
+                s.line(12, 0, x, y, 3, INK);
+                s.box_at(x, y, 3, 2, lamp);
+            }
+            s.spindle(22, 1, 6, base, lamp);
+            barrel(&mut s, 25, 0, 4, 4);
+        }
+    }
+    // Same physical parts and positions on every weapon. These don't define weapon identity.
+    if relic & 1 != 0 {
+        s.plate(2, -8, 5, 5, 0x2e727f, 0xa4f4f9);
+        s.box_at(4, -7, 1, 2, 0xe0fefa);
+    }
+    if relic & 2 != 0 {
+        s.plate(8, 4, 5, 5, 0x714887, 0xd99aff);
+        s.box_at(10, 6, 1, 2, 0xf8caff);
+    }
+    if relic & 4 != 0 {
+        s.plate(-3, -8, 4, 6, 0xa86a38, 0xffcd6b);
+        s.box_at(-2, -6, 2, 2, 0xffeeab);
+    }
+    s
+}
+
+/// Blit one original fantasy mechanism into the 384×216 logical RGBA framebuffer.
+/// Each bit of `relic` mounts the same independent applique regardless of weapon ID.
+pub fn draw(
+    out: &mut [u8],
+    id: usize,
+    at: (f32, f32),
+    dir: (f32, f32),
+    zoom: f32,
+    tick: u32,
+    relic: u8,
+) {
+    if out.len() < 384 * 216 * 4
+        || !zoom.is_finite()
+        || zoom <= 0.
+        || !at.0.is_finite()
+        || !at.1.is_finite()
+    {
+        return;
+    }
+    let zoom = zoom.min(5.);
+    let s = shape(id.min(SPECS.len() - 1), tick, relic);
+    let len = dir.0.hypot(dir.1);
+    let (u, v) = if len > 0.001 && len.is_finite() {
+        (dir.0 / len, dir.1 / len)
+    } else {
+        (1., 0.)
+    };
+    let handed = if u < -0.02 { -1. } else { 1. };
+    let r = (32. * zoom).ceil() as i32;
+    let (ax, ay) = (at.0.round() as i32, at.1.round() as i32);
+    if !(-r..384 + r).contains(&ax) || !(-r..216 + r).contains(&ay) {
+        return;
+    }
+    for py in (ay - r).max(0)..=(ay + r).min(215) {
+        for px in (ax - r).max(0)..=(ax + r).min(383) {
+            let (x, y) = ((px - ax) as f32, (py - ay) as f32);
+            let sx = ((x * u + y * v) / zoom).round() as i32 + LEFT;
+            let sy = ((-x * v + y * u) * handed / zoom).round() as i32 + MID;
+            if !(0..W).contains(&sx) || !(0..H).contains(&sy) {
+                continue;
+            }
+            let col = s.0[(sy * W + sx) as usize];
+            if col != 0 {
+                let k = ((py * 384 + px) * 4) as usize;
+                out[k..k + 4].copy_from_slice(&[
+                    (col >> 16) as u8,
+                    (col >> 8) as u8,
+                    col as u8,
+                    255,
+                ]);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+    #[test]
+    fn weapons_differ_even_as_monochrome_silhouettes_without_relics() {
+        let mut ids = HashSet::new();
+        for id in 0..SPECS.len() {
+            let mut out = vec![0; 384 * 216 * 4];
+            draw(&mut out, id, (120., 90.), (1., 0.), 2.5, 0, 0);
+            let alpha: Vec<_> = out.chunks_exact(4).map(|p| p[3] != 0).collect();
+            assert!(alpha.iter().filter(|&&b| b).count() > 150);
+            assert!(ids.insert(alpha), "duplicate silhouette #{id}");
+        }
+        assert_eq!(ids.len(), 30);
+    }
+    #[test]
+    fn each_relic_uses_the_same_own_socket_on_every_model() {
+        for id in 0..30 {
+            for (bit, x, y, c) in [
+                (1, 4, -7, 0xe0fefa),
+                (2, 10, 6, 0xf8caff),
+                (4, -2, -6, 0xffeeab),
+            ] {
+                let bare = shape(id, 0, 0);
+                let covered = shape(id, 0, bit);
+                let k = ((y + MID) * W + x + LEFT) as usize;
+                assert_ne!(bare.0[k], covered.0[k]);
+                assert_eq!(covered.0[k], c);
+            }
+        }
+    }
+    #[test]
+    fn rotation_clips_and_short_buffer_is_safe() {
+        let mut out = vec![0; 384 * 216 * 4];
+        draw(&mut out, 99, (382., 0.), (-1., 1.), 1.8, 43, 7);
+        assert!(out.iter().any(|&v| v > 0));
+        draw(&mut out[..8], 5, (0., 0.), (0., 0.), 1., 1, 1);
+    }
+}

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-use crate::delve_paint;
+use crate::{
+    delve_paint, town_paint,
+    town_runtime::{Action as TownAction, Keys as TownKeys, Town},
+};
 use bevy::{
     app::ScheduleRunnerPlugin,
     asset::{AssetPlugin, RenderAssetUsages},
@@ -16,6 +19,10 @@ use sparkshaft::{
     delve::{Input, Mode, Run},
     delve_build::Build,
 };
+use sparkshaft::{
+    town::{NPCS, Profile as TownProfile},
+    town_contracts::CONTRACTS,
+};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -23,6 +30,12 @@ use std::time::Duration;
 struct ArenaPlay {
     run: Run,
     file: Option<PathBuf>,
+    profile_file: Option<PathBuf>,
+    town: Town,
+    home: bool,
+    home_pulse: TownKeys,
+    payout: bool,
+    town_smoke: bool,
     smoke: bool,
     stage: u8,
     hold: u8,
@@ -43,17 +56,126 @@ fn load_checkpoint(path: &std::path::Path) -> Option<Run> {
     decode_checkpoint(&std::fs::read_to_string(path).ok()?)
 }
 
+fn resume_checkpoint(path: &std::path::Path) -> Option<Run> {
+    if !matches!(path.try_exists(), Ok(false)) {
+        return load_checkpoint(path);
+    }
+    ["arena-checkpoint-v2.txt", "arena-checkpoint-v1.txt"]
+        .into_iter()
+        .find_map(|prev| load_checkpoint(&path.with_file_name(prev)))
+}
+fn home(p: &mut ArenaPlay, message: Option<&'static str>) {
+    p.home = true;
+    p.town.reset_ui(message);
+    p.town.resumable = p.file.as_deref().and_then(resume_checkpoint).is_some();
+    p.home_pulse = TownKeys::default();
+    p.pulse = Input::default();
+    p.lag = 0.;
+}
+fn save_town(p: &mut ArenaPlay) {
+    let body = format!(
+        "{}{}\n{}\n",
+        p.town.profile.encode(),
+        p.town.master.encode(),
+        p.town.master_built
+    );
+    if let Some(path) = &p.profile_file
+        && let Err(err) = super::save_to(path, &body)
+    {
+        p.town.message = Some("НЕ УДАЛОСЬ СОХРАНИТЬ ГОРОДОК");
+        warn!("Could not save town profile: {err}");
+    }
+}
+fn apply_town(p: &mut ArenaPlay, act: TownAction) {
+    match act {
+        TownAction::None => return,
+        TownAction::Title => {
+            p.home = false;
+            p.run = Run::new();
+            return;
+        }
+        TownAction::Resume => {
+            if let Some(r) = p.file.as_deref().and_then(resume_checkpoint) {
+                p.run = r;
+            } else {
+                p.town.resumable = false;
+                p.town.message = Some("ВЫЛАЗКА НЕ НАЙДЕНА");
+                return;
+            }
+        }
+        TownAction::New => {
+            p.run = Run::new();
+            p.run.step(Input {
+                confirm: true,
+                ..default()
+            });
+        }
+        TownAction::Contract(index) => {
+            if let Some(r) = Run::from_contract(index) {
+                p.run = r;
+            } else {
+                return;
+            }
+        }
+    }
+    p.home = false;
+    p.payout = false;
+    p.pulse = Input::default();
+    p.lag = 0.;
+    if p.run.contract.is_none() {
+        [p.run.hub_dodge, p.run.hub_medic] = p.town.profile.ranks;
+        p.run.master_stock = p.town.master.clone();
+        p.run.master_built = p.town.master_built;
+        if act == TownAction::New
+            && let Some(file) = &p.file
+            && let Err(err) = super::save_to(file, &checkpoint(&p.run))
+        {
+            warn!("Could not save new expedition: {err}");
+        }
+    }
+    p.cues.push("exit");
+}
+
+fn reward_after_tick(p: &mut ArenaPlay, before: Mode) -> bool {
+    if before != Mode::Fight || !matches!(p.run.mode, Mode::Reward | Mode::Fork | Mode::Won) {
+        return false;
+    }
+    if let Some(id) = p.run.contract {
+        if p.run.mode == Mode::Won {
+            p.payout = p.town.profile.claim_contract(id, CONTRACTS[id].reward);
+            let relic = p.town.master.grant_contract(id);
+            if p.payout || relic {
+                p.cues.push("town-win");
+                return true;
+            }
+        }
+        return false;
+    }
+    let depth = p.run.room + 1;
+    let tokens = p.town.profile.claim_depth(depth);
+    let relic = p.run.layout.boss && p.town.master.grant_boss(depth);
+    if relic {
+        p.run.master_stock = p.town.master.clone();
+    }
+    if tokens || relic {
+        p.cues.push("town-buy");
+    }
+    tokens || relic
+}
+
 fn decode_checkpoint(src: &str) -> Option<Run> {
     use sparkshaft::delve_build::RANKS;
     if src.len() > 1024 {
         return None;
     }
     let mut parts = src.split_whitespace();
-    let v2 = match parts.next()? {
-        "sparkshaft-arena-1" => false,
-        "sparkshaft-arena-2" => true,
+    let v = match parts.next()? {
+        "sparkshaft-arena-1" => 1,
+        "sparkshaft-arena-2" => 2,
+        "sparkshaft-arena-3" => 3,
         _ => return None,
     };
+    let v2 = v >= 2;
     let room: usize = parts.next()?.parse().ok()?;
     let route = parts.next()?.parse().ok()?;
     let hp = parts.next()?.parse().ok()?;
@@ -81,6 +203,24 @@ fn decode_checkpoint(src: &str) -> Option<Run> {
     } else {
         false
     };
+    let mut gun_ids = [0, 1, 2];
+    if v >= 3 {
+        for id in &mut gun_ids {
+            *id = parts.next()?.parse().ok()?;
+            if *id as usize >= sparkshaft::gun_catalog::GUNS.len() {
+                return None;
+            }
+        }
+    }
+    let mut masters = [255; 3];
+    if v >= 3 {
+        for id in &mut masters {
+            *id = parts.next()?.parse().ok()?;
+            if *id >= 3 && *id != 255 {
+                return None;
+            }
+        }
+    }
     if parts.next().is_some() {
         return None;
     }
@@ -120,6 +260,8 @@ fn decode_checkpoint(src: &str) -> Option<Run> {
         run.fusion.slots.iter().flatten().next()?.weapon.index()
     };
     run.spells_unlocked = spells;
+    run.gun_ids = gun_ids;
+    run.masterguns = masters;
     Some(run)
 }
 
@@ -131,7 +273,7 @@ fn checkpoint(run: &Run) -> String {
         .map(|b| if *b { '1' } else { '0' })
         .collect();
     format!(
-        "sparkshaft-arena-2 {} {} {} {} {} {} {} {}\n",
+        "sparkshaft-arena-3 {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n",
         run.room,
         run.route,
         run.hp,
@@ -139,23 +281,51 @@ fn checkpoint(run: &Run) -> String {
         run.spells_unlocked,
         bits,
         run.fusion.encode(),
-        u8::from(run.mode == Mode::Fork)
+        u8::from(run.mode == Mode::Fork),
+        run.gun_ids[0],
+        run.gun_ids[1],
+        run.gun_ids[2],
+        run.masterguns[0],
+        run.masterguns[1],
+        run.masterguns[2]
     )
 }
 
 pub fn run(args: &[String]) {
     if args.iter().any(|a| a == "--help") {
         println!(
-            "Искрошахта · Подземные узлы\nWASD движение | стрелки прицел | J огонь | Space рывок | Tab/R оружие | Q E 1 2 3 способности\nEnter продолжить | N новая смена | 1–3 выбор в меню | Esc пауза | M звук | F верстак где доступен\n--classic: платформенный режим 0.2 | --arena-render-smoke: автопрогон арен"
+            "Искрошахта · Подземные узлы\nWASD движение | стрелки прицел | J огонь | Space рывок | Tab/R оружие | Q E 1 2 3 способности\nEnter в город | F говорить / верстак | V аптечка | H домой из паузы | M звук\n--classic: платформенный режим 0.2 | --arena-render-smoke / --town-render-smoke: автопрогон"
         );
         return;
     }
-    let smoke = args.iter().any(|a| a == "--arena-render-smoke");
+    let town_smoke = args.iter().any(|a| a == "--town-render-smoke");
+    let smoke = town_smoke || args.iter().any(|a| a == "--arena-render-smoke");
     let file = if smoke {
         None
     } else {
-        super::save_path().map(|p| p.with_file_name("arena-checkpoint-v2.txt"))
+        super::save_path().map(|p| p.with_file_name("arena-checkpoint-v3.txt"))
     };
+    let profile_file = file
+        .as_ref()
+        .map(|p| p.with_file_name("town-profile-v1.txt"));
+    let mut town = Town::default();
+    if let Some(body) = profile_file
+        .as_deref()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+    {
+        let mut lines = body.lines();
+        if let Some(p) = lines.next().and_then(TownProfile::decode) {
+            town.profile = p;
+        }
+        if let Some(stock) = lines
+            .next()
+            .and_then(sparkshaft::supercraft::MasterStock::decode)
+        {
+            town.master = stock;
+        }
+        town.master_built =
+            lines.next().and_then(|s| s.parse::<u8>().ok()).unwrap_or(0) & town.master.recipes;
+    }
     let assets = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.join("assets")))
@@ -197,6 +367,12 @@ pub fn run(args: &[String]) {
     app.insert_resource(ArenaPlay {
         run: Run::new(),
         file,
+        profile_file,
+        town,
+        home: town_smoke,
+        home_pulse: TownKeys::default(),
+        payout: false,
+        town_smoke,
         smoke,
         stage: 0,
         hold: 0,
@@ -261,35 +437,99 @@ fn update(
     p.shot = None;
     p.cues.clear();
     if p.smoke {
-        smoke(&mut p, &mut exit);
+        if p.town_smoke {
+            smoke_town(&mut p, &mut exit);
+        } else {
+            smoke(&mut p, &mut exit);
+        }
         return;
     }
     use KeyCode::*;
     let enter = keys.any_just_pressed([Enter, NumpadEnter]);
+    if keys.just_pressed(KeyM) {
+        p.muted = !p.muted;
+    }
+    if p.home {
+        let before = p.town.profile.clone();
+        let before_dialog = p.town.dialog;
+        let before_master = p.town.master.clone();
+        p.home_pulse.enter |= enter;
+        p.home_pulse.talk |= keys.just_pressed(KeyF);
+        p.home_pulse.blueprints |= keys.just_pressed(KeyG);
+        p.home_pulse.back |= keys.just_pressed(Escape);
+        if let Some(i) = [Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7]
+            .into_iter()
+            .position(|k| keys.just_pressed(k))
+        {
+            p.home_pulse.select = Some(i);
+        }
+        let menu_back = keys.any_just_pressed([ArrowLeft, ArrowUp, KeyW, KeyA]);
+        let menu_next = keys.any_just_pressed([ArrowRight, ArrowDown, KeyS, KeyD]);
+        if menu_back || menu_next {
+            p.home_pulse.nav = menu_next as i8 - menu_back as i8;
+        }
+        let movement = |p, m| keys.any_pressed(p) as i8 - keys.any_pressed(m) as i8;
+        p.lag += time.delta_secs_f64().min(0.10);
+        while p.lag >= 1. / 60. && p.home {
+            p.lag -= 1. / 60.;
+            let mut k = std::mem::take(&mut p.home_pulse);
+            k.dx = movement([ArrowRight, KeyD], [ArrowLeft, KeyA]);
+            k.dy = movement([ArrowDown, KeyS], [ArrowUp, KeyW]);
+            let act = p.town.step(k);
+            apply_town(&mut p, act);
+        }
+        if p.town.dialog != before_dialog && p.town.dialog.is_some() {
+            p.cues.push("town-talk");
+        }
+        if p.town.profile != before || p.town.master != before_master {
+            p.cues.push("town-buy");
+            save_town(&mut p);
+        }
+        return;
+    }
     if p.run.mode == Mode::Title {
         if keys.just_pressed(Escape) {
             exit.write(AppExit::Success);
             return;
         }
-        if enter
-            && let Some(run) = p.file.as_deref().and_then(|path| {
-                load_checkpoint(path).or_else(|| {
-                    if path.exists() {
-                        None
-                    } else {
-                        load_checkpoint(&path.with_file_name("arena-checkpoint-v1.txt"))
-                    }
-                })
+        if enter || keys.just_pressed(KeyN) {
+            home(&mut p, None);
+        }
+        return;
+    }
+    if (matches!(p.run.mode, Mode::Pause | Mode::Dead | Mode::Won) && keys.just_pressed(KeyH))
+        || (p.run.mode == Mode::Won && (enter || keys.just_pressed(Escape)))
+        || (p.run.mode == Mode::Dead && keys.just_pressed(Escape))
+    {
+        let message = if p.run.contract.is_some() && p.run.mode == Mode::Won {
+            Some(if p.payout {
+                "КОНТРАКТ ЗАКРЫТ. НАГРАДА В КОШЕЛЬКЕ."
+            } else {
+                "КОНТРАКТ ПОВТОРЁН. НАГРАДА УЖЕ ПОЛУЧЕНА."
             })
+        } else {
+            None
+        };
+        home(&mut p, message);
+        return;
+    }
+    if keys.just_pressed(KeyV)
+        && p.run.mode == Mode::Fight
+        && p.run.contract.is_none()
+        && p.run.hp < sparkshaft::delve::HP
+        && p.town.profile.consume_medkit()
+    {
+        p.run.hp = (p.run.hp + 2).min(sparkshaft::delve::HP);
+        p.run.entry_hp = p.run.hp;
+        p.cues.push("town-buy");
+        save_town(&mut p);
+        if let Some(file) = &p.file
+            && let Err(err) = super::save_to(file, &checkpoint(&p.run))
         {
-            p.run = run;
-            return;
+            warn!("Could not save health after medkit: {err}");
         }
     }
-    if keys.just_pressed(KeyM) {
-        p.muted = !p.muted;
-    }
-    p.pulse.confirm |= enter || (p.run.mode == Mode::Title && keys.just_pressed(KeyN));
+    p.pulse.confirm |= enter;
     p.pulse.dodge |= keys.any_just_pressed([Space, ShiftLeft, ShiftRight]);
     p.pulse.escape |= keys.just_pressed(Escape);
     if keys.just_pressed(KeyF) {
@@ -308,7 +548,7 @@ fn update(
         if keys.any_just_pressed([Tab, KeyR]) {
             p.pulse.weapon_shift = 1;
         }
-    } else if let Some(i) = [Digit1, Digit2, Digit3, Digit4, Digit5]
+    } else if let Some(i) = [Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7]
         .into_iter()
         .position(|k| keys.just_pressed(k))
     {
@@ -324,6 +564,7 @@ fn update(
     let previous_route = p.run.route;
     let previous_mode = p.run.mode;
     let previous_forge = (p.run.craft_count, p.run.fusion.reserve());
+    let mut town_dirty = false;
     p.lag += time.delta_secs_f64().min(0.10);
     while p.lag >= 1.0 / 60.0 {
         p.lag -= 1.0 / 60.0;
@@ -342,7 +583,9 @@ fn update(
         let old_spell_cd = p.run.spell_cooldown;
         let old_spells = p.run.spells_unlocked;
         let old_total = p.run.build.owned.iter().filter(|b| **b).count();
+        let before = p.run.mode;
         p.run.step(i);
+        town_dirty |= reward_after_tick(&mut p, before);
         if p.run.hp < old_hp {
             p.cues.push("forge-hit");
         }
@@ -350,7 +593,8 @@ fn update(
             p.cues.push("forge-dash");
         }
         if p.run.attack_count != old_fire {
-            let cue = ["forge-impulse", "forge-fan", "forge-drill"][p.run.weapon.min(2)];
+            let cue = ["forge-impulse", "forge-fan", "forge-drill"]
+                [sparkshaft::gun_catalog::GUNS[p.run.active_gun_id()].chassis];
             p.cues.push(cue);
         }
         if old_kills < p.run.kills {
@@ -377,9 +621,20 @@ fn update(
             p.cues.push("upgrade");
         }
     }
-    if (p.run.room != previous_room
-        || p.run.route != previous_route
-        || matches!(previous_mode, Mode::Title))
+    if p.run.contract.is_none()
+        && (p.run.master_stock != p.town.master || p.run.master_built != p.town.master_built)
+    {
+        p.town.master = p.run.master_stock.clone();
+        p.town.master_built = p.run.master_built;
+        town_dirty = true;
+    }
+    if town_dirty {
+        save_town(&mut p);
+    }
+    if p.run.contract.is_none()
+        && (p.run.room != previous_room
+            || p.run.route != previous_route
+            || matches!(previous_mode, Mode::Title))
         && matches!(p.run.mode, Mode::Fight | Mode::Fork)
     {
         p.cues.push("exit");
@@ -389,7 +644,8 @@ fn update(
             warn!("Could not save arena checkpoint: {err}");
         }
     }
-    if p.run.mode == Mode::Fork
+    if p.run.contract.is_none()
+        && p.run.mode == Mode::Fork
         && p.run.bench_ui
         && (p.run.craft_count, p.run.fusion.reserve()) != previous_forge
         && let Some(file) = &p.file
@@ -397,13 +653,145 @@ fn update(
     {
         warn!("Could not save forged equipment: {err}");
     }
-    if p.run.mode == Mode::Won
+    if p.run.contract.is_none()
+        && p.run.mode == Mode::Won
         && previous_mode != Mode::Won
         && let Some(file) = &p.file
-        && let Err(err) = std::fs::remove_file(file)
-        && err.kind() != std::io::ErrorKind::NotFound
+        && let Err(err) = super::save_to(file, "sparkshaft-expedition-complete\n")
     {
         warn!("Could not close arena checkpoint: {err}");
+    }
+}
+
+fn town_toward(h: &Town, n: usize) -> TownKeys {
+    let who = &NPCS[n];
+    if h.near == Some(n) {
+        return TownKeys {
+            talk: true,
+            ..default()
+        };
+    }
+    let dx = who.x as f32 - h.x;
+    let dy = who.y as f32 - h.y;
+    TownKeys {
+        dx: if dx.abs() > 3. { dx.signum() as i8 } else { 0 },
+        dy: if dy.abs() > 3. { dy.signum() as i8 } else { 0 },
+        ..default()
+    }
+}
+
+fn smoke_town(p: &mut ArenaPlay, exit: &mut MessageWriter<AppExit>) {
+    if p.hold > 0 {
+        p.hold -= 1;
+        return;
+    }
+    for _ in 0..10 {
+        p.frame += 1;
+        assert!(
+            p.frame < 6000 && p.run.mode != Mode::Dead,
+            "Town smoke stalled at {}",
+            p.stage
+        );
+        let shot = match p.stage {
+            0 => Some("spark-town-square.png"),
+            1 if p.town.dialog == Some(1) => Some("spark-town-trader.png"),
+            2 if p.town.profile.medkits == 1 => Some("spark-town-purchase.png"),
+            3 if p.town.contract_menu => Some("spark-town-contracts.png"),
+            4 if p.run.contract == Some(0) && p.run.mode == Mode::Fight => {
+                Some("spark-town-quest.png")
+            }
+            5 if p.run.mode == Mode::Won && p.payout => Some("spark-town-victory.png"),
+            6 if p.home => Some("spark-town-prize.png"),
+            7 if p.town.arsenal_menu => Some("spark-town-arsenal.png"),
+            8 if p.town.master_shop => Some("spark-town-blueprints.png"),
+            9 if p.town.master.bought(0) => Some("spark-town-blueprint-purchase.png"),
+            10 => {
+                let mut reloaded = TownProfile::decode(&p.town.profile.encode()).unwrap();
+                assert_eq!(reloaded.tokens, 1);
+                assert_eq!(reloaded.medkits, 1);
+                assert!(!reloaded.claim_contract(0, CONTRACTS[0].reward));
+                println!(
+                    "Town render: walk to trader, buy medkit, open board, clear arena, return with prize, browse weapon archive."
+                );
+                exit.write(AppExit::Success);
+                return;
+            }
+            _ => None,
+        };
+        if let Some(name) = shot {
+            p.stage += 1;
+            p.hold = 12;
+            p.shot = Some(name);
+            return;
+        }
+        let tk = match p.stage {
+            1 => town_toward(&p.town, 1),
+            2 => TownKeys {
+                enter: true,
+                ..default()
+            },
+            3 => match p.town.dialog {
+                Some(4) => TownKeys {
+                    enter: true,
+                    ..default()
+                },
+                Some(_) => TownKeys {
+                    back: true,
+                    ..default()
+                },
+                None => town_toward(&p.town, 4),
+            },
+            4 => TownKeys {
+                select: Some(0),
+                enter: true,
+                ..default()
+            },
+            5 => {
+                let just_before = p.run.mode;
+                let keys = crate::delve_bot::autopilot(&p.run, p.frame);
+                p.run.step(keys);
+                reward_after_tick(p, just_before);
+                continue;
+            }
+            6 => {
+                home(p, Some("КОНТРАКТ ЗАКРЫТ. НАГРАДА В КОШЕЛЬКЕ."));
+                continue;
+            }
+            7 => match p.town.dialog {
+                Some(7) => TownKeys {
+                    enter: true,
+                    ..default()
+                },
+                Some(_) => TownKeys {
+                    back: true,
+                    ..default()
+                },
+                None => town_toward(&p.town, 7),
+            },
+            8 if p.town.arsenal_menu => TownKeys {
+                back: true,
+                ..default()
+            },
+            8 => match p.town.dialog {
+                Some(2) => TownKeys {
+                    blueprints: true,
+                    ..default()
+                },
+                Some(_) => TownKeys {
+                    back: true,
+                    ..default()
+                },
+                None => town_toward(&p.town, 2),
+            },
+            9 => TownKeys {
+                select: Some(0),
+                enter: true,
+                ..default()
+            },
+            _ => TownKeys::default(),
+        };
+        let act = p.town.step(tk);
+        apply_town(p, act);
     }
 }
 
@@ -552,7 +940,11 @@ fn compose(
     if let Some(mut img) = images.get_mut(&s.texture)
         && let Some(out) = img.data.as_mut()
     {
-        delve_paint::paint(out, &p.run);
+        if p.home {
+            town_paint::paint(out, &p.town);
+        } else {
+            delve_paint::paint(out, &p.run);
+        }
     }
     if let (Some(file), Some(target)) = (p.shot, &s.target) {
         cmd.spawn(Screenshot::image(target.clone()))
@@ -562,28 +954,40 @@ fn compose(
 
 #[cfg(feature = "sound")]
 #[derive(Component)]
-struct Ambient;
+struct Ambient(bool);
 #[cfg(feature = "sound")]
 fn sound(
     mut cmd: Commands,
     p: Res<ArenaPlay>,
     server: Res<AssetServer>,
-    ambient: Query<Entity, With<Ambient>>,
+    ambient: Query<(Entity, &Ambient)>,
 ) {
     use bevy::audio::{AudioPlayer, PlaybackSettings, Volume};
     if p.smoke {
         return;
     }
     if p.muted {
-        for e in &ambient {
+        for (e, _) in &ambient {
             cmd.entity(e).despawn();
         }
         return;
     }
-    if ambient.is_empty() {
+    let mut has_track = false;
+    for (e, a) in &ambient {
+        if a.0 == p.home {
+            has_track = true;
+        } else {
+            cmd.entity(e).despawn();
+        }
+    }
+    if !has_track {
         cmd.spawn((
-            Ambient,
-            AudioPlayer::new(server.load("audio/music.wav")),
+            Ambient(p.home),
+            AudioPlayer::new(server.load(if p.home {
+                "audio/town-loop.wav"
+            } else {
+                "audio/music.wav"
+            })),
             PlaybackSettings::LOOP.with_volume(Volume::Linear(0.30)),
         ));
     }
@@ -607,6 +1011,7 @@ mod tests {
         }
         let mut r = Run::from_checkpoint(4, 1, b, 5).unwrap();
         r.weapon = 1;
+        r.gun_ids[1] = 7;
         r.spells_unlocked = 1;
         let s = checkpoint(&r);
         let read = decode_checkpoint(&s).unwrap();
@@ -621,6 +1026,7 @@ mod tests {
             (4, 1, 5, 1, 1)
         );
         assert_eq!(read.build.owned, r.build.owned);
+        assert_eq!(read.gun_ids, r.gun_ids);
         assert!(decode_checkpoint(&s.replacen("4 1 5 1 1", "4 1 5 3 1", 1)).is_none());
         assert!(decode_checkpoint(&s.replacen("4 1 5 1 1", "47 1 5 2 32", 1)).is_none());
         assert!(decode_checkpoint("sparkshaft-v2 1 4 legacy").is_none());

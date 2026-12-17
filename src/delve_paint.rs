@@ -427,7 +427,7 @@ fn hud(c: &mut Canvas<'_>, r: &Run) {
     c.r(207, 20, st, 5, if r.stamina < 35.0 { GOLD } else { ICE });
     c.t(&format!("{:02}/48", r.room + 1), 254, 7, 1, PAPER);
     c.t(
-        WEAPON_NAMES[r.weapon.min(WEAPON_NAMES.len() - 1)],
+        sparkshaft::gun_catalog::GUNS[r.active_gun_id()].name,
         326,
         7,
         1,
@@ -500,7 +500,95 @@ fn gun_model(r: &Run, with: Option<usize>) -> crate::forge_visual::DisplayGun {
     }
 }
 
+fn workshop(c: &mut Canvas<'_>, r: &Run) {
+    use sparkshaft::{
+        gun_catalog::GUNS,
+        supercraft::{MASTERWORKS, master_synergies},
+    };
+    c.dim();
+    c.plate(17, 42, 350, 153, ICE);
+    if r.master_menu {
+        let q = &MASTERWORKS[r.master_sel];
+        c.center("СВЕРХКРАФТ", 192, 51, 2, ICE);
+        c.center(
+            &format!("{}/3 / {}", r.master_sel + 1, q.name),
+            192,
+            73,
+            1,
+            GOLD,
+        );
+        c.wrap(q.desc, 37, 93, 49, 2, PAPER);
+        let b = master_synergies(r.master_sel, &r.build);
+        c.wrap(q.need, 37, 118, 49, 2, if b[0] && b[1] { ICE } else { RED });
+        let parts = r.master_stock.relics;
+        c.center(
+            &format!(
+                "РЕЛИКВИИ {} / {} / {} / {}   ·   РУБЕЖ {}",
+                parts[0], parts[1], parts[2], parts[3], q.depth
+            ),
+            192,
+            144,
+            1,
+            PAPER,
+        );
+        c.center(
+            if r.master_stock.recipes & (1 << r.master_sel) == 0 {
+                "ЧЕРТЁЖ ПРОДАЁТ ГРИГ В ГОРОДЕ"
+            } else if r.bench_notice == 6 {
+                "НЕ СОШЛИСЬ РЕЛИКВИИ, СИНЕРГИИ ИЛИ ГЛУБИНА"
+            } else if r.bench_notice == 5 {
+                "УЖЕ СОБРАНО НА ЭТОЙ ПУШКЕ"
+            } else {
+                "ПО ОДНОЙ РЕЛИКВИИ. МОДУЛИ НЕ ТРАТЯТСЯ."
+            },
+            192,
+            161,
+            1,
+            ICE,
+        );
+        c.center("1-3 / СТРЕЛКИ · ENTER СОБРАТЬ · F НАЗАД", 192, 178, 1, GOLD);
+    } else {
+        let q = &GUNS[r.atelier_sel];
+        c.center("ОРУЖЕЙНЫЕ ЧЕРТЕЖИ", 192, 51, 2, ICE);
+        c.center(
+            &format!("{:02}/{}  {}", r.atelier_sel + 1, GUNS.len(), q.name),
+            192,
+            74,
+            1,
+            GOLD,
+        );
+        crate::gun_texture::draw(c.0, r.atelier_sel, (100., 120.), (1., 0.), 2.3, r.tick, 0);
+        c.wrap(q.desc, 185, 101, 25, 4, PAPER);
+        c.center(
+            &format!(
+                "РУБЕЖ {:02} | РАЗРЕШЕНО СЛИЯНИЙ {}",
+                q.unlock,
+                r.fusion.remaining()
+            ),
+            192,
+            148,
+            1,
+            if q.unlock <= r.room + 1 { ICE } else { RED },
+        );
+        c.center(
+            match r.bench_notice {
+                4 => "ЧЕРТЁЖ ЕЩЁ ЗАКРЫТ",
+                5 => "ЭТА ПУШКА УЖЕ АКТИВНА",
+                _ => "МОДУЛИ И РЕЛИКВИИ СОХРАНЯЮТСЯ",
+            },
+            192,
+            162,
+            1,
+            PAPER,
+        );
+        c.center("СТРЕЛКИ · ENTER СОБРАТЬ · F НАЗАД", 192, 179, 1, GOLD);
+    }
+}
 fn smith(c: &mut Canvas<'_>, r: &Run) {
+    if r.atelier || r.master_menu {
+        workshop(c, r);
+        return;
+    }
     c.dim();
     let remaining = r.fusion.remaining();
     let col = if r.bench_burst > 0 { ICE } else { GOLD };
@@ -543,17 +631,24 @@ fn smith(c: &mut Canvas<'_>, r: &Run) {
             "ВПАЯТЬ КОЛЬЦО",
             "ВПАЯТЬ ПЕЧАТЬ",
             "ВПАЯТЬ ИСКРУ",
-            "ВЗЯТЬ БУР ИЗ РЕЗЕРВА",
+            "ОБМЕНЯТЬ С РЕЗЕРВОМ",
+            "НОВАЯ ПУШКА",
+            "СВЕРХКРАФТ",
         ];
         let ready = [
             !free,
             held & 1 != 0,
             held & 2 != 0,
             held & 4 != 0,
-            free && r.fusion.reserve().is_some(),
+            r.fusion.reserve().is_some()
+                && (free
+                    || r.active_gun()
+                        .is_some_and(|g| g.patterns.count_ones() == 1 && g.relics == 0)),
+            true,
+            true,
         ];
         for (i, label) in labels.into_iter().enumerate() {
-            let y = 87 + i as i32 * 14;
+            let y = 83 + i as i32 * 12;
             let focus = i == r.bench_cursor;
             if focus {
                 c.r(153, y - 2, 202, 12, 0x40313d);
@@ -596,7 +691,7 @@ fn smith(c: &mut Canvas<'_>, r: &Run) {
         } else if remaining == 0 {
             "ENTER / F НАЗАД"
         } else {
-            "1-5 / СТРЕЛКИ, ENTER СЛИТЬ, F НАЗАД"
+            "1-7 / СТРЕЛКИ, ENTER ВЫБРАТЬ, F НАЗАД"
         },
         192,
         184,
@@ -666,7 +761,19 @@ fn draft(c: &mut Canvas<'_>, r: &Run) {
                 );
             }
             c.wrap(item.desc, x + 6, 119, 15, 3, MUTE);
-            gun_model(r, Some(i)).draw(c.0, ((x + 55) as f32, 143.), (1., 0.), 0.74, false);
+            if r.active_gun_id() < 3 {
+                gun_model(r, Some(i)).draw(c.0, ((x + 55) as f32, 143.), (1., 0.), 0.74, false);
+            } else {
+                crate::gun_texture::draw(
+                    c.0,
+                    r.active_gun_id(),
+                    ((x + 55) as f32, 143.),
+                    (1., 0.),
+                    0.74,
+                    r.tick,
+                    r.active_gun().map_or(0, |g| g.relics),
+                );
+            }
         } else {
             c.t("НЕТ МОДУЛЯ", x + 7, 107, 1, MUTE);
         }
@@ -797,12 +904,17 @@ fn contract(c: &mut Canvas<'_>, r: &Run, mode: &Mode) {
     c.dim();
     c.plate(37, 54, 310, 119, GOLD);
     let (a, b, f) = match mode {
-        Mode::Pause => ("ПАУЗА", "СМЕНА ПРИОСТАНОВЛЕНА", "ESC / ENTER ПРОДОЛЖИТЬ"),
+        Mode::Pause => (
+            "ПАУЗА",
+            "СМЕНА ПРИОСТАНОВЛЕНА",
+            "ENTER ПРОДОЛЖИТЬ / H ГОРОД",
+        ),
+        Mode::Won if r.contract.is_some() => ("КОНТРАКТ ЗАКРЫТ", r.layout.title, "ENTER В ГОРОД"),
         Mode::Dead => ("СМЕНА ПРЕРВАНА", "ШАХТА ЖДЁТ СНОВА", "ENTER / ПОВТОРИТЬ"),
         _ => (
             "ШАХТА ПРОЙДЕНА",
             "ПОСЛЕДНИЙ СТРАЖ ПОВЕРЖЕН",
-            "ENTER / К ЗАСТАВКЕ",
+            "ENTER В ГОРОД",
         ),
     };
     c.center(a, 192, 66, 2, GOLD);
@@ -836,8 +948,8 @@ fn title(c: &mut Canvas<'_>, r: &Run) {
     c.center("ИСКРОШАХТА", 192, 72, 3, GOLD);
     c.center("ГЛУБОКАЯ СМЕНА / НОВЫЙ КОНТУР", 192, 100, 1, ICE);
     c.r(48, 112, 288, 1, 0x674457);
-    c.center("ENTER ВОЙТИ / ПРОДОЛЖИТЬ", 192, 120, 1, PAPER);
-    c.center("N НОВАЯ СМЕНА", 192, 136, 1, MUTE);
+    c.center("ENTER В МЕДНЫЙ ПОСЁЛОК", 192, 120, 1, PAPER);
+    c.center("ВЫЛАЗКИ / ЛАВКИ / КОНТРАКТЫ", 192, 136, 1, MUTE);
     c.center("WASD ХОД / СТРЕЛКИ ПРИЦЕЛ", 192, 151, 1, MUTE);
     c.center("J ОГОНЬ / SPACE РЫВОК / TAB ОРУЖИЕ", 192, 205, 1, ICE);
 }
@@ -1001,7 +1113,28 @@ pub fn paint(out: &mut [u8], r: &Run) {
         r.px + r.aim.0 * (7. - back) + r.aim.1 * 4.,
         r.py + r.aim.1 * (7. - back) - r.aim.0 * 4.,
     );
-    gun_model(r, None).draw(c.0, held, r.aim, 0.66, true);
+    if r.active_gun_id() < 3 {
+        gun_model(r, None).draw(c.0, held, r.aim, 0.66, true);
+    } else {
+        crate::gun_texture::draw(
+            c.0,
+            r.active_gun_id(),
+            held,
+            r.aim,
+            0.66,
+            r.tick,
+            r.active_gun().map_or(0, |g| g.relics),
+        );
+    }
+    if r.masterguns[r.weapon.min(2)] < 3 {
+        c.circle(
+            r.px as i32,
+            r.py as i32,
+            11,
+            [ICE, VIOLET, GOLD][r.masterguns[r.weapon.min(2)] as usize],
+            true,
+        );
+    }
     if r.recoil >= 5 {
         let x = (held.0 + r.aim.0 * 15.0) as i32;
         let y = (held.1 + r.aim.1 * 15.0) as i32;
