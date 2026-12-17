@@ -160,6 +160,9 @@ pub struct Run {
     pub dodge: u16,
     pub invuln: u16,
     pub aim: (f32, f32),
+    pub auto_aim: bool,
+    pub aim_target: Option<usize>,
+    aim_manual: (f32, f32),
     pub enemies: Vec<Enemy>,
     pub shots: Vec<Shot>,
     pub effects: Vec<Effect>,
@@ -234,6 +237,9 @@ impl Run {
             dodge: 0,
             invuln: 0,
             aim: (0., -1.),
+            auto_aim: false,
+            aim_target: None,
+            aim_manual: (0., -1.),
             enemies: vec![],
             shots: vec![],
             effects: vec![],
@@ -383,6 +389,8 @@ impl Run {
         self.px = 192.;
         self.py = 180.;
         self.aim = (0., -1.);
+        self.aim_manual = self.aim;
+        self.aim_target = None;
         self.dodge = 0;
         self.invuln = 0;
         self.shot_cd = 0;
@@ -500,6 +508,7 @@ impl Run {
             }
             Mode::Fight => {
                 if i.escape {
+                    self.aim_target = None;
                     self.paused = Mode::Fight;
                     self.mode = Mode::Pause;
                     return;
@@ -517,6 +526,7 @@ impl Run {
                     }
                     if self.contract.is_some() || self.trial.is_some() {
                         self.mode = Mode::Won;
+                        self.aim_target = None;
                         return;
                     }
                     let depth = self.room + 1;
@@ -649,6 +659,9 @@ impl Run {
                 }
             }
         }
+        if self.mode != Mode::Fight {
+            self.aim_target = None;
+        }
         if self.mode != Mode::Pause {
             self.effects.retain_mut(|fx| {
                 fx.ttl = fx.ttl.saturating_sub(1);
@@ -664,6 +677,7 @@ impl Run {
     }
 
     fn restore_special(&mut self, mut fresh: Run) {
+        fresh.auto_aim = self.auto_aim;
         if let Some(book) = self.spellbook {
             fresh.set_spellbook(book);
         }
@@ -1120,6 +1134,90 @@ impl Run {
         }
     }
 
+    /// Reach used only to pick a target; spell/gun physics are untouched.
+    fn assist_reach(&self, i: Input) -> f32 {
+        let mut reach: f32 = 0.;
+        if i.fire {
+            reach = if self.weapon == 1 { 149. } else { 218. };
+        }
+        if let Some(slot) = i.spell
+            && self.spell_cooldown.get(slot) == Some(&0)
+            && self
+                .spell_cost(slot)
+                .is_some_and(|cost| self.stamina >= cost)
+        {
+            if let Some(book) = self.spellbook {
+                if let Some(s) = book
+                    .get(slot)
+                    .copied()
+                    .flatten()
+                    .and_then(crate::magic_catalog::spell)
+                {
+                    use crate::magic_catalog::Effect::*;
+                    let directed = |fx| {
+                        matches!(
+                            fx,
+                            Burst | Burn | Chill | Freeze | Drain | Mark | Pull | Echo
+                        )
+                    };
+                    if directed(s.primary) || directed(s.secondary) {
+                        let r = s.radius * if self.magic_mastery >= 2 { 1.15 } else { 1. };
+                        reach = reach.max(
+                            if matches!(s.primary, Echo) || matches!(s.secondary, Echo) {
+                                155.
+                            } else {
+                                (r + (r * 0.095).clamp(2.5, 6.) * 12.).min(175.)
+                            },
+                        );
+                    }
+                }
+            } else if (1..=3).contains(&slot) {
+                reach = reach.max(135.);
+            }
+        }
+        reach
+    }
+
+    fn assist_distance(&self, n: usize, reach: f32) -> Option<f32> {
+        let e = self.enemies.get(n)?;
+        if e.hp <= 0 {
+            return None;
+        }
+        let d = dist2(e.x - self.px, e.y - self.py);
+        (d > 0.01
+            && d <= reach * reach
+            && line_clear(&self.layout.cover, (self.px, self.py), (e.x, e.y)))
+        .then_some(d)
+    }
+
+    fn aim_assist_step(&mut self, i: Input, pointing: (f32, f32)) -> f32 {
+        if !self.auto_aim || pointing != (0., 0.) {
+            self.aim_target = None;
+            return 0.;
+        }
+        let reach = self.assist_reach(i);
+        if reach <= 0. {
+            self.aim_target = None;
+            return 0.;
+        }
+        let nearest = (0..self.enemies.len())
+            .filter_map(|n| self.assist_distance(n, reach).map(|d| (n, d)))
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        self.aim_target = nearest.map(|(best, d)| {
+            self.aim_target
+                .filter(|&old| {
+                    self.assist_distance(old, reach)
+                        .is_some_and(|old_d| old_d <= d * 1.44)
+                })
+                .unwrap_or(best)
+        });
+        if let Some(n) = self.aim_target {
+            let e = &self.enemies[n];
+            self.aim = unit(e.x - self.px, e.y - self.py);
+        }
+        reach
+    }
+
     fn fight(&mut self, i: Input) {
         use crate::delve_build::Effect as Mod;
         if i.weapon_shift != 0 {
@@ -1155,10 +1253,13 @@ impl Run {
         let movement = unit(i.dx.signum() as f32, i.dy.signum() as f32);
         let pointing = unit(i.ax.signum() as f32, i.ay.signum() as f32);
         if pointing != (0., 0.) {
-            self.aim = pointing;
-        } else if movement != (0., 0.) && !i.fire {
-            self.aim = movement;
+            self.aim_manual = pointing;
+        } else if movement != (0., 0.) && (!i.fire || self.auto_aim) {
+            self.aim_manual = movement;
         }
+        // Capture natural facing before computing the assistance vector. In
+        // particular a stationary dodge never lunges toward a locked enemy.
+        self.aim = self.aim_manual;
 
         self.invuln = self.invuln.saturating_sub(1);
         self.dodge = self.dodge.saturating_sub(1);
@@ -1232,6 +1333,8 @@ impl Run {
         {
             self.dodge_footprints[1] = Some((self.px, self.py));
         }
+
+        let assist_reach = self.aim_assist_step(i, pointing);
 
         if let Some(slot) = i.spell {
             let old = self.spell_cooldown.get(slot).copied();
@@ -1346,6 +1449,12 @@ impl Run {
         self.think();
         self.gravity_step();
         self.move_shots(s);
+        if self
+            .aim_target
+            .is_some_and(|n| self.assist_distance(n, assist_reach).is_none())
+        {
+            self.aim_target = None;
+        }
     }
 
     fn effect(&mut self, x: f32, y: f32, radius: f32, ttl: u16, kind: u8) {
@@ -2333,5 +2442,126 @@ mod hero_artifact_tests {
         });
         assert_eq!(r.shots.iter().filter(|p| !p.hostile).count(), 3);
         assert!(!r.shots.iter().any(|p| p.ghost));
+    }
+}
+
+#[cfg(test)]
+mod aim_assist_tests {
+    use super::*;
+    fn angled_room() -> Run {
+        let mut r = Run::new();
+        let mut layout = room(0, 0);
+        layout.cover.clear();
+        // Both targets are visible; neither is on an eight-way firing axis.
+        layout.spawn = vec![(244, 150, 0), (115, 110, 1)];
+        r.enter_layout(0, 0, layout);
+        r.auto_aim = true;
+        r
+    }
+    fn fire() -> Input {
+        Input {
+            fire: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn actual_bolt_uses_continuous_vector_manual_takes_priority() {
+        let mut r = angled_room();
+        let d = unit(52., -30.);
+        r.step(fire());
+        let p = r.shots.iter().find(|p| !p.hostile).unwrap();
+        assert_eq!(r.aim_target, Some(0));
+        assert!((p.vx / 5.2 - d.0).abs() < 0.0001 && (p.vy / 5.2 - d.1).abs() < 0.0001);
+        assert!(p.vx > 0. && p.vy < 0. && (p.vx + p.vy).abs() > 1.);
+        r.shots.clear();
+        r.shot_cd = 0;
+        r.step(Input { ax: -1, ..fire() });
+        let p = r.shots.iter().find(|p| !p.hostile).unwrap();
+        assert_eq!(r.aim_target, None);
+        assert!(p.vx < 0. && p.vy == 0.);
+        r.shots.clear();
+        r.shot_cd = 0;
+        r.auto_aim = false;
+        r.step(fire());
+        assert_eq!(r.aim_target, None);
+        assert!(r.shots.iter().any(|p| p.vx < 0. && p.vy == 0.));
+    }
+
+    #[test]
+    fn cover_and_dead_targets_retarget_and_aim_resets_at_boundaries() {
+        let mut r = angled_room();
+        r.layout.cover.push(Rect {
+            x: 209,
+            y: 155,
+            w: 20,
+            h: 21,
+        });
+        r.step(fire());
+        assert_eq!(r.aim_target, Some(1));
+        assert!(r.shots.iter().any(|p| p.vx < 0.));
+        r.enemies[1].hp = 0;
+        r.step(fire());
+        assert_eq!(r.aim_target, None);
+        r.layout.cover.clear();
+        r.step(fire());
+        assert_eq!(r.aim_target, Some(0));
+        r.step(Input {
+            escape: true,
+            ..fire()
+        });
+        assert_eq!(r.mode, Mode::Pause);
+        assert_eq!(r.aim_target, None);
+        r.enter(1, 0);
+        assert_eq!(r.aim_target, None);
+        assert!(r.auto_aim);
+    }
+
+    #[test]
+    fn soft_lock_stays_across_near_tie_but_releases_and_dodge_keeps_facing() {
+        let mut r = angled_room();
+        r.step(fire());
+        assert_eq!(r.aim_target, Some(0));
+        r.enemies[1].x = 156.;
+        r.enemies[1].y = 142.;
+        r.step(fire());
+        assert_eq!(r.aim_target, Some(0)); // ~52 vs ~60 pixels
+        r.enemies[1].x = 181.;
+        r.enemies[1].y = 159.;
+        r.step(fire());
+        assert_eq!(r.aim_target, Some(1)); // ~24 vs ~60 pixels
+        let x = r.px;
+        let y = r.py;
+        r.step(Input {
+            dodge: true,
+            ..fire()
+        });
+        assert_eq!(r.px, x);
+        assert!(r.py < y);
+        r.step(Input::default());
+        assert_eq!(r.aim_target, None);
+    }
+
+    #[test]
+    fn aimed_spell_uses_assist_but_locked_or_utility_spell_does_not() {
+        let mut r = angled_room();
+        r.set_spellbook([None; 5]);
+        r.step(Input {
+            spell: Some(0),
+            ..Default::default()
+        });
+        assert_eq!(r.aim_target, None);
+        r.set_spellbook([Some(0), None, None, None, None]);
+        r.step(Input {
+            spell: Some(0),
+            ..Default::default()
+        });
+        assert_eq!(r.aim_target, Some(0));
+        assert!(r.aim.0 > 0.);
+        r.step(Input {
+            spell: Some(0),
+            ..Default::default()
+        });
+        assert_eq!(r.aim_target, None);
     }
 }

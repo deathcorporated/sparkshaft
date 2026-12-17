@@ -39,6 +39,7 @@ struct ArenaPlay {
     settings_file: Option<PathBuf>,
     settings_open: bool,
     settings_selected: usize,
+    aim_smoke: bool,
     grimoire_smoke: bool,
     town_smoke: bool,
     descent_smoke: bool,
@@ -182,6 +183,7 @@ fn apply_town(p: &mut ArenaPlay, act: TownAction) {
     } else {
         [None; 5]
     };
+    p.run.auto_aim = p.options.auto_aim;
     p.run.set_spellbook(prepared);
     p.run.magic_mastery = p.town.academy.mastery();
     p.cues.push("exit");
@@ -399,13 +401,14 @@ fn settings_keys(
 ) -> bool {
     let before = *opts;
     if nav != 0 {
-        *row = (*row as i32 + nav.signum() as i32).rem_euclid(5) as usize;
+        *row = (*row as i32 + nav.signum() as i32)
+            .rem_euclid((sparkshaft::options::Options::ROWS + 1) as i32) as usize;
     }
-    if enter && *row == 4 {
+    if enter && *row == sparkshaft::options::Options::ROWS {
         *opts = Default::default();
     } else if adjust != 0 {
         opts.adjust(*row, adjust);
-    } else if enter && matches!(*row, 2 | 3) {
+    } else if enter && matches!(*row, 2..=4) {
         opts.adjust(*row, 1);
     }
     *opts != before
@@ -423,6 +426,10 @@ fn settings_update(
     let enter = keys.any_just_pressed([Enter, NumpadEnter]);
     let old_full = p.options.fullscreen;
     if settings_keys(&mut p.options, &mut p.settings_selected, nav, adjust, enter) {
+        p.run.auto_aim = p.options.auto_aim;
+        if !p.run.auto_aim {
+            p.run.aim_target = None;
+        }
         if old_full != p.options.fullscreen
             && let Ok(mut window) = windows.single_mut()
         {
@@ -439,14 +446,16 @@ fn settings_update(
 pub fn run(args: &[String]) {
     if args.iter().any(|a| a == "--help") {
         println!(
-            "Искрошахта · Подземные узлы\nWASD движение | стрелки прицел | J огонь | Space рывок | Tab/R оружие | Q E 1 2 3 способности\nEnter в город | F говорить / верстак | V аптечка | H домой из паузы | M звук\n--classic: платформенный режим 0.2 | --arena-render-smoke / --town-render-smoke / --descent-render-smoke: автопрогон"
+            "Искрошахта · Подземные узлы\nWASD движение | стрелки прицел | J огонь с автоприцелом | Space рывок | Tab/R оружие | Q E 1 2 3 способности\nEnter в город | F говорить / верстак | V аптечка | H домой из паузы | M звук\n--classic: платформенный режим 0.2 | --arena-render-smoke / --town-render-smoke / --descent-render-smoke: автопрогон"
         );
         return;
     }
     let town_smoke = args.iter().any(|a| a == "--town-render-smoke");
     let descent_smoke = args.iter().any(|a| a == "--descent-render-smoke");
     let grimoire_smoke = args.iter().any(|a| a == "--grimoire-render-smoke");
-    let smoke = town_smoke
+    let aim_smoke = args.iter().any(|a| a == "--aim-render-smoke");
+    let smoke = aim_smoke
+        || town_smoke
         || descent_smoke
         || grimoire_smoke
         || args.iter().any(|a| a == "--arena-render-smoke");
@@ -569,6 +578,7 @@ pub fn run(args: &[String]) {
         settings_open: false,
         settings_selected: 0,
         grimoire_smoke,
+        aim_smoke,
         home_pulse: TownKeys::default(),
         payout: false,
         town_smoke,
@@ -638,7 +648,9 @@ fn update(
     p.shot = None;
     p.cues.clear();
     if p.smoke {
-        if p.grimoire_smoke {
+        if p.aim_smoke {
+            smoke_aim(&mut p, &mut exit);
+        } else if p.grimoire_smoke {
             smoke_grimoire(&mut p, &mut exit);
         } else if p.town_smoke {
             smoke_town(&mut p, &mut exit);
@@ -667,6 +679,7 @@ fn update(
     if keys.just_pressed(KeyM) {
         p.muted = !p.muted;
     }
+    p.run.auto_aim = p.options.auto_aim;
     if p.home {
         let before = p.town.profile.clone();
         let before_dialog = p.town.dialog;
@@ -1055,6 +1068,67 @@ fn smoke_town(p: &mut ArenaPlay, exit: &mut MessageWriter<AppExit>) {
         };
         let act = p.town.step(tk);
         apply_town(p, act);
+    }
+}
+
+fn smoke_aim(p: &mut ArenaPlay, exit: &mut MessageWriter<AppExit>) {
+    if p.hold > 0 {
+        p.hold -= 1;
+        return;
+    }
+    p.frame += 1;
+    assert!(p.frame < 240, "Arena auto-aim smoke stalled");
+    if p.frame <= 22 {
+        return;
+    }
+    match p.stage {
+        0 => {
+            p.run.auto_aim = true;
+            p.run.step(Input {
+                confirm: true,
+                ..default()
+            });
+            p.stage = 1;
+        }
+        1 => {
+            p.run.step(Input {
+                fire: true,
+                ..default()
+            });
+            if let Some(target) = p.run.aim_target {
+                assert!(p.run.enemies[target].hp > 0);
+                assert!(p.run.shots.iter().any(|s| !s.hostile));
+                p.shot = Some("spark-aim-locked.png");
+                p.hold = 15;
+                p.stage = 2;
+            }
+        }
+        2 => {
+            p.run.step(Input {
+                fire: true,
+                ax: 1,
+                ..default()
+            });
+            assert!(p.run.aim_target.is_none());
+            assert_eq!(p.run.aim, (1., 0.));
+            p.shot = Some("spark-aim-manual.png");
+            p.hold = 15;
+            p.stage = 3;
+        }
+        3 => {
+            p.run.auto_aim = false;
+            p.run.step(Input {
+                fire: true,
+                ..default()
+            });
+            assert!(p.run.aim_target.is_none());
+            assert_eq!(p.run.aim, (1., 0.));
+            println!(
+                "Arena auto aim: real shot without arrows, selected enemy, arrow override and disabled mode."
+            );
+            exit.write(AppExit::Success);
+        }
+        _ => unreachable!(),
     }
 }
 
@@ -1528,6 +1602,8 @@ mod tests {
             sparkshaft::options::Options::decode(&opts.encode()),
             Some(opts)
         );
+        assert!(settings_keys(&mut opts, &mut row, 1, 0, true));
+        assert!(!opts.auto_aim);
         assert!(settings_keys(&mut opts, &mut row, 1, 0, true));
         assert_eq!(opts, initial);
         assert_eq!(window_mode(opts.fullscreen), WindowMode::Windowed);

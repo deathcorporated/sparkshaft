@@ -2,8 +2,8 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 case "${1:-}" in
-    ""|--package|--package-render|--arena-package-render|--town-package-render) ;;
-    *) printf 'Usage: %s [--package|--package-render|--arena-package-render|--town-package-render]\n' "$0" >&2; exit 2 ;;
+    ""|--package|--package-render|--arena-package-render|--town-package-render|--aim-package-render) ;;
+    *) printf 'Usage: %s [--package|--package-render|--arena-package-render|--town-package-render|--aim-package-render]\n' "$0" >&2; exit 2 ;;
 esac
 cargo fmt --all -- --check
 cargo test --locked --no-default-features
@@ -61,6 +61,13 @@ if [[ -n "${1:-}" ]]; then
         for shot in square trader purchase contracts quest victory prize arsenal blueprints blueprint-purchase; do
             test -s "$bundle/spark-town-$shot.png"
         done
+        test -z "$(find "$tmp/data" -type f -print -quit)"
+    elif [[ "$1" == --aim-package-render ]]; then
+        mkdir -- "$tmp/runtime" "$tmp/data"
+        chmod 700 -- "$tmp/runtime"
+        (cd -- "$tmp"; XDG_RUNTIME_DIR="$tmp/runtime" XDG_DATA_HOME="$tmp/data" timeout 180 "$bundle/play.sh" --aim-render-smoke)
+        test -s "$bundle/spark-aim-locked.png"
+        test -s "$bundle/spark-aim-manual.png"
         test -z "$(find "$tmp/data" -type f -print -quit)"
     elif [[ "$1" == --arena-package-render ]]; then
         mkdir -- "$tmp/runtime" "$tmp/data"

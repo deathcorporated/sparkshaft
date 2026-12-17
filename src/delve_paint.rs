@@ -1108,6 +1108,47 @@ fn spells(c: &mut Canvas<'_>, r: &Run) {
         }
     }
 }
+// Directional tells and marks are rings or beams. Separate the auto-target
+// readout into four static, open corners, leaving the enemy and its HP legible.
+const TARGET_CYAN: C = 0x8bfdff;
+const TARGET_SHADOW: C = 0x203446;
+
+fn aim_brackets(c: &mut Canvas<'_>, r: &Run) {
+    if !r.auto_aim || r.mode != Mode::Fight {
+        return;
+    }
+    let Some(e) = r
+        .aim_target
+        .and_then(|i| r.enemies.get(i))
+        .filter(|e| e.hp > 0)
+    else {
+        return;
+    };
+    let (x, y) = (e.x.round() as i32, e.y.round() as i32);
+    let (wide, high, low, arm) = if sparkshaft::delve::guardian(e.kind) {
+        (23, 21, 15, 6)
+    } else {
+        (13, 12, 12, 4)
+    };
+    let mut pixel = |x: i32, y: i32, tone| {
+        if (16..368).contains(&x) && (57..204).contains(&y) {
+            c.p(x, y, tone);
+        }
+    };
+    for (outset, tone) in [(1, TARGET_SHADOW), (0, TARGET_CYAN)] {
+        for xs in [-1, 1] {
+            for (ys, tall) in [(-1, high), (1, low)] {
+                let xx = x + xs * (wide + outset);
+                let yy = y + ys * (tall + outset);
+                for i in 0..arm {
+                    pixel(xx - xs * i, yy, tone);
+                    pixel(xx, yy - ys * i, tone);
+                }
+            }
+        }
+    }
+}
+
 #[allow(dead_code)]
 pub fn paint(out: &mut [u8], r: &Run) {
     paint_adjusted(out, r, false);
@@ -1266,6 +1307,7 @@ pub fn paint_adjusted(out: &mut [u8], r: &Run, reduced: bool) {
         c.r(x - 1, y - 1, 3, 3, if b.bounced { GOLD } else { col });
         c.p(x, y, if b.ghost { VIOLET } else { PAPER });
     }
+    aim_brackets(&mut c, r);
     hud(&mut c, r);
     match r.mode {
         Mode::Reward => draft(&mut c, r),
@@ -1297,6 +1339,59 @@ pub fn paint_adjusted(out: &mut [u8], r: &Run, reduced: bool) {
 mod tests {
     use super::*;
     use sparkshaft::{delve::Input, delve_layout};
+
+    #[test]
+    fn auto_target_corners_mark_only_one_live_enemy_and_clip_to_the_arena() {
+        let mut r = Run::new();
+        r.step(Input {
+            confirm: true,
+            ..Default::default()
+        });
+        assert!(!r.enemies.is_empty());
+        r.enemies[0].x = 182.;
+        r.enemies[0].y = 120.;
+        r.enemies[0].kind = 0;
+        r.auto_aim = true;
+        r.aim_target = Some(0);
+        let mut out = vec![0; (W * H * 4) as usize];
+        aim_brackets(&mut Canvas(&mut out), &r);
+        let base = ((120 - 12) * W + 182 - 13) as usize * 4;
+        assert_eq!(&out[base..base + 4], &[0x8b, 0xfd, 0xff, 255]);
+        let altered: Vec<_> = out
+            .chunks_exact(4)
+            .enumerate()
+            .filter(|(_, pix)| pix[3] != 0)
+            .map(|(i, _)| (i as i32 % W, i as i32 / W))
+            .collect();
+        assert_eq!(altered.len(), 56);
+        assert!(
+            altered
+                .iter()
+                .all(|&(x, y)| (168..=196).contains(&x) && (107..=133).contains(&y))
+        );
+
+        r.enemies[0].kind = 4;
+        r.enemies[0].x = 18.;
+        r.enemies[0].y = 59.;
+        out.fill(0);
+        aim_brackets(&mut Canvas(&mut out), &r);
+        assert!(out.chunks_exact(4).any(|p| p[3] != 0));
+        assert!(out.chunks_exact(4).enumerate().all(|(i, p)| p[3] == 0
+            || (16..368).contains(&(i as i32 % W)) && (57..204).contains(&(i as i32 / W))));
+
+        out.fill(0);
+        r.auto_aim = false;
+        aim_brackets(&mut Canvas(&mut out), &r);
+        r.auto_aim = true;
+        r.mode = Mode::Pause;
+        aim_brackets(&mut Canvas(&mut out), &r);
+        r.mode = Mode::Fight;
+        r.enemies[0].hp = 0;
+        aim_brackets(&mut Canvas(&mut out), &r);
+        r.aim_target = None;
+        aim_brackets(&mut Canvas(&mut out), &r);
+        assert!(out.iter().all(|&b| b == 0));
+    }
 
     #[test]
     fn raster_modes_real_font_and_spell_states() {

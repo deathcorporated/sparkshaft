@@ -8,6 +8,7 @@ pub struct Options {
     pub effects: u8,
     pub fullscreen: bool,
     pub reduced: bool,
+    pub auto_aim: bool,
 }
 
 impl Default for Options {
@@ -17,16 +18,17 @@ impl Default for Options {
             effects: 46,
             fullscreen: false,
             reduced: false,
+            auto_aim: true,
         }
     }
 }
 
 impl Options {
-    pub const ROWS: usize = 4;
+    pub const ROWS: usize = 5;
     pub const STEP: i16 = 10;
 
     /// Applies a single menu movement. Rows 0 and 1 step their level;
-    /// rows 2 and 3 toggle on any nonzero movement. A boundary is a no-op.
+    /// rows 2 through 4 toggle on any nonzero movement. A boundary is a no-op.
     pub fn adjust(&mut self, row: usize, dir: i8) -> bool {
         if dir == 0 {
             return false;
@@ -38,6 +40,7 @@ impl Options {
             1 => self.effects = (i16::from(self.effects) + step).clamp(0, 100) as u8,
             2 => self.fullscreen = !self.fullscreen,
             3 => self.reduced = !self.reduced,
+            4 => self.auto_aim = !self.auto_aim,
             _ => {}
         }
         *self != before
@@ -45,11 +48,12 @@ impl Options {
 
     pub fn encode(self) -> String {
         format!(
-            "o1:{}:{}:{}:{}",
+            "o2:{}:{}:{}:{}:{}",
             self.music,
             self.effects,
             u8::from(self.fullscreen),
             u8::from(self.reduced),
+            u8::from(self.auto_aim),
         )
     }
 
@@ -74,14 +78,17 @@ impl Options {
             }
         }
         let mut fields = token.split(':');
-        if fields.next()? != "o1" {
-            return None;
-        }
+        let legacy = match fields.next()? {
+            "o1" => true,
+            "o2" => false,
+            _ => return None,
+        };
         let result = Self {
             music: level(fields.next()?)?,
             effects: level(fields.next()?)?,
             fullscreen: flag(fields.next()?)?,
             reduced: flag(fields.next()?)?,
+            auto_aim: if legacy { true } else { flag(fields.next()?)? },
         };
         fields.next().is_none().then_some(result)
     }
@@ -115,7 +122,11 @@ mod tests {
         assert!(!options.adjust(2, 0));
         assert!(options.adjust(2, -1));
         assert!(options.adjust(3, 1));
-        assert_eq!(options.encode(), "o1:30:46:1:1");
+        assert_eq!(options.encode(), "o2:30:46:1:1:1");
+        assert!(Options::decode("o1:30:46:0:0").unwrap().auto_aim);
+        assert!(options.adjust(4, 1));
+        assert!(!Options::decode(&options.encode()).unwrap().auto_aim);
+        assert!(options.adjust(4, -1));
         assert_eq!(Options::decode(&options.encode()), Some(options));
         assert_eq!(Options::decode("o1:0:100:0:1").unwrap().effects, 100);
         assert!(options.adjust(2, 1));
@@ -141,6 +152,9 @@ mod tests {
             " o1:30:46:0:0",
             "o1:30:46:0:0\n",
             "o1:30:46:0:0\no1:30:46:0:0",
+            "o2:30:46:0:0",
+            "o2:30:46:0:0:2",
+            "o1:30:46:0:0:0",
         ] {
             assert_eq!(Options::decode(token), None, "{token:?}");
         }

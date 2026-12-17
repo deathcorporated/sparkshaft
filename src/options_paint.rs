@@ -106,10 +106,10 @@ fn arc(c: &mut Canvas<'_>, x: i32, y: i32, r: i32, col: C) {
 
 fn frame(c: &mut Canvas<'_>) {
     c.dim();
-    c.r(14, 18, 359, 182, INK);
-    c.r(12, 14, 360, 182, DARK);
-    c.border(12, 14, 360, 182, BRASS);
-    c.border(15, 17, 354, 176, 0x68505a);
+    c.r(14, 18, 359, 193, INK);
+    c.r(12, 14, 360, 196, DARK);
+    c.border(12, 14, 360, 196, BRASS);
+    c.border(15, 17, 354, 190, 0x68505a);
     c.r(19, 20, 346, 26, 0x3e3542);
     c.r(19, 19, 346, 2, 0xa26b58);
     c.r(19, 43, 346, 2, 0x935e4c);
@@ -212,7 +212,7 @@ pub fn paint(out: &mut [u8], options: &Options, selected: usize) {
     if out.len() < (W * H * 4) as usize {
         return;
     }
-    let selected = selected.min(4);
+    let selected = selected.min(5);
     let mut c = Canvas(out);
     frame(&mut c);
     row(
@@ -226,57 +226,66 @@ pub fn paint(out: &mut [u8], options: &Options, selected: usize) {
     volume(&mut c, 50, options.music, selected == 0);
     row(
         &mut c,
-        78,
+        75,
         selected == 1,
         1,
         "ЭФФЕКТЫ",
         "ГРОМКОСТЬ ЗВУКОВ ИГРЫ",
     );
-    volume(&mut c, 78, options.effects, selected == 1);
+    volume(&mut c, 75, options.effects, selected == 1);
     row(
         &mut c,
-        106,
+        100,
         selected == 2,
         2,
         "ПОЛНЫЙ ЭКРАН",
         "РАЗВЕРНУТЬ ОКНО ИГРЫ",
     );
-    lever(&mut c, 106, options.fullscreen, selected == 2);
+    lever(&mut c, 100, options.fullscreen, selected == 2);
     row(
         &mut c,
-        134,
+        125,
         selected == 3,
         3,
         "МЯГКИЕ ВСПЫШКИ",
         "ПРИГЛУШИТЬ ЯРКИЕ ЭФФЕКТЫ",
     );
-    lever(&mut c, 134, options.reduced, selected == 3);
+    lever(&mut c, 125, options.reduced, selected == 3);
+    row(
+        &mut c,
+        150,
+        selected == 4,
+        4,
+        "АВТОПРИЦЕЛ",
+        "УДЕРЖИВАЙ J. СТРЕЛКИ ВРУЧНУЮ.",
+    );
+    lever(&mut c, 150, options.auto_aim, selected == 4);
     c.r(
         31,
-        162,
+        176,
         322,
         14,
-        if selected == 4 { 0x51404a } else { STEEL },
+        if selected == 5 { 0x51404a } else { STEEL },
     );
     c.border(
         31,
-        162,
+        176,
         322,
         14,
-        if selected == 4 { GOLD } else { 0x736064 },
+        if selected == 5 { GOLD } else { 0x736064 },
     );
     c.t(
-        "5 СБРОСИТЬ",
+        "6 СБРОСИТЬ",
         39,
-        166,
+        180,
         1,
-        if selected == 4 { PAPER } else { GOLD },
+        if selected == 5 { PAPER } else { GOLD },
     );
-    c.t("ENTER: ЗАВОДСКИЕ НАСТРОЙКИ", 181, 166, 1, MUTE);
+    c.t("ENTER: ЗАВОДСКИЕ НАСТРОЙКИ", 181, 180, 1, MUTE);
     c.fit(
         "↑↓ ВЫБОР / ←→ УРОВЕНЬ / ENTER ПЕРЕКЛ. / ESC ИЛИ O",
         31,
-        184,
+        197,
         54,
         PAPER,
     );
