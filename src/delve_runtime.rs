@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 use crate::{
     delve_paint, hi_canvas, town_paint,
-    town_runtime::{Action as TownAction, Keys as TownKeys, Town},
+    town_runtime::{Action as TownAction, Keys as TownKeys, Town, TownSlot},
 };
 use bevy::{
     app::ScheduleRunnerPlugin,
@@ -60,6 +60,10 @@ struct ArenaPlay {
     bag_open: bool,
     bag_choice: usize,
     bag_notice: Option<&'static str>,
+    bag_hover: Option<usize>,
+    bag_drag: Option<usize>,
+    bench_drag: Option<usize>,
+    town_drag: Option<TownSlot>,
     loot_toast: Option<crate::case_toast::Toast>,
     payout: bool,
     options: sparkshaft::options::Options,
@@ -112,6 +116,10 @@ fn resume_checkpoint(path: &std::path::Path) -> Option<Run> {
 fn home(p: &mut ArenaPlay, message: Option<&'static str>) {
     p.home = true;
     p.loadout_menu = None;
+    p.bag_open = false;
+    p.bag_drag = None;
+    p.bench_drag = None;
+    p.town_drag = None;
     p.loot_toast = None;
     p.town.reset_ui(message);
     p.town.resumable = p.file.as_deref().and_then(resume_checkpoint).is_some();
@@ -273,6 +281,10 @@ fn apply_town(p: &mut ArenaPlay, act: TownAction) {
 fn enter_run(p: &mut ArenaPlay, act: TownAction, write_checkpoint: bool) {
     p.home = false;
     p.loadout_menu = None;
+    p.bag_open = false;
+    p.bag_drag = None;
+    p.bench_drag = None;
+    p.town_drag = None;
     p.resumed_checkpoint = act == TownAction::Resume;
     p.last_permit = None;
     p.payout = false;
@@ -1059,6 +1071,10 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         bag_open: false,
         bag_choice: 0,
         bag_notice: None,
+        bag_hover: None,
+        bag_drag: None,
+        bench_drag: None,
+        town_drag: None,
         loot_toast: None,
         town_smoke,
         descent_smoke,
@@ -1202,9 +1218,27 @@ fn setup(mut cmd: Commands, mut images: ResMut<Assets<Image>>, play: Res<ArenaPl
     cmd.insert_resource(Display { texture, target });
 }
 
+fn bench_drag_move(run: &mut Run, src: usize, dst: usize) -> bool {
+    use sparkshaft::delve::bench_grid::{BenchSocket, SOURCES};
+    let sockets = [BenchSocket::Base, BenchSocket::Donor, BenchSocket::Relic];
+    if let Some(source) = src.checked_sub(7).and_then(|i| SOURCES.get(i))
+        && let Some(socket) = sockets.get(dst)
+    {
+        return run.bench_transfer(*source, *socket).is_ok();
+    }
+    if let Some(socket) = sockets.get(src)
+        && let Some(source) = dst.checked_sub(7).and_then(|i| SOURCES.get(i))
+        && run.bench_draft.loaded[src] == Some(*source)
+    {
+        return run.bench_unload(*socket).is_some();
+    }
+    false
+}
+
 fn update(
     mut p: ResMut<ArenaPlay>,
     keys: Res<ButtonInput<KeyCode>>,
+    mouse: Option<Res<ButtonInput<MouseButton>>>,
     time: Res<Time>,
     mut exit: MessageWriter<AppExit>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
@@ -1233,6 +1267,18 @@ fn update(
     }
     use KeyCode::*;
     let enter = keys.any_just_pressed([Enter, NumpadEnter]);
+    let pointer = inventory_pointer::PointerFrame::new(mouse.as_deref(), windows.single().ok());
+    let menu_dir = inventory_pointer::direction(&keys);
+    if !p.bag_open {
+        p.bag_drag = None;
+        p.bag_hover = None;
+    }
+    if !p.run.bench_ui || p.run.master_menu || p.run.atelier {
+        p.bench_drag = None;
+    }
+    if !p.home || !(p.town.magic_menu || p.town.artifact_menu) {
+        p.town_drag = None;
+    }
     if let Some(guide) = &mut p.field_guide {
         if keys.any_just_pressed([KeyK, Escape]) {
             p.field_guide = None;
@@ -1266,6 +1312,9 @@ fn update(
         p.lag = 0.;
         p.home_pulse = TownKeys::default();
         p.pulse = Input::default();
+        p.bag_drag = None;
+        p.bench_drag = None;
+        p.town_drag = None;
         return;
     }
     if p.settings_open {
@@ -1326,38 +1375,60 @@ fn update(
         return;
     }
     if !p.home
-        && !matches!(p.run.mode, Mode::Title | Mode::Won | Mode::Dead)
+        && !p.run.bench_ui
+        && matches!(p.run.mode, Mode::Fight | Mode::Fork)
         && (keys.just_pressed(KeyI) || p.bag_open)
     {
-        if keys.any_just_pressed([KeyI, Escape]) {
+        if keys.just_pressed(KeyI) || p.bag_open && keys.just_pressed(Escape) {
             p.bag_open = !p.bag_open;
             p.bag_notice = None;
+            p.bag_drag = None;
+            p.bag_hover = None;
             p.lag = 0.;
             p.pulse = Input::default();
             return;
         }
-        let nav = keys.any_just_pressed([ArrowDown, ArrowRight, KeyS, KeyD]) as i16
-            - keys.any_just_pressed([ArrowUp, ArrowLeft, KeyW, KeyA]) as i16;
-        if nav != 0 {
-            p.bag_choice = (p.bag_choice as i16 + nav).rem_euclid(14) as usize;
+        let hover = pointer
+            .point
+            .and_then(|(x, y)| crate::arena_bag_paint::hit(x, y));
+        p.bag_hover = hover;
+        if let Some(n) = menu_dir {
+            p.bag_choice = crate::arena_bag_paint::navigate(p.bag_choice, n);
+            p.bag_notice = None;
+        } else if pointer.pressed
+            && let Some(n) = hover
+        {
+            p.bag_choice = n;
+            p.bag_notice = None;
         }
-        if enter {
-            let i = p.bag_choice;
-            let changed = if i < 4 {
-                p.run.equip_spare(i)
-            } else {
-                p.run.apply_kit(i - 4) > 0
-            };
-            p.bag_notice = Some(if changed {
-                "ПРИМЕНЕНО"
-            } else {
-                "НЕТ ПРЕДМЕТА ИЛИ РАНГ ПОКА ЗАКРЫТ"
+        let result = if enter {
+            p.bag_drag = None;
+            let slot = p.bag_choice;
+            Some(p.run.bag_enter(slot))
+        } else {
+            pointer.drag(&mut p.bag_drag, hover).map(|(src, dst)| {
+                let result = p.run.bag_transfer(src, dst);
+                if result.is_ok() {
+                    p.bag_choice = dst;
+                }
+                result
+            })
+        };
+        if let Some(result) = result {
+            p.bag_notice = Some(match result {
+                Ok(()) => {
+                    save_field(&p);
+                    "ПЕРЕНЕСЕНО"
+                }
+                Err(error) => error.notice(),
             });
-            if changed {
-                save_field(&p);
-            }
         }
         return;
+    }
+    if p.bag_open {
+        p.bag_open = false;
+        p.bag_drag = None;
+        p.bag_hover = None;
     }
 
     if keys.just_pressed(KeyM) {
@@ -1375,6 +1446,20 @@ fn update(
         let before_master = p.town.master.clone();
         let before_artifacts = p.town.artifacts.clone();
         let before_hero = p.town.hero.clone();
+        let town_hover = pointer.point.and_then(|(x, y)| p.town.grid_hit(x, y));
+        if enter {
+            p.town_drag = None;
+        } else {
+            if pointer.pressed
+                && let Some((x, y)) = pointer.point
+            {
+                p.town.select_slot_at(x, y);
+            }
+            if let Some((src, dst)) = pointer.drag(&mut p.town_drag, town_hover) {
+                p.town.grid_drag(src, dst);
+            }
+        }
+        p.home_pulse.grid_dir = menu_dir.or(p.home_pulse.grid_dir);
         p.home_pulse.enter |= enter;
         p.home_pulse.talk |= keys.just_pressed(KeyF);
         p.home_pulse.blueprints |= keys.just_pressed(KeyG);
@@ -1514,7 +1599,48 @@ fn update(
             warn!("Could not save health after medkit: {err}");
         }
     }
-    p.pulse.confirm |= enter || (p.run.mode == Mode::Fork && keys.just_pressed(Space));
+    let grid_bench = p.run.bench_ui
+        && p.run.run_seed != 0
+        && !p.run.master_menu
+        && !p.run.atelier
+        && p.run.bench_burst == 0;
+    let mut bench_mouse_confirm = false;
+    if grid_bench {
+        let hover = pointer
+            .point
+            .and_then(|(x, y)| delve_paint::bench_grid_paint::hit(x, y));
+        if keys.any_just_pressed([Escape, KeyF, KeyI]) || enter {
+            p.bench_drag = None;
+        } else {
+            if pointer.pressed
+                && let Some(id) = hover
+            {
+                p.pulse.select = Some(id);
+            }
+            let click = pointer.released && p.bench_drag == hover && hover == Some(3);
+            if let Some((src, dst)) = pointer.drag(&mut p.bench_drag, hover) {
+                p.run.bench_notice = if bench_drag_move(&mut p.run, src, dst) {
+                    0
+                } else {
+                    3
+                };
+                p.pulse.select = Some(dst);
+            } else if click {
+                p.pulse.select = Some(3);
+                bench_mouse_confirm = true;
+            }
+        }
+        if let Some(dir) = menu_dir {
+            p.pulse.select = Some(delve_paint::bench_grid_paint::navigate(
+                p.run.bench_cursor,
+                dir,
+            ));
+        }
+        p.pulse.escape |= keys.just_pressed(KeyI);
+    }
+    p.pulse.confirm |= enter
+        || bench_mouse_confirm
+        || (!grid_bench && p.run.mode == Mode::Fork && keys.just_pressed(Space));
     p.pulse.loot_scrap |= p.run.mode == Mode::Fork && keys.just_pressed(KeyX);
     p.pulse.dodge |= keys.any_just_pressed([Space, ShiftLeft, ShiftRight]);
     p.pulse.escape |= keys.just_pressed(Escape);
@@ -1543,7 +1669,7 @@ fn update(
     }
     let menu_back = keys.any_just_pressed([ArrowLeft, ArrowUp, KeyW, KeyA]);
     let menu_next = keys.any_just_pressed([ArrowRight, ArrowDown, KeyD, KeyS, Tab]);
-    if menu_back || menu_next {
+    if (!grid_bench || keys.just_pressed(Tab)) && (menu_back || menu_next) {
         p.pulse.nav = menu_next as i8 - menu_back as i8;
     }
     let axis = |plus, minus| keys.pressed(plus) as i8 - keys.pressed(minus) as i8;
@@ -1911,11 +2037,13 @@ fn smoke_feedback(p: &mut ArenaPlay, exit: &mut MessageWriter<AppExit>) {
             }
         }
         5 => {
-            p.run.step(Input {
-                select: Some(0),
-                confirm: true,
-                ..default()
-            });
+            for select in [7, 8, 3] {
+                p.run.step(Input {
+                    select: Some(select),
+                    confirm: true,
+                    ..default()
+                });
+            }
             assert_eq!(p.run.fusion.slots.iter().flatten().count(), 1);
             p.run.step(Input {
                 forge: true,
@@ -2465,7 +2593,14 @@ fn compose(
                     &selector_progress(&p, scope),
                 );
             } else if p.bag_open {
-                crate::feedback_menu::bag(out, &p.run, p.bag_choice, p.bag_notice);
+                crate::arena_bag_paint::paint(
+                    out,
+                    &p.run,
+                    p.bag_choice,
+                    p.bag_hover,
+                    p.bag_drag,
+                    p.bag_notice,
+                );
             } else if !p.home && p.run.mode == Mode::Title {
                 crate::feedback_menu::title(out, p.title_selected, p.title_resumable);
             } else if !p.home
@@ -2877,8 +3012,8 @@ mod field_loadout;
 #[path = "permits_smoke.rs"]
 mod permits_smoke;
 
-#[path = "inventory_pointer.rs"]
-mod inventory_pointer;
 #[cfg(test)]
 #[path = "inventory_controls_qa.rs"]
 mod inventory_controls_qa;
+#[path = "inventory_pointer.rs"]
+mod inventory_pointer;
