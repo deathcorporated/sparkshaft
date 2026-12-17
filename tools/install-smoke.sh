@@ -5,7 +5,7 @@ set -euo pipefail
 src="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 stage="$(mktemp -d)"
 trap 'rm -rf -- "$stage"' EXIT
-base=sparkshaft-0.8.0-linux-x86_64
+base=sparkshaft-0.8.1-linux-x86_64
 legacy_version=0.2.0
 legacy_asset=sparkshaft-0.2.0-linux-x86_64-preview.tar.xz
 if [[ $# == 2 ]]; then
@@ -14,6 +14,10 @@ if [[ $# == 2 ]]; then
     [[ -f $legacy_installer && -f $legacy_archive ]]
     case "${legacy_archive##*/}" in
       sparkshaft-0.2.0-linux-x86_64-preview.tar.xz) ;;
+      sparkshaft-0.8.0-linux-x86_64.tar.xz)
+        legacy_version=0.8.0
+        legacy_asset=${legacy_archive##*/}
+        ;;
       sparkshaft-0.7.1-linux-x86_64.tar.xz)
         legacy_version=0.7.1
         legacy_asset=${legacy_archive##*/}
@@ -43,7 +47,7 @@ sed -E "s/^sha256=.*/sha256=${hash%% *}/" "$src/install.sh" > "$stage/install.sh
 cat > "$stage/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 set -eu
-asset="${SMOKE_URL:-https://github.com/deathcorporated/sparkshaft/releases/download/v0.8.0/sparkshaft-0.8.0-linux-x86_64.tar.xz}"
+asset="${SMOKE_URL:-https://github.com/deathcorporated/sparkshaft/releases/download/v0.8.1/sparkshaft-0.8.1-linux-x86_64.tar.xz}"
 last="${!#}"
 [[ $last == "$asset" ]] || exit 11
 while (( $# )); do
@@ -66,7 +70,7 @@ printf 'save stays\n' > "$XDG_DATA_HOME/sparkshaft/profile-v1.txt"
 
 cd "$stage"
 bash "$stage/install.sh"
-game="$XDG_DATA_HOME/sparkshaft-installs/0.8.0"
+game="$XDG_DATA_HOME/sparkshaft-installs/0.8.1"
 launcher="$HOME/.local/bin/sparkshaft"
 [[ $("$launcher" 'arg one' 'arg two') == "$game"$'\narg one\narg two' ]]
 [[ $(<"$XDG_DATA_HOME/sparkshaft/profile-v1.txt") == 'save stays' ]]
@@ -86,7 +90,7 @@ if SMOKE_FIXTURE="$stage/corrupt.tar.xz" bash "$stage/install.sh"; then
     echo 'Corrupt archive was not rejected' >&2
     exit 1
 fi
-[[ ! -e $HOME/.local/bin/sparkshaft && ! -e $XDG_DATA_HOME/sparkshaft-installs/0.8.0 ]]
+[[ ! -e $HOME/.local/bin/sparkshaft && ! -e $XDG_DATA_HOME/sparkshaft-installs/0.8.1 ]]
 shopt -s nullglob
 staging_dirs=("$XDG_DATA_HOME"/sparkshaft-installs/.install.*)
 [[ ${#staging_dirs[@]} == 0 ]]
@@ -118,18 +122,18 @@ before="$(sha256sum "$old/sparkshaft" "$old/launch-sparkshaft")"
 if SMOKE_FIXTURE="$stage/corrupt.tar.xz" bash "$stage/install.sh"; then
     echo 'Corrupt upgrade was not rejected' >&2; exit 1
 fi
-[[ $(readlink "$launcher") == "$old/launch-sparkshaft" && ! -e $install_root/0.8.0 ]]
+[[ $(readlink "$launcher") == "$old/launch-sparkshaft" && ! -e $install_root/0.8.1 ]]
 bash "$stage/install.sh"
-[[ $(readlink "$launcher") == "$install_root/0.8.0/launch-sparkshaft" ]]
+[[ $(readlink "$launcher") == "$install_root/0.8.1/launch-sparkshaft" ]]
 [[ $(sha256sum "$old/sparkshaft" "$old/launch-sparkshaft") == "$before" ]]
 [[ $(<"$XDG_DATA_HOME/sparkshaft/profile-v1.txt") == 'save stays after upgrade' ]]
 
 # A genuine-format later install or an out-of-tree alias must be left alone.
-cp -a "$install_root/0.8.0" "$install_root/0.10.0"
+cp -a "$install_root/0.8.1" "$install_root/0.10.0"
 ln -sf "$install_root/0.10.0/launch-sparkshaft" "$launcher"
 if bash "$stage/install.sh"; then echo 'Downgrade not rejected' >&2; exit 1; fi
 [[ $(readlink "$launcher") == "$install_root/0.10.0/launch-sparkshaft" ]]
-ln -sf "$install_root/0.10.0/../0.8.0/launch-sparkshaft" "$launcher"
+ln -sf "$install_root/0.10.0/../0.8.1/launch-sparkshaft" "$launcher"
 if bash "$stage/install.sh"; then echo 'Nested alias not rejected' >&2; exit 1; fi
-[[ $(readlink "$launcher") == "$install_root/0.10.0/../0.8.0/launch-sparkshaft" ]]
+[[ $(readlink "$launcher") == "$install_root/0.10.0/../0.8.1/launch-sparkshaft" ]]
 printf '%s\n' 'Installer smoke passed (launch, reinstall, saves, collision, checksum, upgrade, downgrade).'

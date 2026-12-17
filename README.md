@@ -8,22 +8,18 @@
 
 ## Запуск 0.8.1
 
-Распакуй архив этой сборки и запусти `./play.sh`. Установка ниже
-относится к последнему публичному выпуску 0.8.0.
-
-## Публичный выпуск
-
 Linux x86_64, glibc 2.35+, X11/XWayland, Vulkan и ALSA. Установка
 из GitHub без sudo, в том числе в Fish. Если предыдущая версия установлена штатным
-установщиком, команда переключит запуск на 0.8.0. Старые файлы и
-сохранения не удаляются.
+установщиком, команда переключит запуск на 0.8.1. Старые файлы и
+сохранения не удаляются. Сброс происходит только после подтверждения
+«Новой игры» на заставке, а не при обновлении.
 
 ```sh
-bash -c 'set -e; f=$(mktemp); trap "rm -f -- \"\$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/deathcorporated/sparkshaft/v0.8.0/install.sh -o "$f"; bash "$f"'
+bash -c 'set -e; f=$(mktemp); trap "rm -f -- \"\$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/deathcorporated/sparkshaft/v0.8.1/install.sh -o "$f"; bash "$f"'
 ```
 
 Запуск: `~/.local/bin/sparkshaft`. Можно и без установки:
-[скачай релиз 0.8.0](https://github.com/deathcorporated/sparkshaft/releases/tag/v0.8.0),
+[скачай релиз 0.8.1](https://github.com/deathcorporated/sparkshaft/releases/tag/v0.8.1),
 распакуй архив и запусти `./play.sh`.
 
 | Действие | Клавиши |
