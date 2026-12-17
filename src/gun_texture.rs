@@ -137,11 +137,19 @@ enum Form {
     SplitCrest,
     EdgeGuide,
     CanvasWing,
+    BraceMast,
+    SignalBell,
+    RudderFork,
+    SplitPhase,
+    Scriber,
+    LanternRail,
+    Switchboard,
+    Dampener,
 }
 
 #[derive(Clone, Copy)]
 struct Spec(Form, u32, u32, u32);
-const SPECS: [Spec; 38] = [
+const SPECS: [Spec; 46] = [
     Spec(Form::Relay, 0xae663a, 0xf2bb72, 0xf9df9e),
     Spec(Form::Fan, 0x885795, 0xd899ce, 0xfcb8dc),
     Spec(Form::Drill, 0x8e744e, 0xe0b778, 0xa9d9cf),
@@ -180,6 +188,14 @@ const SPECS: [Spec; 38] = [
     Spec(Form::SplitCrest, 0x476477, 0x9bc6cb, 0xbff5f2),
     Spec(Form::EdgeGuide, 0x4d7269, 0x7dbeb0, 0xbef5e2),
     Spec(Form::CanvasWing, 0x88634d, 0xc49772, 0xe9ddbc),
+    Spec(Form::BraceMast, 0x517679, 0x91c9c4, 0xb8eee3),
+    Spec(Form::SignalBell, 0x864b53, 0xca8a81, 0xffc388),
+    Spec(Form::RudderFork, 0x536e57, 0x94b485, 0xc0edab),
+    Spec(Form::SplitPhase, 0x486382, 0x809ed4, 0xb6d8f8),
+    Spec(Form::Scriber, 0x815572, 0xc37a9e, 0xffb3d9),
+    Spec(Form::LanternRail, 0x6c6949, 0xb5ad71, 0xf1efaa),
+    Spec(Form::Switchboard, 0x664878, 0xb88ac1, 0xdfbffb),
+    Spec(Form::Dampener, 0x754b43, 0xb67c6c, 0xedaa91),
 ];
 
 fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
@@ -494,6 +510,73 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
                 s.box_at(x, y, 1, 3, lamp);
             }
             s.plate(22, -1, 6, 4, STEEL, EDGE);
+        }
+        BraceMast => {
+            s.plate(9, -6, 10, 11, base, hi);
+            s.line(18, -8, 26, -5, 3, INK);
+            s.line(18, 7, 26, 4, 3, INK);
+            s.line(25, -4, 25, 4, 3, hi);
+            s.line(20, -4, 14, 4, 2, lamp);
+            s.plate(19, -1, 10, 3, STEEL, EDGE);
+        }
+        SignalBell => {
+            s.spindle(15, 0, 7, base, lamp);
+            s.plate(10, -9, 11, 4, STEEL, EDGE);
+            s.plate(23, -2, 5, 5, STEEL, lamp);
+            s.line(13, -9, 13, -11, 2, hi);
+            s.box_at(16, 5, 6, 3, INK);
+        }
+        RudderFork => {
+            s.plate(9, -3, 11, 7, base, hi);
+            s.line(15, 0, 19, -8, 3, STEEL);
+            s.line(16, -1, 26, 6, 3, STEEL);
+            s.plate(17, -9, 7, 5, base, hi);
+            s.plate(24, 4, 5, 5, base, hi);
+            s.line(17, 0, 26, -2, 1, lamp);
+        }
+        SplitPhase => {
+            for (x, y) in [(12, -4), (21, 4)] {
+                s.spindle(x, y, 5, base, lamp);
+            }
+            s.line(12, 4, 24, -5, 3, INK);
+            s.line(14, 3, 26, -4, 2, hi);
+            s.plate(25, -6, 4, 4, STEEL, EDGE);
+        }
+        Scriber => {
+            s.plate(8, -5, 14, 8, base, hi);
+            s.line(16, 2, 26, -8, 3, INK);
+            s.line(17, 2, 26, -7, 1, lamp);
+            s.line(16, 3, 26, 3, 4, STEEL);
+            s.line(16, 4, 26, 4, 1, hi);
+            s.box_at(24, 3, 4, 2, lamp);
+        }
+        LanternRail => {
+            s.plate(8, 2, 18, 5, STEEL, EDGE);
+            s.plate(13, -8, 10, 13, 0x625743, hi);
+            s.plate(14, -7, 8, 9, 0xa19357, lamp);
+            s.box_at(16, -6, 4, 6, lamp);
+            s.box_at(13, -4, 10, 1, INK);
+            s.plate(23, -1, 6, 4, STEEL, EDGE);
+        }
+        Switchboard => {
+            s.plate(9, -6, 13, 12, base, hi);
+            for (x, y) in [(11, -4), (15, 1), (19, -4)] {
+                s.box_at(x, y, 3, 3, INK);
+                s.box_at(x + 1, y, 1, 2, lamp);
+            }
+            s.line(11, -6, 19, -9, 2, STEEL);
+            s.line(18, 4, 23, 8, 3, hi);
+            s.plate(23, 3, 6, 4, STEEL, EDGE);
+        }
+        Dampener => {
+            s.plate(9, -4, 9, 9, base, hi);
+            s.plate(16, -7, 12, 14, STEEL, EDGE);
+            for x in [17, 20, 23] {
+                s.box_at(x, -6, 1, 11, INK);
+                s.box_at(x + 1, -6, 1, 11, hi);
+            }
+            s.plate(25, -5, 4, 10, base, lamp);
+            s.box_at(14, 5, 5, 4, INK);
         }
     }
     s.micro(0, -5, 23, 8, 0x202838);

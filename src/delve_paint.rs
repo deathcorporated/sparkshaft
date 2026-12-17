@@ -978,6 +978,48 @@ fn hazard_tiles(c: &mut Canvas<'_>, r: &Run) {
 }
 
 fn arena_props(c: &mut Canvas<'_>, r: &Run) {
+    use sparkshaft::delve::ranged_wave_b::FieldKind;
+    for field in r.ranged_fields() {
+        let (x, y) = (field.at.0.round() as i32, field.at.1.round() as i32);
+        let col = match field.kind {
+            FieldKind::Brace => ICE,
+            FieldKind::Signal => GOLD,
+            FieldKind::Lantern => 0xd8ed99,
+        };
+        let body = 0x304044;
+        c.r(x - 6, y + 2, 13, 4, INK);
+        c.r(x - 5, y + 2, 11, 2, body);
+        match field.kind {
+            FieldKind::Brace => {
+                c.line((x - 5, y - 2), (x, y - 7), col, false);
+                c.line((x, y - 7), (x + 5, y - 2), col, false);
+                c.r(x - 5, y - 2, 11, 3, col);
+                c.r(x - 2, y - 4, 5, 7, INK);
+                c.p(x, y - 4, PAPER);
+            }
+            FieldKind::Signal => {
+                c.circle(x, y - 1, 5, col, false);
+                c.r(x - 2, y - 7, 5, 3, INK);
+                c.r(x - 1, y - 7, 3, 2, col);
+                c.r(x - 2, y - 2, 5, 3, INK);
+                c.p(x, y - 1, PAPER);
+            }
+            FieldKind::Lantern => {
+                c.r(x - 4, y - 6, 9, 10, INK);
+                c.r(x - 3, y - 5, 7, 8, col);
+                c.r(x - 1, y - 4, 3, 6, PAPER);
+                c.r(x - 5, y - 2, 11, 1, body);
+            }
+        }
+        for n in 0..(field.ttl.div_ceil(45)).min(4) {
+            c.p(x - 4 + i32::from(n) * 2, y + 4, col);
+        }
+    }
+    if let Some(e) = r.ranged_seam_target().and_then(|n| r.enemies.get(n)) {
+        let (x, y) = (e.x.round() as i32, e.y.round() as i32);
+        c.line((x - 3, y - 9), (x + 3, y - 14), 0xf4a9cd, false);
+        c.line((x + 1, y - 9), (x + 7, y - 14), 0xf4a9cd, false);
+    }
     for (idx, p) in r.props.iter().enumerate() {
         let (x, y) = (p.x.round() as i32, p.y.round() as i32);
         if p.kind == sparkshaft::delve::VENT {

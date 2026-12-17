@@ -99,7 +99,12 @@ impl Run {
         }
     }
     pub(super) fn wave_b_can_fire(&self, gun: usize) -> bool {
-        gun != SIGNAL || self.ranged_b.fresh_press
+        gun != SIGNAL
+            || self.ranged_b.fresh_press
+                && self
+                    .ranged_b
+                    .trap
+                    .is_none_or(|f| line_clear(&self.layout.cover, (self.px, self.py), f.at))
     }
     pub(super) fn wave_b_signal(&mut self, gun: usize) -> bool {
         if gun != SIGNAL {
@@ -205,6 +210,8 @@ impl Run {
                 let at = (p.0 + a.vx * t, p.1 + a.vy * t);
                 let other = (b.x + b.vx * t, b.y + b.vy * t);
                 dist2(at.0 - other.0, at.1 - other.1) < 4. * 4.
+                    && (super::X.0..=super::X.1).contains(&at.0)
+                    && (super::Y.0..=super::Y.1).contains(&at.1)
                     && line_clear(&self.layout.cover, p, q)
                     && line_clear(&self.layout.cover, (b.x, b.y), other)
                     && line_clear(&self.layout.cover, at, other)
@@ -283,6 +290,250 @@ impl Run {
         let e = &self.enemies[n];
         if e.hp > 0 && line_clear(&self.layout.cover, (self.px, self.py), (e.x, e.y)) {
             self.damage_raw(n, 2);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        delve::{Enemy, Mode, melee::MeleeId},
+        delve_build::Build,
+        delve_layout::Rect,
+        gun_catalog::GUNS,
+    };
+    fn enemy(x: f32, y: f32) -> Enemy {
+        Enemy {
+            x,
+            y,
+            hp: 40,
+            max_hp: 40,
+            kind: 0,
+            windup: 700,
+            recovery: 0,
+            attack_dir: (0., 0.),
+            marked: 0,
+            cooldown: 0,
+            lunge: 0,
+        }
+    }
+    fn duel(id: usize) -> Run {
+        let mut r = Run::new();
+        r.mode = Mode::Fight;
+        r.px = 110.;
+        r.py = 100.;
+        r.auto_aim = false;
+        r.layout.cover.clear();
+        r.props.clear();
+        r.enemies = vec![enemy(333., 170.)];
+        r.gun_ids[0] = id as u16;
+        r
+    }
+    fn f(r: &mut Run) {
+        r.step(Input {
+            fire: true,
+            ax: 1,
+            ..Input::default()
+        });
+    }
+    fn tick(r: &mut Run, n: usize) {
+        for _ in 0..n {
+            r.step(Input::default());
+        }
+    }
+    fn wall(r: &mut Run, x: i32) {
+        r.layout.cover.push(Rect {
+            x,
+            y: 70,
+            w: 9,
+            h: 72,
+        });
+    }
+    fn hostile(r: &mut Run, x: f32, y: f32, aim: (f32, f32)) {
+        r.friendly(x, y, aim, r.build.stats(), false, false, 0);
+        r.shots.last_mut().unwrap().hostile = true;
+    }
+
+    #[test]
+    fn brace_stops_one_passing_round_on_its_side_of_cover() {
+        let mut r = duel(BRACE);
+        wall(&mut r, 139);
+        f(&mut r);
+        tick(&mut r, 10);
+        let brace = r
+            .ranged_fields()
+            .next()
+            .expect("cover contact installs brace");
+        assert_eq!(brace.kind, FieldKind::Brace);
+        hostile(&mut r, brace.at.0 - 2., brace.at.1 + 5., (-1., 0.));
+        hostile(&mut r, brace.at.0 - 2., brace.at.1 + 6., (-1., 0.));
+        tick(&mut r, 1);
+        assert_eq!(r.ranged_fields().count(), 0);
+        assert_eq!(r.shots.iter().filter(|p| p.hostile).count(), 1);
+    }
+
+    #[test]
+    fn signal_must_be_repressed_and_the_directed_blast_respects_cover() {
+        let mut r = duel(SIGNAL);
+        r.enemies.push(enemy(147., 114.));
+        r.enemies.push(enemy(162., 100.));
+        wall(&mut r, 147);
+        f(&mut r);
+        for _ in 0..39 {
+            f(&mut r);
+        } // held fire must not remotely detonate
+        assert_eq!(r.ranged_fields().next().unwrap().kind, FieldKind::Signal);
+        assert_eq!((r.enemies[1].hp, r.enemies[2].hp), (40, 40));
+        tick(&mut r, 1);
+        f(&mut r);
+        assert_eq!(r.ranged_fields().count(), 0);
+        assert_eq!((r.enemies[1].hp, r.enemies[2].hp), (37, 40));
+    }
+
+    #[test]
+    fn guide_bends_while_held_but_cannot_resume_after_release() {
+        let mut r = duel(GUIDE);
+        f(&mut r);
+        for _ in 0..7 {
+            r.step(Input {
+                fire: true,
+                ay: 1,
+                ..Input::default()
+            });
+        }
+        let angle = r.shots[0].heading;
+        assert!(angle.1 > 0.9);
+        tick(&mut r, 1);
+        assert_eq!(r.shots[0].motion, Motion::Normal);
+        for _ in 0..3 {
+            r.step(Input {
+                fire: true,
+                ax: -1,
+                ..Input::default()
+            });
+        }
+        assert_eq!(r.shots[0].heading, angle);
+    }
+
+    #[test]
+    fn intercept_does_not_consume_a_second_bullet_or_reach_through_cover() {
+        let mut r = duel(INTERCEPT);
+        hostile(&mut r, 133., 100., (-1., 0.));
+        hostile(&mut r, 135., 101., (-1., 0.));
+        f(&mut r);
+        tick(&mut r, 1);
+        assert!(r.shots.iter().all(|p| p.hostile));
+        assert_eq!(r.shots.len(), 1);
+
+        let mut r = duel(INTERCEPT);
+        wall(&mut r, 118);
+        hostile(&mut r, 134., 100., (-1., 0.));
+        f(&mut r);
+        tick(&mut r, 1);
+        assert!(!r.effects.iter().any(|e| e.kind == 2));
+    }
+
+    #[test]
+    fn seam_is_consumed_by_the_first_real_melee_hit_only() {
+        let mut r = duel(SEAM);
+        r.enemies[0] = enemy(132., 100.);
+        r.melee_loadout = Some(MeleeId::RushDrill);
+        f(&mut r);
+        tick(&mut r, 5);
+        assert_eq!(r.ranged_seam_target(), Some(0));
+        let hp = r.enemies[0].hp;
+        r.step(Input {
+            melee_toggle: true,
+            ..Input::default()
+        });
+        f(&mut r);
+        tick(&mut r, 8);
+        assert_eq!(r.enemies[0].hp, hp - 5);
+        assert_eq!(r.ranged_seam_target(), None);
+        tick(&mut r, 35);
+        r.enemies[0].x = r.px + 20.;
+        f(&mut r);
+        tick(&mut r, 8);
+        assert_eq!(r.enemies[0].hp, hp - 8);
+    }
+
+    #[test]
+    fn lantern_is_one_actual_stamina_pickup_per_room() {
+        let mut r = duel(LANTERN);
+        r.stamina = 40.;
+        r.stamina_delay = 220;
+        f(&mut r);
+        tick(&mut r, 8);
+        let pick = r.ranged_fields().next().unwrap();
+        assert_eq!(pick.kind, FieldKind::Lantern);
+        assert_eq!(r.stamina, 40.);
+        (r.px, r.py) = pick.at;
+        tick(&mut r, 1);
+        assert_eq!(r.stamina, 58.);
+        assert_eq!(r.ranged_fields().count(), 0);
+        tick(&mut r, 30);
+        f(&mut r);
+        tick(&mut r, 8);
+        assert_eq!(r.ranged_fields().count(), 0);
+        assert_eq!(r.stamina, 58.);
+    }
+
+    #[test]
+    fn relay_uses_only_one_visible_marked_target_and_does_not_chain() {
+        let mut r = duel(RELAY);
+        r.enemies = vec![enemy(140., 100.), enemy(168., 121.), enemy(193., 143.)];
+        // Their second and third targets are both marked; only the second can be a relay.
+        r.enemies[1].marked = 100;
+        r.enemies[2].marked = 100;
+        f(&mut r);
+        tick(&mut r, 23);
+        assert_eq!(
+            [r.enemies[0].hp, r.enemies[1].hp, r.enemies[2].hp],
+            [39, 39, 40]
+        );
+
+        let mut r = duel(RELAY);
+        r.enemies = vec![enemy(140., 100.), enemy(168., 121.)];
+        r.enemies[1].marked = 100;
+        wall(&mut r, 154);
+        f(&mut r);
+        tick(&mut r, 23);
+        assert_eq!([r.enemies[0].hp, r.enemies[1].hp], [39, 40]);
+    }
+
+    #[test]
+    fn jam_interrupts_only_a_real_windup_and_respects_guardians() {
+        let mut r = duel(JAM);
+        r.enemies[0] = enemy(137., 100.);
+        f(&mut r);
+        tick(&mut r, 5);
+        assert!(r.enemies[0].hp < 40 && r.enemies[0].windup == 0 && r.enemies[0].recovery > 0);
+        let mut r = duel(JAM);
+        r.enemies[0] = enemy(137., 100.);
+        r.enemies[0].kind = 4;
+        f(&mut r);
+        tick(&mut r, 5);
+        assert!(r.enemies[0].hp < 40 && r.enemies[0].windup > 0);
+    }
+
+    #[test]
+    fn all_eight_models_are_reachable_without_changing_late_clears() {
+        for (id, g) in GUNS.iter().enumerate().skip(BRACE).take(8) {
+            let d = [6, 18, 30, 42]
+                .into_iter()
+                .find(|d| *d >= g.unlock)
+                .unwrap();
+            let mut r = Run::from_checkpoint(d - 1, 0, Build::default(), 6).unwrap();
+            assert!(r.fusion.open(d, false, false));
+            r.open_atelier();
+            r.atelier_sel = id;
+            r.atelier_step(Input {
+                confirm: true,
+                ..Input::default()
+            });
+            assert_eq!(r.active_gun_id(), id);
+            assert_eq!(r.fusion.remaining(), 2);
         }
     }
 }

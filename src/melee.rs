@@ -371,6 +371,7 @@ impl Run {
                 s.took_target = true;
             }
             if e.hp == 0 {
+                self.wave_b_consume_seam(n);
                 continue;
             }
             if !boss {

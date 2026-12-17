@@ -56,7 +56,13 @@ pub fn profile(unit: WeaponUnit) -> Option<WeaponProfile> {
                 || spec.pattern.iter().any(|r| {
                     matches!(
                         r.motion,
-                        Motion::Return | Motion::Swerve | Motion::Dogleg | Motion::Skim
+                        Motion::Return
+                            | Motion::Swerve
+                            | Motion::Dogleg
+                            | Motion::Skim
+                            | Motion::Guide
+                            | Motion::Relay
+                            | Motion::Seam
                     )
                 })
             {
