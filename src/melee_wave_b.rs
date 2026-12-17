@@ -266,3 +266,203 @@ pub(super) fn active(r: &mut Run, s: &mut Swing, elapsed: u8) -> bool {
     }
     true
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn foe(x: f32, y: f32) -> Enemy {
+        Enemy {
+            x,
+            y,
+            hp: 40,
+            max_hp: 40,
+            kind: 0,
+            windup: 0,
+            recovery: 999,
+            attack_dir: (0., 0.),
+            marked: 0,
+            cooldown: 999,
+            lunge: 0,
+        }
+    }
+    fn room() -> Run {
+        let mut r = Run::new();
+        r.enter(1, 0);
+        r.layout.cover.clear();
+        r.props.clear();
+        r.enemies.clear();
+        r.enemies.push(foe(350., 190.));
+        r.px = 180.;
+        r.py = 125.;
+        r.aim = (1., 0.);
+        r.aim_manual = (1., 0.);
+        r
+    }
+    fn start(r: &mut Run, id: MeleeId) {
+        assert!(r.melee_frame(
+            Some(id),
+            Input {
+                fire: true,
+                ..Input::default()
+            }
+        ));
+    }
+    fn tick(r: &mut Run, id: MeleeId, dx: i8, dy: i8) {
+        // Same input-routing contract as production: all movement uses
+        // Run::step; J is consumed by the weapon adapter, never a gun shot.
+        r.step(Input {
+            dx,
+            dy,
+            ..Input::default()
+        });
+        r.melee_frame(Some(id), Input::default());
+    }
+    fn charge(r: &mut Run, id: MeleeId, n: usize) {
+        for _ in 0..n {
+            tick(r, id, 0, 0);
+        }
+    }
+    fn ptr(x: i32, y: i32, w: i32, h: i32) -> Rect {
+        Rect { x, y, w, h }
+    }
+
+    #[test]
+    fn wire_ids_keep_wave_a_values_and_wave_b_contiguous() {
+        assert_eq!(MeleeId::FanTooth as u16, 7);
+        assert_eq!(MeleeId::GroundAnchor as u16, 8);
+        assert_eq!(MeleeId::RatchetLoop as u16, 15);
+        for (i, id) in MeleeId::ALL.into_iter().enumerate() {
+            assert_eq!(MeleeId::from_index(i as u16), Some(id));
+        }
+        assert_eq!(MeleeId::from_index(16), None);
+    }
+    #[test]
+    fn anchor_needs_wall_and_sends_damage_parallel_to_near_face_only() {
+        let mut r = room();
+        r.enemies
+            .extend([foe(199., 109.), foe(222., 125.), foe(187., 122.)]);
+        r.layout.cover.push(ptr(201, 105, 9, 38));
+        start(&mut r, GroundAnchor);
+        assert!(r.melee_wave_b_cue().unwrap().ready);
+        charge(&mut r, GroundAnchor, 14);
+        assert_eq!(
+            r.enemies.iter().map(|e| e.hp).collect::<Vec<_>>(),
+            [40, 37, 40, 40]
+        );
+        let mut r = room();
+        r.enemies.push(foe(199., 109.));
+        start(&mut r, GroundAnchor);
+        assert!(!r.melee_wave_b_cue().unwrap().ready);
+        charge(&mut r, GroundAnchor, 14);
+        assert_eq!(r.enemies[1].hp, 40);
+    }
+    #[test]
+    fn eave_can_only_attack_long_along_a_close_sidewall() {
+        let mut r = room();
+        r.enemies.push(foe(219., 125.));
+        start(&mut r, EaveSpear);
+        charge(&mut r, EaveSpear, 11);
+        assert_eq!(r.enemies[1].hp, 40);
+        let mut r = room();
+        r.enemies.push(foe(219., 125.));
+        r.layout.cover.push(ptr(165, 135, 59, 9));
+        start(&mut r, EaveSpear);
+        charge(&mut r, EaveSpear, 11);
+        assert_eq!(r.enemies[1].hp, 36);
+    }
+    #[test]
+    fn retreat_stake_needs_real_backward_steps_and_holds_placement() {
+        let mut r = room();
+        r.enemies.push(foe(202., 125.));
+        start(&mut r, RetreatStake);
+        for _ in 0..8 {
+            tick(&mut r, RetreatStake, -1, 0);
+        }
+        charge(&mut r, RetreatStake, 7);
+        assert_eq!(r.enemies[1].hp, 37);
+        assert!(r.px < 167.);
+        let mut r = room();
+        r.enemies.push(foe(202., 125.));
+        start(&mut r, RetreatStake);
+        charge(&mut r, RetreatStake, 16);
+        assert_eq!(r.enemies[1].hp, 40);
+    }
+    #[test]
+    fn vice_requires_two_targets_straddling_axis() {
+        let mut r = room();
+        r.enemies
+            .extend([foe(199., 114.), foe(210., 137.), foe(219., 122.)]);
+        start(&mut r, TwinVice);
+        charge(&mut r, TwinVice, 11);
+        assert_eq!(
+            r.enemies.iter().map(|e| e.hp).collect::<Vec<_>>(),
+            [40, 38, 38, 40]
+        );
+        assert!(r.enemies[1].marked > 0 && r.enemies[2].marked > 0);
+        let mut r = room();
+        r.enemies.extend([foe(199., 114.), foe(205., 112.)]);
+        start(&mut r, TwinVice);
+        charge(&mut r, TwinVice, 11);
+        assert_eq!((r.enemies[1].hp, r.enemies[2].hp), (40, 40));
+    }
+    #[test]
+    fn mirror_changes_single_incoming_bolt_and_real_projectile_impact_can_hit() {
+        let mut r = room();
+        r.enemies.push(foe(216., 125.));
+        start(&mut r, MirrorStamp);
+        charge(&mut r, MirrorStamp, 4);
+        for y in [125., 130.] {
+            r.friendly(199., y, (-1., 0.), r.build.stats(), false, false, 0);
+            r.shots.last_mut().unwrap().hostile = true;
+        }
+        tick(&mut r, MirrorStamp, 0, 0);
+        assert_eq!(r.shots.iter().filter(|p| !p.hostile).count(), 1);
+        assert!(r.shots.iter().any(|p| !p.hostile && p.vx > 0.));
+        charge(&mut r, MirrorStamp, 18);
+        assert_eq!(r.enemies[1].hp, 38);
+    }
+    #[test]
+    fn anvil_strikes_anchor_at_last_beat_after_hero_has_moved() {
+        let mut r = room();
+        r.enemies.push(foe(205., 125.));
+        start(&mut r, EchoAnvil);
+        for _ in 0..15 {
+            tick(&mut r, EchoAnvil, -1, 0);
+        }
+        assert_eq!(r.enemies[1].hp, 40);
+        charge(&mut r, EchoAnvil, 2);
+        assert_eq!(r.enemies[1].hp, 37);
+        assert!(r.px < 155.);
+    }
+    #[test]
+    fn counterlever_shifts_only_rear_and_needs_real_displacement() {
+        let mut r = room();
+        r.enemies.extend([foe(160., 125.), foe(200., 125.)]);
+        start(&mut r, CounterLever);
+        charge(&mut r, CounterLever, 10);
+        assert_eq!((r.enemies[1].hp, r.enemies[2].hp), (37, 40));
+        assert!(r.enemies[1].y < 117.);
+        let mut r = room();
+        r.enemies.push(foe(160., 125.));
+        r.layout.cover.push(ptr(151, 104, 17, 14));
+        start(&mut r, CounterLever);
+        charge(&mut r, CounterLever, 10);
+        assert_eq!(r.enemies[1].hp, 40);
+    }
+    #[test]
+    fn ratchet_turns_back_across_sidestep_instead_of_swapping_front() {
+        let mut r = room();
+        r.enemies.extend([foe(180., 111.), foe(201., 125.)]);
+        start(&mut r, RatchetLoop);
+        for _ in 0..7 {
+            tick(&mut r, RatchetLoop, 0, 1);
+        }
+        charge(&mut r, RatchetLoop, 9);
+        assert_eq!((r.enemies[1].hp, r.enemies[2].hp), (37, 40));
+        let mut r = room();
+        r.enemies.push(foe(180., 111.));
+        start(&mut r, RatchetLoop);
+        charge(&mut r, RatchetLoop, 16);
+        assert_eq!(r.enemies[1].hp, 40);
+    }
+}

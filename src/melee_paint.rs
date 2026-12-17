@@ -3,6 +3,10 @@
 use crate::hi_canvas::{self, Canvas};
 use sparkshaft::delve::melee::{MeleeId, MeleePose, Phase};
 
+#[path = "melee_wave_b_paint.rs"]
+mod melee_wave_b_paint;
+pub(crate) use melee_wave_b_paint::cue as wave_b_cue;
+
 const EDGE: u32 = 0x191823;
 const IRON: u32 = 0x575d67;
 const LIGHT: u32 = 0xa0afb6;
@@ -339,6 +343,7 @@ pub(crate) fn draw(out: &mut [u8], id: MeleeId, at: (f32, f32), aim: (f32, f32))
             }
             m.rivet((43, 0));
         }
+        _ => melee_wave_b_paint::draw(&mut m, id),
     }
 }
 
@@ -348,6 +353,9 @@ pub(crate) fn telegraph(out: &mut [u8], player: (f32, f32), pose: MeleePose) {
     if !hi_canvas::is_native(out) || pose.phase == Phase::Recovery {
         return;
     }
+    if pose.id as u16 >= 8 {
+        return;
+    } // use wave_b_cue with the locked world geometry
     let spec = pose.id.spec();
     let angle = pose.aim.1.atan2(pose.aim.0);
     let span = spec.cone.acos();
@@ -414,9 +422,38 @@ mod tests {
     }
 
     #[test]
-    fn eight_native_profiles_are_nonempty_and_unique() {
+    fn wave_b_anchored_ring_is_stable_and_ready_state_is_visible() {
+        let mut unavailable = vec![0; hi_canvas::WIDTH * hi_canvas::HEIGHT * 4];
+        let mut ready = unavailable.clone();
+        let cue = sparkshaft::delve::melee::WaveCue {
+            id: MeleeId::EchoAnvil,
+            center: (192., 108.),
+            direction: (1., 0.),
+            radius: 19.,
+            ready: false,
+        };
+        wave_b_cue(&mut unavailable, cue, Phase::Windup);
+        wave_b_cue(
+            &mut ready,
+            sparkshaft::delve::melee::WaveCue { ready: true, ..cue },
+            Phase::Windup,
+        );
+        assert!(unavailable.iter().any(|p| *p != 0));
+        assert!(ready.chunks_exact(4).any(|p| p == [0xab, 0x89, 0x5a, 255]));
+        assert_eq!(
+            unavailable
+                .chunks_exact(4)
+                .map(|p| p[3])
+                .collect::<Vec<_>>(),
+            ready.chunks_exact(4).map(|p| p[3]).collect::<Vec<_>>()
+        );
+        assert_ne!(unavailable, ready);
+    }
+
+    #[test]
+    fn sixteen_native_profiles_are_nonempty_and_unique() {
         let mut hashes = std::collections::HashSet::new();
-        for i in 0..8 {
+        for i in 0..16 {
             let mut out = vec![0; hi_canvas::WIDTH * hi_canvas::HEIGHT * 4];
             draw(
                 &mut out,
