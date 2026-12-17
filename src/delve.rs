@@ -48,6 +48,8 @@ mod ranged_wave_a;
 pub mod ranged_wave_b;
 #[path = "ranged_wave_c.rs"]
 pub mod ranged_wave_c;
+#[path = "ranged_wave_d.rs"]
+pub mod ranged_wave_d;
 #[path = "side_contour.rs"]
 pub mod side_contour;
 #[path = "weapon_profiles.rs"]
@@ -222,6 +224,7 @@ pub struct Run {
     battle_pairs: weapon_profiles::BattlePairs,
     ranged_b: ranged_wave_b::Kit,
     ranged_c: ranged_wave_c::Kit,
+    ranged_d: ranged_wave_d::Kit,
     pub room: usize,
     pub route: u8,
     pub layout: Layout,
@@ -345,6 +348,7 @@ impl Run {
             battle_pairs: Default::default(),
             ranged_b: Default::default(),
             ranged_c: Default::default(),
+            ranged_d: Default::default(),
             contour: Default::default(),
             wave_a: Default::default(),
             extra_guardians: Default::default(),
@@ -550,6 +554,7 @@ impl Run {
         self.pair_room();
         self.ranged_b = Default::default();
         self.ranged_c = Default::default();
+        self.ranged_d = Default::default();
         self.aim_target = None;
         self.spell_lock = None;
         self.dodge = 0;
@@ -1514,6 +1519,7 @@ impl Run {
         }
         let movement = unit(i.dx.signum() as f32, i.dy.signum() as f32);
         self.wave_c_tick(movement);
+        self.wave_d_tick();
         let mut pointing = unit(i.ax.signum() as f32, i.ay.signum() as f32);
         if pointing == (0., 0.)
             && let Some((x, y)) = i.pointer_aim
@@ -1664,6 +1670,7 @@ impl Run {
             && self.dodge == 0
             && self.wave_b_can_fire(gun_id)
             && self.wave_c_can_fire(gun_id)
+            && self.wave_d_can_fire(gun_id)
         {
             self.attack_count = self.attack_count.saturating_add(1);
             if !self.wave_b_signal(gun_id) {
@@ -1709,6 +1716,7 @@ impl Run {
                         frame: spec.chassis,
                         motion: if ranged_wave_b::controlled(ray.motion)
                             || ranged_wave_c::controlled(ray.motion)
+                            || ranged_wave_d::controlled(ray.motion)
                         {
                             Motion::Normal
                         } else {
@@ -1777,9 +1785,11 @@ impl Run {
         self.props_tick();
         self.hazards_tick();
         let trip_positions = self.wave_c_crossing_snapshot();
+        let photo_positions = self.wave_d_before_motion();
         self.think();
         self.gravity_step();
         self.wave_c_crosses(trip_positions);
+        self.wave_d_after_motion(photo_positions);
         self.move_shots(s);
         if self
             .aim_target
@@ -1938,7 +1948,7 @@ impl Run {
     }
 
     fn emit_ray(&mut self, mut ray: QueuedRay) {
-        if !self.wave_c_resolve_ray(&mut ray) {
+        if !self.wave_c_resolve_ray(&mut ray) || !self.wave_d_resolve_ray(&mut ray) {
             return;
         }
         let QueuedRay {
@@ -1967,6 +1977,7 @@ impl Run {
             Motion::Stall => 85,
             Motion::Switchback | Motion::Glider => 50,
             Motion::Arc => 28,
+            Motion::Shadow => 42,
             Motion::Dogleg
             | Motion::Ratchet
             | Motion::FaultPulse
@@ -1993,6 +2004,7 @@ impl Run {
             } else {
                 0
             });
+        self.wave_d_emitted(motion);
         self.push_shot(Shot {
             x,
             y,
@@ -2012,6 +2024,7 @@ impl Run {
             stats: Some(s),
             ghost: !ranged_wave_b::controlled(motion)
                 && !ranged_wave_c::controlled(motion)
+                && !ranged_wave_d::controlled(motion)
                 && (echo
                     || matches!(motion, Motion::Ghost)
                     || (s.phase
@@ -2307,6 +2320,7 @@ impl Run {
     fn move_shots(&mut self, s: Stats) {
         let mut existing = std::mem::take(&mut self.shots);
         self.wave_b_intercepts(&mut existing);
+        self.wave_d_crosswind(&mut existing);
         let mut kept = Vec::with_capacity(existing.len());
         for mut p in existing.drain(..) {
             if p.age == 0 {
@@ -2329,6 +2343,10 @@ impl Run {
             }
             let px = p.x + p.vx;
             let py = p.y + p.vy;
+            if self.wave_d_shadow_waits(&p, (px, py)) {
+                kept.push(p);
+                continue;
+            }
             let wall_x = px < X.0 || px > X.1;
             let wall_y = py < Y.0 || py > Y.1;
             let cx = (!p.ghost || p.bounce > 0) && inside_cover(&self.layout.cover, px, p.y, 0.);
@@ -2402,7 +2420,15 @@ impl Run {
                     self.effect(p.x, p.y, 5., 9, 0);
                 }
             } else {
-                if self.hit_prop(&p, px, py) {
+                match self.wave_d_prop(&mut p, (px, py)) {
+                    ranged_wave_d::PropHit::Absorb => continue,
+                    ranged_wave_d::PropHit::Reroute => {
+                        kept.push(p);
+                        continue;
+                    }
+                    ranged_wave_d::PropHit::None => {}
+                }
+                if self.wave_d_warning(&p, (px, py)) || self.hit_prop(&p, px, py) {
                     continue;
                 }
                 p.x = px;
@@ -2424,6 +2450,9 @@ impl Run {
                     .then_some(n)
                 });
                 if let Some(n) = hit {
+                    if self.wave_d_body_hit(&p, n) {
+                        continue;
+                    }
                     let before = self.enemies[n].hp;
                     self.impact(&p, n, s);
                     if before > self.enemies[n].hp && self.wave_b_hit(&mut p, n) {
