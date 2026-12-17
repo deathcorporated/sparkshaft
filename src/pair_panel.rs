@@ -401,7 +401,14 @@ fn target_name(r: &Run, n: usize) -> &'static str {
     sparkshaft::bestiary_boss::boss(e.kind)
         .map(|b| b.name)
         .or_else(|| sparkshaft::bestiary::mob(e.kind).map(|m| m.name))
-        .unwrap_or("ЦЕЛЬ")
+        .unwrap_or(match e.kind {
+            0 => "НАЛЁТЧИК",
+            1 => "СТРЕЛОК",
+            2 => "ПРЫГУН",
+            3 => "СТРАЖ",
+            4 => "СМОТРИТЕЛЬ",
+            _ => "ЦЕЛЬ",
+        })
 }
 
 /// Read-only top strip plus a steady gold notch that is distinct from the
@@ -423,11 +430,11 @@ pub(super) fn combat_hud(c: &mut Canvas<'_>, r: &Run) {
         c.fit(&text, 6, 46, 34, color);
         let target = current_target(r, target);
         let name = match target {
-            CurrentTarget::Free => "ЛЮБАЯ ЦЕЛЬ",
-            CurrentTarget::Alive(n) => target_name(r, n),
-            CurrentTarget::Lost => "ЦЕЛЬ ПОТЕРЯНА",
+            CurrentTarget::Free => "ЛЮБАЯ ЦЕЛЬ".into(),
+            CurrentTarget::Alive(n) => format!("{:02} {}", n + 1, target_name(r, n)),
+            CurrentTarget::Lost => "ЦЕЛЬ ПОТЕРЯНА".into(),
         };
-        c.fit(name, 220, 46, 19, PAPER);
+        c.fit(&name, 220, 46, 19, PAPER);
         let w = (32_u64 * remaining / u64::from(rule.window_ticks).max(1)).min(32) as i32;
         c.r(341, 48, 34, 3, 0x5c504c);
         c.r(342, 49, w, 1, color);
@@ -462,5 +469,136 @@ pub(super) fn combat_hud(c: &mut Canvas<'_>, r: &Run) {
             61,
             MUTE,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sparkshaft::{
+        delve::{Input, melee::MeleeId},
+        delve_build::{Effect as Mod, RANKS},
+    };
+
+    fn equipped() -> Run {
+        let mut r = Run::new();
+        r.melee_loadout = Some(MeleeId::Damper);
+        r.melee_secondary = Some(MeleeId::RushDrill);
+        r
+    }
+
+    #[test]
+    fn lists_all_six_carried_pairs_without_narrowing_wide_model_ids() {
+        let r = equipped();
+        let pairs = installed_pairs(&r);
+        assert_eq!(pairs.len(), 6);
+        assert_eq!(pairs[0], [WeaponUnit::Ranged(0), WeaponUnit::Ranged(1)]);
+        assert_eq!(
+            pairs[5],
+            [
+                WeaponUnit::Melee(MeleeId::Damper),
+                WeaponUnit::Melee(MeleeId::RushDrill)
+            ]
+        );
+        let a = WeaponUnit::Ranged(255);
+        let b = WeaponUnit::Ranged(279);
+        let c = WeaponUnit::Ranged(65535);
+        assert_eq!(combinations(&[a, b, a, c]), vec![[a, b], [a, c], [b, c]]);
+    }
+
+    #[test]
+    fn lock_and_actual_selection_are_reported_without_advancing_combat() {
+        let mut r = equipped();
+        let mut menu = PanelState::open(&r);
+        assert!(menu.select_at(&r, LIST_X + 4, LIST_Y + 5 * ROW_H + 1));
+        let option = menu.focus(&r).unwrap();
+        assert_eq!(
+            menu.input(
+                &mut r,
+                PanelKeys {
+                    confirm: true,
+                    ..Default::default()
+                }
+            ),
+            PanelAction::Rejected(PairError::Locked)
+        );
+        assert_eq!(r.selected_weapon_pair(), None);
+        assert!(menu.select_at(&r, LIST_X + 4, LIST_Y + 5 * ROW_H + 1));
+        r.set_pair_unlocked(true);
+        let tick = r.tick;
+        assert_eq!(
+            menu.input(
+                &mut r,
+                PanelKeys {
+                    confirm: true,
+                    ..Default::default()
+                }
+            ),
+            PanelAction::Applied(option)
+        );
+        assert_eq!(r.selected_weapon_pair(), Some(option));
+        assert!(!r.melee_active && r.weapon == 0 && r.tick == tick);
+        assert_eq!(
+            menu.input(
+                &mut r,
+                PanelKeys {
+                    close: true,
+                    confirm: true,
+                    ..Default::default()
+                }
+            ),
+            PanelAction::Leave
+        );
+        assert_eq!(r.selected_weapon_pair(), Some(option));
+        let rows = r.preview_weapon_pair(option).unwrap();
+        assert!(ready(direction_model(&rows, Role::Lead).unwrap()));
+        assert!(!ready(direction_model(&rows, Role::Partner).unwrap()));
+    }
+
+    #[test]
+    fn a_live_mark_sets_target_tells_and_no_tick_parity_blink() {
+        let mut r = Run::new();
+        r.step(Input {
+            confirm: true,
+            ..Default::default()
+        });
+        r.layout.cover.clear();
+        r.props.clear();
+        r.px = 145.;
+        r.py = 111.;
+        for (i, e) in r.enemies.iter_mut().enumerate() {
+            e.x = 181. + i as f32 * 50.;
+            e.y = 111. + i as f32 * 20.;
+            e.hp = 30;
+        }
+        r.melee_loadout = Some(MeleeId::RushDrill);
+        r.build.owned[Mod::Mark as usize * RANKS] = true;
+        r.set_pair_unlocked(true);
+        r.select_weapon_pair([WeaponUnit::Ranged(0), WeaponUnit::Melee(MeleeId::RushDrill)])
+            .unwrap();
+        r.step(Input {
+            fire: true,
+            ax: 1,
+            ..Default::default()
+        });
+        for _ in 0..8 {
+            r.step(Input::default());
+        }
+        let (_, _, target, time) = r.weapon_pair_pending().expect("real marked hit");
+        assert_eq!(current_target(&r, target), CurrentTarget::Alive(0));
+        assert!((1..=43).contains(&time));
+        let mut a = vec![0; 1536 * 864 * 4];
+        let mut b = a.clone();
+        combat_hud(&mut Canvas(&mut a), &r);
+        r.tick = r.tick.wrapping_add(1);
+        combat_hud(&mut Canvas(&mut b), &r);
+        assert_eq!(a, b);
+        assert!(
+            a[HUD_Y as usize * 4 * 1536 * 4..(HUD_Y + HUD_H) as usize * 4 * 1536 * 4]
+                .iter()
+                .any(|&x| x != 0)
+        );
+        r.enemies[0].hp = 0;
+        assert_eq!(current_target(&r, target), CurrentTarget::Lost);
     }
 }
