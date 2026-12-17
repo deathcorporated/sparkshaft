@@ -662,3 +662,55 @@ mod tests {
         assert_eq!(multiple.ready(Lead), Some(RETURN_FIRE));
     }
 }
+
+#[cfg(test)]
+mod applied_tests {
+    use super::*;
+
+    #[test]
+    fn rejected_application_preserves_window_without_replaying_the_same_event() {
+        let plan = PairPlan::new(
+            WeaponTraits::new(WeaponClass::Melee, Verbs::one(Verb::Parry)),
+            WeaponTraits::new(WeaponClass::Ranged, Verbs::one(Verb::Volley)),
+        );
+        let mut s = State::new(plan, 1);
+        let start = CombatEvent {
+            tick: 3,
+            sequence: 1,
+            revision: 1,
+            role: Role::Lead,
+            kind: EventKind::Parried,
+            target: None,
+            origin: Origin::Weapon,
+        };
+        assert!(s.observe(start).is_none());
+        let hit = CombatEvent {
+            tick: 5,
+            sequence: 2,
+            role: Role::Partner,
+            kind: EventKind::Hit,
+            target: Some(0),
+            ..start
+        };
+        assert!(s.observe_if_applied(hit, |_| false).is_none());
+        assert_eq!(s.cooldown_remaining(), 0);
+        assert_eq!(s.waiting().unwrap().3, 38);
+        assert!(
+            s.observe_if_applied(hit, |_| panic!("duplicate event reapplied"))
+                .is_none()
+        );
+        let other = CombatEvent {
+            tick: 6,
+            sequence: 3,
+            target: Some(1),
+            ..hit
+        };
+        assert_eq!(
+            s.observe_if_applied(other, |p| p.target == 1)
+                .unwrap()
+                .target,
+            1
+        );
+        assert!(s.waiting().is_none());
+    }
+}

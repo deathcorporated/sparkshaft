@@ -633,4 +633,136 @@ mod tests {
         assert_eq!(r.selected_weapon_pair(), None);
         assert_eq!(r.weapon_pair_receipt(), None);
     }
+
+    #[test]
+    fn guardian_noop_preserves_parry_until_a_real_stagger_on_a_living_enemy() {
+        let mut r = duel();
+        r.enemies[0].kind = 4;
+        r.melee_loadout = Some(MeleeId::Damper);
+        setup(
+            &mut r,
+            WeaponUnit::Melee(MeleeId::Damper),
+            WeaponUnit::Ranged(1),
+        );
+        parry(&mut r);
+        toggle(&mut r);
+        swap(&mut r);
+        fire(&mut r);
+        step(&mut r, 6);
+        assert!(r.enemies[0].hp < 100 && r.enemies[0].windup > 0);
+        assert_eq!(r.weapon_pair_receipt(), None);
+        assert!(r.weapon_pair_pending().is_some());
+        assert_eq!(r.weapon_pair_cooldown(), 0);
+        r.enemies[0].x = 290.;
+        r.enemies[0].y = 160.;
+        let foe = duel().enemies.remove(0);
+        r.enemies.push(foe);
+        step(&mut r, 14);
+        fire(&mut r);
+        step(&mut r, 6);
+        let result = r
+            .weapon_pair_receipt()
+            .expect("another live target accepts the stagger");
+        assert_eq!(
+            (result.proc.target, result.proc.effect),
+            (1, Effect::Stagger { ticks: 10 })
+        );
+        assert_eq!(r.enemies[1].windup, 0);
+        assert!(r.weapon_pair_pending().is_none());
+    }
+
+    #[test]
+    fn guardian_still_takes_unblocked_echo_damage() {
+        let mut r = duel();
+        r.enemies[0].kind = 4;
+        setup(&mut r, WeaponUnit::Ranged(1), WeaponUnit::Ranged(0));
+        swap(&mut r);
+        fire(&mut r);
+        step(&mut r, 7);
+        swap(&mut r);
+        step(&mut r, 12);
+        let hp = r.enemies[0].hp;
+        fire(&mut r);
+        step(&mut r, 6);
+        assert_eq!(r.enemies[0].hp, hp - 3);
+        assert_eq!(
+            r.weapon_pair_receipt().unwrap().proc.effect,
+            Effect::Echo { damage: 2 }
+        );
+    }
+
+    #[test]
+    fn a_lethal_followup_does_not_announce_a_proc_on_a_dead_target() {
+        let mut r = duel();
+        let mut spare = duel().enemies.remove(0);
+        spare.x = 300.;
+        spare.y = 170.;
+        r.enemies.push(spare);
+        setup(&mut r, WeaponUnit::Ranged(1), WeaponUnit::Ranged(0));
+        swap(&mut r);
+        fire(&mut r);
+        step(&mut r, 7);
+        swap(&mut r);
+        step(&mut r, 12);
+        r.enemies[0].hp = 1;
+        fire(&mut r);
+        step(&mut r, 6);
+        assert_eq!(r.enemies[0].hp, 0);
+        assert_eq!(r.weapon_pair_receipt(), None);
+        assert_eq!(r.weapon_pair_cooldown(), 0);
+        assert!(r.weapon_pair_pending().is_some()); // lost target, no transfer to another enemy
+    }
+
+    #[test]
+    fn a_real_ghost_followup_behind_cover_has_no_receipt_and_does_not_spend_window() {
+        let mut r = duel();
+        r.gun_ids[1] = 10;
+        r.build.owned[Mod::Mark as usize * RANKS] = true;
+        setup(&mut r, WeaponUnit::Ranged(0), WeaponUnit::Ranged(10));
+        fire(&mut r);
+        step(&mut r, 5);
+        assert!(r.weapon_pair_pending().is_some());
+        r.layout.cover.push(Rect {
+            x: 183,
+            y: 100,
+            w: 5,
+            h: 35,
+        });
+        swap(&mut r);
+        step(&mut r, 9);
+        let hp = r.enemies[0].hp;
+        fire(&mut r);
+        step(&mut r, 6);
+        assert!(r.enemies[0].hp < hp);
+        assert_eq!(r.weapon_pair_receipt(), None);
+        assert_eq!(r.weapon_pair_cooldown(), 0);
+        assert!(r.weapon_pair_pending().is_some());
+    }
+
+    #[test]
+    fn equal_traits_in_another_hotbar_slot_do_not_adopt_stale_volley() {
+        let mut r = duel();
+        assert_eq!(
+            profile(WeaponUnit::Ranged(4)).unwrap().traits,
+            profile(WeaponUnit::Ranged(1)).unwrap().traits
+        );
+        r.gun_ids[1] = 4;
+        setup(&mut r, WeaponUnit::Ranged(4), WeaponUnit::Ranged(0));
+        swap(&mut r);
+        fire(&mut r);
+        assert!(!r.queued_rays.is_empty());
+        r.gun_ids[0] = 1;
+        r.gun_ids[1] = 0;
+        r.select_weapon_pair([WeaponUnit::Ranged(1), WeaponUnit::Ranged(0)])
+            .unwrap();
+        let hp = r.enemies[0].hp;
+        step(&mut r, 18);
+        assert!(r.enemies[0].hp < hp); // both real stale bullets still hit normally
+        assert_eq!(r.weapon_pair_pending(), None);
+        assert_eq!(r.weapon_pair_receipt(), None);
+        swap(&mut r);
+        fire(&mut r);
+        step(&mut r, 8);
+        assert!(r.weapon_pair_pending().is_some()); // current loadout can open a fresh real window
+    }
 }
