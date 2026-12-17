@@ -5,6 +5,10 @@ use crate::delve_layout::{ENTRY, EXIT};
 
 pub const BARREL: u8 = 0;
 pub const VALVE: u8 = 1;
+pub const VENT: u8 = 2;
+pub const VENT_ACTIVE: u16 = 108;
+pub const VENT_HALF: f32 = 27.;
+const VENT_WARNING: u16 = 30;
 const BARREL_RADIUS: f32 = 44.;
 const VALVE_RADIUS: f32 = 54.;
 const HIT_RADIUS: f32 = 7.;
@@ -37,6 +41,10 @@ pub(super) fn placement(layout: &Layout, depth: usize) -> Vec<Prop> {
     } else {
         &[BARREL, BARREL]
     };
+    let mut kinds = kinds.to_vec();
+    if !layout.boss && depth >= 4 && depth % 4 == 0 {
+        kinds.push(VENT);
+    }
     let mut props: Vec<Prop> = Vec::with_capacity(kinds.len());
     for (n, &kind) in kinds.iter().enumerate() {
         // A 12x5 lattice with a step coprime to 60 covers every node if
@@ -45,7 +53,10 @@ pub(super) fn placement(layout: &Layout, depth: usize) -> Vec<Prop> {
             let at = (seed.wrapping_add(n * 23).wrapping_add(i * 19)) % 60;
             let x = 43. + (at % 12) as f32 * 27.;
             let y = 81. + (at / 12) as f32 * 23.;
-            if blocked(&layout.cover, x, y, 13.)
+            if (kind == VENT
+                && (!(82. ..=168.).contains(&y)
+                    || !line_clear(&layout.cover, (x, y - VENT_HALF), (x, y + VENT_HALF))))
+                || blocked(&layout.cover, x, y, 13.)
                 || [ENTRY, EXIT]
                     .iter()
                     .any(|&(ex, ey)| dist2(x - ex as f32, y - ey as f32) < 52. * 52.)
@@ -71,11 +82,52 @@ pub(super) fn placement(layout: &Layout, depth: usize) -> Vec<Prop> {
 }
 
 impl Run {
+    pub fn nearest_vent(&self) -> Option<usize> {
+        self.props
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| {
+                p.kind == VENT
+                    && !p.spent
+                    && dist2(p.x - self.px, p.y - self.py) <= 24. * 24.
+                    && line_clear(&self.layout.cover, (self.px, self.py), (p.x, p.y))
+            })
+            .min_by(|(_, a), (_, b)| {
+                dist2(a.x - self.px, a.y - self.py).total_cmp(&dist2(b.x - self.px, b.y - self.py))
+            })
+            .map(|(n, _)| n)
+    }
+
+    pub(super) fn toggle_vent(&mut self) {
+        if let Some(n) = self.nearest_vent() {
+            let p = &mut self.props[n];
+            if p.fuse == 0 {
+                p.fuse = VENT_ACTIVE + VENT_WARNING;
+            } else {
+                p.fuse = 0;
+                p.spent = true;
+            }
+        }
+    }
+
+    fn blocks_hostile(&self, p: &Shot, nx: f32, ny: f32) -> bool {
+        let dx = nx - p.x;
+        p.hostile
+            && dx.abs() > f32::EPSILON
+            && self.props.iter().any(|v| {
+                if v.kind != VENT || v.spent || !(1..=VENT_ACTIVE).contains(&v.fuse) {
+                    return false;
+                }
+                let t = (v.x - p.x) / dx;
+                (0. ..=1.).contains(&t) && (p.y + (ny - p.y) * t - v.y).abs() <= VENT_HALF
+            })
+    }
+
     /// Returns true only for the player projectile that lights a fixture.
     /// Already-lit fixtures do not absorb any further shots.
     pub(super) fn hit_prop(&mut self, p: &Shot, nx: f32, ny: f32) -> bool {
         if p.hostile {
-            return false;
+            return self.blocks_hostile(p, nx, ny);
         }
         let dx = nx - p.x;
         let dy = ny - p.y;
@@ -83,7 +135,7 @@ impl Run {
         let hit = self
             .props
             .iter_mut()
-            .filter(|prop| !prop.spent && prop.fuse == 0)
+            .filter(|prop| prop.kind != VENT && !prop.spent && prop.fuse == 0)
             .filter_map(|prop| {
                 let t = if length2 > f32::EPSILON {
                     (((prop.x - p.x) * dx + (prop.y - p.y) * dy) / length2).clamp(0., 1.)
@@ -114,7 +166,9 @@ impl Run {
                 prop.fuse -= 1;
                 if prop.fuse == 0 {
                     prop.spent = true;
-                    releases.push(*prop);
+                    if prop.kind != VENT {
+                        releases.push(*prop);
+                    }
                 }
             }
         }
@@ -236,6 +290,34 @@ mod tests {
     }
 
     #[test]
+    fn vent_is_manual_timed_hostile_only_and_can_be_stopped() {
+        let mut r = Run::new();
+        r.layout.cover.clear();
+        r.px = 140.;
+        r.py = 110.;
+        r.props = vec![Prop {
+            x: 150.,
+            y: 110.,
+            kind: VENT,
+            fuse: 0,
+            spent: false,
+        }];
+        let h = shot(100., 110., true);
+        assert!(!r.hit_prop(&h, 185., 110.));
+        r.toggle_vent();
+        assert!(!r.hit_prop(&h, 185., 110.));
+        for _ in 0..VENT_WARNING {
+            r.props_tick();
+        }
+        assert!(r.hit_prop(&h, 185., 110.));
+        assert!(!r.hit_prop(&shot(100., 70., true), 185., 70.));
+        assert!(!r.hit_prop(&shot(100., 110., false), 185., 110.));
+        r.toggle_vent();
+        assert!(r.props[0].spent);
+        assert!(!r.hit_prop(&h, 185., 110.));
+    }
+
+    #[test]
     fn placements_are_predictable_safe_and_available() {
         for depth in 0..ROOM_COUNT {
             for route in 0..=2 {
@@ -243,7 +325,7 @@ mod tests {
                 let a = placement(&layout, depth);
                 assert_eq!(a, placement(&layout, depth));
                 assert_eq!(a.is_empty(), depth == 0 || layout.rest);
-                assert!(a.len() <= 3);
+                assert!(a.len() <= 4);
                 for (i, prop) in a.iter().enumerate() {
                     assert!(!blocked(&layout.cover, prop.x, prop.y, 13.));
                     for (x, y) in [ENTRY, EXIT]

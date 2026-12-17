@@ -916,8 +916,37 @@ fn hazard_tiles(c: &mut Canvas<'_>, r: &Run) {
 }
 
 fn arena_props(c: &mut Canvas<'_>, r: &Run) {
-    for p in &r.props {
+    for (idx, p) in r.props.iter().enumerate() {
         let (x, y) = (p.x.round() as i32, p.y.round() as i32);
+        if p.kind == sparkshaft::delve::VENT {
+            let active = (1..=sparkshaft::delve::VENT_ACTIVE).contains(&p.fuse);
+            let half = sparkshaft::delve::VENT_HALF as i32;
+            let ink = if p.spent { MUTE } else { ICE };
+            if p.fuse > 0 {
+                for y2 in (y - half..=y + half).step_by(if active { 3 } else { 7 }) {
+                    c.r(x - 2, y2, 5, 1, if active { 0x56ada9 } else { 0xa77b52 });
+                }
+            }
+            c.r(x - 9, y - 6, 18, 13, INK);
+            c.r(x - 7, y - 4, 14, 9, 0x465460);
+            c.r(x - 7, y - 4, 14, 1, GOLD);
+            c.r(x - 4, y - 1, 8, 2, ink);
+            c.r(x - 1, y - 3, 2, 6, ink);
+            if r.mode == Mode::Fight && r.nearest_vent() == Some(idx) {
+                world_label(
+                    c,
+                    x,
+                    y + 10,
+                    if p.fuse == 0 {
+                        "F: ВЕНТИЛЬ"
+                    } else {
+                        "F: ВЫКЛЮЧИТЬ"
+                    },
+                    ink,
+                );
+            }
+            continue;
+        }
         if crate::hi_canvas::is_native(c.0) {
             crate::hi_environment::prop(c.0, x, y, p.kind, p.spent, p.fuse > 0);
         } else {

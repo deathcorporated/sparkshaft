@@ -25,7 +25,7 @@ mod feedback_flow;
 #[path = "side_contour.rs"]
 pub mod side_contour;
 pub use arena_difficulty::Hazard;
-pub use arena_props::Prop;
+pub use arena_props::{Prop, VENT, VENT_ACTIVE, VENT_HALF};
 pub use feedback_flow::Door;
 
 pub const HP: u8 = 6;
@@ -1307,6 +1307,9 @@ impl Run {
     }
 
     fn fight(&mut self, i: Input) {
+        if i.forge {
+            self.toggle_vent();
+        }
         use crate::delve_build::Effect as Mod;
         if i.weapon_shift != 0 {
             let from = self.weapon;
