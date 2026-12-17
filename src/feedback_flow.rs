@@ -156,7 +156,8 @@ impl Run {
             && self.fusion.open(self.room + 1, true, self.layout.boss)
         {
             self.bench_ui = true;
-            self.bench_cursor = 0;
+            self.bench_cursor = 7;
+            self.bench_draft = Default::default();
             self.bench_notice = 0;
             return;
         }

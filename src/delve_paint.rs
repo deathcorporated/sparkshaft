@@ -7,6 +7,9 @@ use sparkshaft::{
     delve_layout::{self, Rect},
 };
 
+#[path = "bench_grid_paint.rs"]
+mod bench_grid_paint;
+
 const W: i32 = 384;
 const H: i32 = 216;
 type C = u32;
@@ -603,6 +606,10 @@ fn slot_name(r: &Run, slot: usize) -> &str {
 fn smith(c: &mut Canvas<'_>, r: &Run, reduced: bool) {
     if r.atelier || r.master_menu {
         workshop(c, r);
+        return;
+    }
+    if r.run_seed != 0 && r.bench_burst == 0 && r.fusion.remaining() > 0 {
+        bench_grid_paint::draw(c, r);
         return;
     }
     c.dim();

@@ -28,6 +28,8 @@ mod feedback_flow;
 pub mod mech;
 #[path = "side_contour.rs"]
 pub mod side_contour;
+#[path = "bench_grid.rs"]
+pub mod bench_grid;
 pub use arena_difficulty::Hazard;
 pub use arena_props::{Prop, VENT, VENT_ACTIVE, VENT_HALF};
 pub use feedback_flow::Door;
@@ -238,6 +240,7 @@ pub struct Run {
     pub fusion: Fusion,
     pub bench_ui: bool,
     pub bench_cursor: usize,
+    pub bench_draft: bench_grid::BenchDraft,
     pub bench_burst: u8,
     pub bench_notice: u8,
     pub craft_count: u32,
@@ -339,6 +342,7 @@ impl Run {
             fusion: Fusion::default(),
             bench_ui: false,
             bench_cursor: 0,
+            bench_draft: Default::default(),
             bench_burst: 0,
             bench_notice: 0,
             craft_count: 0,
@@ -888,6 +892,7 @@ impl Run {
             return;
         }
         if i.forge || i.escape {
+            self.bench_draft = Default::default();
             self.bench_ui = false;
             self.fusion.leave();
             return;
@@ -897,6 +902,10 @@ impl Run {
                 self.bench_ui = false;
                 self.fusion.leave();
             }
+            return;
+        }
+        if self.run_seed != 0 {
+            self.bench_grid_step(i);
             return;
         }
         if i.weapon_shift != 0 {

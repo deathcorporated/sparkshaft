@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! A draft reserves existing storage cells. Only confirm writes to inventory.
+use super::*;
+use crate::delve_forge::Weapon;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BenchSource { Equipped(usize), Reserve, Spare(usize), Relic(Item) }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BenchSocket { Base = 0, Donor = 1, Relic = 2 }
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BenchDraft {
+    pub loaded: [Option<BenchSource>; 3],
+    target: Option<BenchSocket>,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BenchPreview {
+    pub gun: FusedGun,
+    pub gun_id: usize,
+    pub donor_id: Option<usize>,
+}
+
+pub const SOURCES: [BenchSource; 10] = [
+    BenchSource::Equipped(0), BenchSource::Equipped(1), BenchSource::Reserve,
+    BenchSource::Relic(Item::RingEtching), BenchSource::Relic(Item::MarkSeal),
+    BenchSource::Relic(Item::SpellSpark), BenchSource::Spare(0), BenchSource::Spare(1),
+    BenchSource::Spare(2), BenchSource::Spare(3),
+];
+
+fn chassis(n: usize) -> Option<Weapon> {
+    [Weapon::Impulse, Weapon::Fan, Weapon::Drill].get(n).copied()
+}
+
+impl Run {
+    pub fn bench_gun_source(&self, source: BenchSource) -> Option<(FusedGun, usize)> {
+        match source {
+            BenchSource::Equipped(i) => {
+                let gun = self.fusion.slots.get(i).copied().flatten()?;
+                Some((gun, usize::from(self.gun_ids[gun.weapon.index()])))
+            }
+            BenchSource::Reserve => {
+                let w = self.fusion.reserve()?;
+                Some((FusedGun::plain(w), w.index()))
+            }
+            BenchSource::Spare(i) => {
+                let id = usize::from(self.spare_guns.get(i).copied().flatten()?);
+                Some((FusedGun::plain(chassis(GUNS.get(id)?.chassis)?), id))
+            }
+            BenchSource::Relic(_) => None,
+        }
+    }
+
+    pub fn bench_source_relic(&self, source: BenchSource) -> Option<Item> {
+        let BenchSource::Relic(item) = source else { return None };
+        let bit = Fusion::relic_bit(item)?;
+        (self.fusion.held_relics() & bit != 0).then_some(item)
+    }
+
+    pub fn bench_transfer(&mut self, src: BenchSource, dst: BenchSocket) -> Result<(), FusionError> {
+        if !self.bench_ui || !self.fusion.bench_open() {
+            return Err(FusionError::NoBench);
+        }
+        if self.bench_draft.loaded[dst as usize].is_some() || self.bench_draft.loaded.contains(&Some(src)) {
+            return Err(FusionError::Occupied);
+        }
+        match dst {
+            BenchSocket::Base if !matches!(src, BenchSource::Equipped(_)) => return Err(FusionError::MissingGun),
+            BenchSocket::Base | BenchSocket::Donor if self.bench_gun_source(src).is_none() =>
+                return Err(FusionError::MissingGun),
+            BenchSocket::Relic if self.bench_source_relic(src).is_none() => return Err(FusionError::MissingRelic),
+            _ => (),
+        }
+        self.bench_draft.loaded[dst as usize] = Some(src);
+        self.bench_draft.target = None;
+        Ok(())
+    }
+
+    pub fn bench_unload(&mut self, socket: BenchSocket) -> Option<BenchSource> {
+        self.bench_draft.loaded[socket as usize].take()
+    }
+
+    pub fn bench_preview(&self) -> Result<BenchPreview, FusionError> {
+        if !self.bench_ui || !self.fusion.bench_open() { return Err(FusionError::NoBench); }
+        if self.fusion.remaining() == 0 { return Err(FusionError::Spent); }
+        let [base, donor, relic] = self.bench_draft.loaded;
+        let (mut gun, gun_id) = self.bench_gun_source(base.ok_or(FusionError::MissingGun)?)
+            .ok_or(FusionError::MissingGun)?;
+        if donor.is_some() == relic.is_some() { return Err(FusionError::Slot); }
+        let mut donor_id = None;
+        if let Some(src) = donor {
+            let (b, id) = self.bench_gun_source(src).ok_or(FusionError::MissingGun)?;
+            if b.weapon == gun.weapon || b.patterns & !gun.patterns == 0 && b.relics & !gun.relics == 0 {
+                return Err(FusionError::AlreadyFused);
+            }
+            let d = b.weapon.index();
+            // A new donor pattern cannot silently reprogram a third owned frame.
+            if !matches!(src, BenchSource::Equipped(_))
+                && self.fusion.slots.iter().flatten().any(|g| g.patterns & (1 << d) != 0)
+                && usize::from(self.gun_ids[d]) != id
+            {
+                return Err(FusionError::Occupied);
+            }
+            gun.patterns |= b.patterns;
+            gun.relics |= b.relics;
+            donor_id = Some(id);
+        } else if let Some(src) = relic {
+            let item = self.bench_source_relic(src).ok_or(FusionError::MissingRelic)?;
+            let bit = Fusion::relic_bit(item).ok_or(FusionError::NotRelic)?;
+            if gun.relics & bit != 0 { return Err(FusionError::AlreadyFused); }
+            gun.relics |= bit;
+        }
+        Ok(BenchPreview { gun, gun_id, donor_id })
+    }
+
+    pub fn bench_commit(&mut self) -> Result<(), FusionError> {
+        let preview = self.bench_preview()?;
+        let [Some(BenchSource::Equipped(base)), donor, relic] = self.bench_draft.loaded
+        else { return Err(FusionError::MissingGun) };
+        let consumed_donor = donor.and_then(|s| self.bench_gun_source(s).map(|(g,id)| (s,g.weapon.index(),id)));
+        let consumed_relic = relic.and_then(|s| self.bench_source_relic(s));
+        let outcome = self.fusion.fabricate()?;
+        if let Some((source, pattern, id)) = consumed_donor {
+            match source {
+                BenchSource::Equipped(i) => self.fusion.slots[i] = None,
+                BenchSource::Reserve => self.fusion.consume_reserve(),
+                BenchSource::Spare(i) => self.spare_guns[i] = None,
+                BenchSource::Relic(_) => unreachable!(),
+            }
+            self.gun_ids[pattern] = id as u8;
+        }
+        if let Some(item) = consumed_relic { self.fusion.consume_held_relic(item); }
+        self.fusion.slots[base] = Some(preview.gun);
+        self.bench_draft = BenchDraft::default();
+        self.craft_count = self.craft_count.saturating_add(1);
+        self.sync_weapon();
+        if outcome.blue_burst { self.bench_burst = 60; }
+        Ok(())
+    }
+
+    pub(super) fn bench_grid_step(&mut self, input: Input) {
+        const FOCUS: [usize; 16] = [7,8,9,10,11,12,13,14,15,16,0,1,2,3,5,6];
+        if let Some(n) = input.select.filter(|n| FOCUS.contains(n)) {
+            self.bench_cursor = n;
+        } else if input.nav != 0 {
+            let index = FOCUS.iter().position(|&n| n == self.bench_cursor).unwrap_or(0) as i8;
+            self.bench_cursor = FOCUS[(index + input.nav.signum()).rem_euclid(FOCUS.len() as i8) as usize];
+        }
+        if !input.confirm { return; }
+        self.bench_notice = 0;
+        match self.bench_cursor {
+            0..=2 => {
+                let socket = [BenchSocket::Base,BenchSocket::Donor,BenchSocket::Relic][self.bench_cursor];
+                self.bench_unload(socket);
+                self.bench_draft.target = Some(socket);
+            }
+            3 => self.bench_notice = if self.bench_commit().is_ok() { 1 } else { 3 },
+            5 => { self.bench_draft = Default::default(); self.open_atelier(); }
+            6 => {
+                self.bench_draft = Default::default();
+                self.master_menu = true;
+                self.master_sel = 0;
+            }
+            7..=16 => {
+                let source = SOURCES[self.bench_cursor-7];
+                let destination = self.bench_draft.target.unwrap_or_else(|| match source {
+                    BenchSource::Relic(_) => BenchSocket::Relic,
+                    BenchSource::Equipped(_) if self.bench_draft.loaded[0].is_none() => BenchSocket::Base,
+                    _ => BenchSocket::Donor,
+                });
+                if self.bench_transfer(source, destination).is_err() { self.bench_notice = 3; }
+            }
+            _ => (),
+        }
+    }
+}
