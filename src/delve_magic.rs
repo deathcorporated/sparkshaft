@@ -7,6 +7,7 @@ use crate::magic_catalog::{Effect as Magic, spell};
 #[derive(Clone, Copy, Default)]
 struct Ailment {
     burn: u16,
+    next_burn: u16,
     chill: u16,
     frozen: u16,
     exposed: u16,
@@ -192,7 +193,11 @@ impl Run {
         match f {
             Magic::None => {}
             Magic::Burst => {
-                self.area(t.0, t.1, r, hurt, None);
+                for n in self.magic_targets(t, r) {
+                    let e = &self.enemies[n];
+                    let core = !guardian(e.kind) && dist2(e.x - t.0, e.y - t.1) < (r * 0.5).powi(2);
+                    self.damage(n, hurt + 1 + i16::from(core));
+                }
                 self.effect(t.0, t.1, r, 20, 4);
             }
             Magic::Burn | Magic::Chill | Magic::Freeze | Magic::Mark => {
@@ -204,13 +209,18 @@ impl Run {
                     let e = &mut self.enemies[n];
                     let a = &mut self.magic.ailments[n];
                     match f {
-                        Magic::Burn => a.burn = a.burn.max(ticks + 32),
+                        Magic::Burn => {
+                            if a.burn == 0 {
+                                a.next_burn = burn_interval(e.kind);
+                            }
+                            a.burn = a.burn.max(ticks + 32);
+                        }
                         Magic::Chill => a.chill = a.chill.max(ticks + 15),
                         Magic::Freeze => {
                             let time = if guardian(e.kind) {
                                 (p + 3.) as u16
                             } else {
-                                (7. + p * 2.7) as u16
+                                (7. + p * 2.7).max(20.) as u16
                             };
                             a.frozen = a.frozen.max(time);
                         }
@@ -219,6 +229,9 @@ impl Run {
                             a.exposed = a.exposed.max(ticks + 30);
                         }
                         _ => {}
+                    }
+                    if f == Magic::Burn {
+                        self.damage(n, hurt);
                     }
                 }
                 self.effect(
@@ -381,15 +394,26 @@ impl Run {
             let a = &mut self.magic.ailments[n];
             a.burn = a.burn.saturating_sub(1);
             a.chill = a.chill.saturating_sub(1);
+            if a.frozen == 1 && !guardian(self.enemies[n].kind) {
+                a.chill = a.chill.max(15);
+            }
             a.frozen = a.frozen.saturating_sub(1);
             a.exposed = a.exposed.saturating_sub(1);
-            if a.burn > 0 && a.burn % 24 == 0 && self.enemies[n].hp > 0 {
-                let e = &self.enemies[n];
-                self.effect(e.x, e.y, 8., 14, 4);
-                self.damage(n, 1);
+            if a.burn > 0 {
+                a.next_burn = a.next_burn.saturating_sub(1);
+                if a.next_burn == 0 && self.enemies[n].hp > 0 {
+                    let e = &self.enemies[n];
+                    a.next_burn = burn_interval(e.kind);
+                    self.effect(e.x, e.y, 8., 14, 4);
+                    self.damage(n, 1);
+                }
             }
         }
     }
+}
+
+fn burn_interval(kind: u8) -> u16 {
+    if guardian(kind) { 24 } else { 18 }
 }
 
 #[cfg(test)]
