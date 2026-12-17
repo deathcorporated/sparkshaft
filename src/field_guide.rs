@@ -60,6 +60,16 @@ fn motion_name(motion: Motion) -> &'static str {
         Motion::Braced => "УПОР",
         Motion::Crosswind => "ОТКЛОНЕНИЕ",
         Motion::Wye => "ВЕНТИЛЬ",
+        Motion::Overtone => "ПЕРЕНОС МЕТКИ",
+        Motion::Countervoice => "ЭХО СПЕЛЛА",
+        Motion::VentCall => "ЗОВ ВЕНТИЛЯ",
+        Motion::Beat => "ПОВТОР ПО ТАКТУ",
+        Motion::Dampen => "ЗАДЕРЖКА ПУЛИ",
+        Motion::Conductor => "СМЕНА ЗАМАХА",
+        Motion::Disarm => "РАЗМЫКАНИЕ",
+        Motion::Unison => "СВЯЗЬ ЛУЧЕЙ",
+        Motion::Released => "ОТПУЩЕН",
+        Motion::United => "СВЯЗАН",
     }
 }
 

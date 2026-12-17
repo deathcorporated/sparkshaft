@@ -62,6 +62,17 @@ pub enum Motion {
     Braced,
     Crosswind,
     Wye,
+    Overtone,
+    Countervoice,
+    VentCall,
+    Beat,
+    Dampen,
+    Conductor,
+    Disarm,
+    Unison,
+    /// Internal collision stamps, never craftable or emitted by the player.
+    Released,
+    United,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -126,7 +137,7 @@ pub fn encode_slot(id: Option<GunId>) -> String {
     id.map_or_else(|| "-".into(), |id| id.to_string())
 }
 
-pub const GUNS: [GunSpec; 62] = [
+pub const GUNS: [GunSpec; 70] = [
     gun!("ИМПУЛЬС","Быстрый прямой одиночный выстрел.",0,0,13;
         ray(0.,0,Normal,1.0)),
     gun!("ВЕЕР","Прямой заряд и два боковых луча.",0,1,18;
@@ -263,6 +274,22 @@ pub const GUNS: [GunSpec; 62] = [
         ray(0.,0,Crosswind,0.95)),
     gun!("ТРОЙНИК","Живой вентиль перенаправляет луч к видимой цели под углом.",42,0,36;
         ray(0.,0,Wye,0.90)),
+    gun!("ОБЕРТОН","Переносит имеющуюся метку с цели на одного видимого соседа.",10,0,25;
+        ray(0.,0,Overtone,0.98)),
+    gun!("КОНТРГОЛОС","Один выстрел повторяет направление действительно сработавшего заклинания.",14,0,28;
+        ray(0.,0,Countervoice,1.00)),
+    gun!("ДАЛЬНИЙ ЗОВ","Видимый вентилятор запускается от попадания.",19,1,29;
+        ray(0.,0,VentCall,0.91)),
+    gun!("ВТОРОЙ ТАКТ","Отойди и нажми в окно: луч стартует с прежней позиции.",24,0,25;
+        ray(0.,0,Beat,0.98)),
+    gun!("ЗАТУХАНИЕ","На миг задерживает встречную пулю, не уничтожая её.",28,1,29;
+        ray(0.,0,Dampen,0.92)),
+    gun!("ДИРИЖЁР","Уводит настоящий замах обычного врага в сторону.",33,0,32;
+        ray(0.,0,Conductor,1.01)),
+    gun!("РАЗМЫКАТЕЛЬ","Обрывает взвод бочки или клапана. Устройство выводится из строя.",37,1,32;
+        ray(0.,0,Disarm,0.95)),
+    gun!("УНИСОН","При пересечении один свой луч меняет маршрут, второй гаснет.",41,0,31;
+        ray(0.,0,Unison,1.03)),
 ];
 
 #[cfg(test)]
@@ -296,7 +323,7 @@ mod tests {
             if i < 3 {
                 assert_eq!(spec.unlock, 0);
                 assert_eq!(spec.chassis, i);
-            } else if i != LEGACY_GUN_COUNT && i != 38 && i != 46 && i != 54 {
+            } else if i != LEGACY_GUN_COUNT && i != 38 && i != 46 && i != 54 && i != 62 {
                 assert!(spec.unlock > GUNS[i - 1].unlock);
             }
         }

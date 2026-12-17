@@ -776,6 +776,15 @@ fn arsenal(c: &mut Canvas<'_>, h: &Town) {
             Braced => 0xb1d6b0,
             Crosswind => 0xbddbe9,
             Wye => 0xdfa1b1,
+            Overtone => 0xdbacdf,
+            Countervoice => 0xadcae7,
+            VentCall => 0x8ccdb9,
+            Beat => 0xf1cf91,
+            Dampen => 0xb4aecb,
+            Conductor => 0xe59285,
+            Disarm => 0xe2b784,
+            Unison => 0xa9d5da,
+            Released | United => MUTE,
         };
         let x = 237 + i32::from(ray.delay).min(24) * 4;
         let y = 154 + (ray.angle * 5.0).round().clamp(-4., 4.) as i32;

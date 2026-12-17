@@ -98,6 +98,17 @@ impl Run {
             .map(|(n, _)| n)
     }
 
+    pub(super) fn ignite_vent(&mut self, n: usize) -> bool {
+        let Some(p) = self.props.get_mut(n) else {
+            return false;
+        };
+        if p.kind != VENT || p.spent || p.fuse != 0 {
+            return false;
+        }
+        p.fuse = VENT_ACTIVE + VENT_WARNING;
+        true
+    }
+
     pub(super) fn toggle_vent(&mut self) {
         if let Some(n) = self.nearest_vent() {
             let p = &mut self.props[n];

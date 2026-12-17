@@ -52,6 +52,8 @@ pub mod ranged_wave_b;
 pub mod ranged_wave_c;
 #[path = "ranged_wave_d.rs"]
 pub mod ranged_wave_d;
+#[path = "ranged_wave_e.rs"]
+pub mod ranged_wave_e;
 #[path = "side_contour.rs"]
 pub mod side_contour;
 #[path = "weapon_profiles.rs"]
@@ -228,6 +230,7 @@ pub struct Run {
     ranged_b: ranged_wave_b::Kit,
     ranged_c: ranged_wave_c::Kit,
     ranged_d: ranged_wave_d::Kit,
+    ranged_e: ranged_wave_e::Kit,
     pub room: usize,
     pub route: u8,
     pub layout: Layout,
@@ -352,6 +355,7 @@ impl Run {
             ranged_b: Default::default(),
             ranged_c: Default::default(),
             ranged_d: Default::default(),
+            ranged_e: Default::default(),
             contour: Default::default(),
             wave_a: Default::default(),
             extra_guardians: Default::default(),
@@ -561,6 +565,7 @@ impl Run {
         self.ranged_b = Default::default();
         self.ranged_c = Default::default();
         self.ranged_d = Default::default();
+        self.ranged_e = Default::default();
         self.aim_target = None;
         self.spell_lock = None;
         self.dodge = 0;
@@ -1527,6 +1532,7 @@ impl Run {
         let movement = unit(i.dx.signum() as f32, i.dy.signum() as f32);
         self.wave_c_tick(movement);
         self.wave_d_tick();
+        self.wave_e_tick(i);
         let mut pointing = unit(i.ax.signum() as f32, i.ay.signum() as f32);
         if pointing == (0., 0.)
             && let Some((x, y)) = i.pointer_aim
@@ -1653,9 +1659,11 @@ impl Run {
             if spell_target.is_none() {
                 self.aim = self.aim_manual;
             }
+            let used_aim = self.aim;
             self.cast(slot, s);
             self.aim = weapon_aim;
             if old == Some(0) && self.spell_cooldown.get(slot).is_some_and(|c| *c > 0) {
+                self.wave_e_remember_spell(used_aim);
                 if let Some(n) = spell_target {
                     self.spell_lock = Some((n, 12, spell_reach));
                 }
@@ -1724,6 +1732,7 @@ impl Run {
                         motion: if ranged_wave_b::controlled(ray.motion)
                             || ranged_wave_c::controlled(ray.motion)
                             || ranged_wave_d::controlled(ray.motion)
+                            || ranged_wave_e::controlled(ray.motion)
                         {
                             Motion::Normal
                         } else {
@@ -1862,7 +1871,7 @@ impl Run {
     }
 
     fn shoot(&mut self, aim: (f32, f32), s: Stats, echo: bool, gun: usize) {
-        let (x, y) = (self.px, self.py);
+        let ((x, y), aim) = self.wave_e_launch(gun, echo, aim);
         let pair = if echo {
             None
         } else {
@@ -1979,6 +1988,11 @@ impl Run {
         } else {
             motion
         };
+        let motion = if echo && ranged_wave_e::controlled(motion) {
+            Motion::Normal
+        } else {
+            motion
+        };
         let age = match motion {
             Motion::Return => 104,
             Motion::Stall => 85,
@@ -2032,6 +2046,7 @@ impl Run {
             ghost: !ranged_wave_b::controlled(motion)
                 && !ranged_wave_c::controlled(motion)
                 && !ranged_wave_d::controlled(motion)
+                && !ranged_wave_e::controlled(motion)
                 && (echo
                     || matches!(motion, Motion::Ghost)
                     || (s.phase
@@ -2047,7 +2062,7 @@ impl Run {
     }
 
     fn push_shot(&mut self, p: Shot) {
-        if self.shots.len() < MAX_SHOTS {
+        if self.shots.len() < self.wave_e_shot_limit() {
             self.shots.push(p);
         }
     }
@@ -2328,6 +2343,7 @@ impl Run {
         let mut existing = std::mem::take(&mut self.shots);
         self.wave_b_intercepts(&mut existing);
         self.wave_d_crosswind(&mut existing);
+        self.wave_e_collisions(&mut existing);
         let mut kept = Vec::with_capacity(existing.len());
         for mut p in existing.drain(..) {
             if p.age == 0 {
@@ -2438,7 +2454,10 @@ impl Run {
                     }
                     ranged_wave_d::PropHit::None => {}
                 }
-                if self.wave_d_warning(&p, (px, py)) || self.hit_prop(&p, px, py) {
+                if self.wave_d_warning(&p, (px, py))
+                    || self.wave_e_prop(&p, (px, py))
+                    || self.hit_prop(&p, px, py)
+                {
                     continue;
                 }
                 p.x = px;
@@ -2464,7 +2483,11 @@ impl Run {
                         continue;
                     }
                     let before = self.enemies[n].hp;
+                    let mark_before = self.enemies[n].marked;
                     self.impact(&p, n, s);
+                    if before > self.enemies[n].hp {
+                        self.wave_e_landed(&p, n, mark_before);
+                    }
                     if before > self.enemies[n].hp && self.wave_b_hit(&mut p, n) {
                         kept.push(p);
                         continue;
@@ -2483,7 +2506,7 @@ impl Run {
         }
         // Keep generated fragments but never process them in the same tick.
         kept.append(&mut self.shots);
-        kept.truncate(MAX_SHOTS);
+        kept.truncate(self.wave_e_shot_limit());
         self.shots = kept;
     }
 
