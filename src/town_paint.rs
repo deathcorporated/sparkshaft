@@ -1084,6 +1084,37 @@ fn academy_board(c: &mut Canvas<'_>, h: &Town) {
     );
 }
 
+fn whistle(c: &mut Canvas<'_>, h: &Town) {
+    c.dim();
+    c.plate(15, 30, 354, 162, GOLD);
+    c.center("ЧЕЙ СВИСТОК?", 192, 42, 2, GOLD);
+    let story = match h.dialog {
+        Some(2) => "ГРИГ: НА МЕДИ ДВЕ НАСЕЧКИ. Я ТАК МЕТИЛ СНАРЯЖЕНИЕ ВТОРОЙ СМЕНЫ.",
+        Some(4) => "ВЕРА: В ЖУРНАЛЕ ВТОРОЙ СМЕНЫ ОДНА ПОДПИСЬ. СОНЯ.",
+        _ if h.whistle_solved => {
+            "ФОМА: ТОЧНО, СОНИН. ОНА СВИСТЕЛА ДВАЖДЫ, ЧТОБЫ НАВЕРХУ ЗНАЛИ: ВСЕ ВЕРНУЛИСЬ."
+        }
+        _ if h.whistle_clues == 3 => "ФОМА: ТЕПЕРЬ У ТЕБЯ ОБЕ УЛИКИ. КТО ПОТЕРЯЛ СВИСТОК?",
+        _ => "ФОМА: В ШЛЮЗЕ НАШЁЛ СВИСТОК. СПРОСИ ГРИГА И ВЕРУ: ПОДОЙДИ, НАЖМИ F, ЗАТЕМ 4.",
+    };
+    c.wrap(story, 29, 66, 53, 3, PAPER);
+    if h.dialog == Some(0) && h.whistle_clues == 3 && !h.whistle_solved {
+        c.t("1 ГРИГ      2 СОНЯ      3 ЛАДА", 29, 117, 1, ICE);
+        if let Some(msg) = h.message {
+            c.t(msg, 29, 138, 1, RED);
+        }
+    } else {
+        c.t(
+            &format!("УЛИКИ: {}/2", h.whistle_clues.count_ones()),
+            29,
+            117,
+            1,
+            ICE,
+        );
+    }
+    c.t("ESC НАЗАД", 29, 172, 1, GOLD);
+}
+
 pub fn paint(out: &mut [u8], h: &Town) {
     if out.len() < (W * H * 4) as usize {
         return;
@@ -1106,8 +1137,14 @@ pub fn paint(out: &mut [u8], h: &Town) {
         arsenal(&mut c, h);
     } else if h.contract_menu {
         contracts(&mut c, h);
+    } else if h.whistle_page {
+        whistle(&mut c, h);
     } else if let Some(i) = h.dialog {
         conversation(&mut c, h, i);
+        if i == 0 || h.whistle_started && matches!(i, 2 | 4) {
+            c.r(4, 194, 184, 18, INK);
+            c.t("4   ЧЕЙ СВИСТОК?", 10, 199, 1, GOLD);
+        }
     } else if let Some(msg) = h.message {
         c.r(0, 193, W, 23, INK);
         c.border(2, 194, W - 4, 20, RUST);

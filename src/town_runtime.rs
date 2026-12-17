@@ -70,6 +70,10 @@ pub struct Town {
     pub message: Option<&'static str>,
     pub resumable: bool,
     confirm_new: bool,
+    pub whistle_page: bool,
+    pub whistle_started: bool,
+    pub whistle_clues: u8,
+    pub whistle_solved: bool,
 }
 impl Default for Town {
     fn default() -> Self {
@@ -108,6 +112,10 @@ impl Default for Town {
             message: None,
             resumable: false,
             confirm_new: false,
+            whistle_page: false,
+            whistle_started: false,
+            whistle_clues: 0,
+            whistle_solved: false,
         }
     }
 }
@@ -125,6 +133,7 @@ impl Town {
         self.academy_menu = false;
         self.message = message;
         self.confirm_new = false;
+        self.whistle_page = false;
     }
 
     fn magic_keys(&mut self, k: Keys) {
@@ -226,6 +235,24 @@ impl Town {
 
     pub fn step(&mut self, k: Keys) -> Action {
         self.tick = self.tick.wrapping_add(1);
+        if self.whistle_page {
+            if k.back {
+                self.whistle_page = false;
+                self.message = None;
+            } else if self.dialog == Some(0)
+                && !self.whistle_solved
+                && self.whistle_clues == 3
+                && let Some(answer) = k.select.filter(|i| *i < 3)
+            {
+                if answer == 1 {
+                    self.whistle_solved = true;
+                    self.message = None;
+                } else {
+                    self.message = Some("НЕТ: СВЕРЬ НАСЕЧКУ И ЗАПИСЬ В ЖУРНАЛЕ.");
+                }
+            }
+            return Action::None;
+        }
         if self.magic_menu {
             self.magic_keys(k);
             return Action::None;
@@ -404,6 +431,17 @@ impl Town {
             return Action::None;
         }
         if let Some(n) = self.dialog {
+            if k.select == Some(3) && (n == 0 || self.whistle_started && matches!(n, 2 | 4)) {
+                self.whistle_started = true;
+                self.whistle_page = true;
+                self.message = None;
+                self.whistle_clues |= match n {
+                    2 => 1,
+                    4 => 2,
+                    _ => 0,
+                };
+                return Action::None;
+            }
             if n == 8 && k.blueprints {
                 self.academy_menu = true;
                 self.academy_selected = 0;
@@ -583,4 +621,42 @@ mod tests {
         assert!(h.profile.tokens < before);
         assert!(!h.artifacts.signature(0));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn whistle_requires_both_clues_and_does_not_reward_cash() {
+    let mut town = Town::default();
+    let wallet = town.profile.clone();
+    let visit = |t: &mut Town, who: usize| {
+        t.reset_ui(None);
+        t.x = NPCS[who].x as f32;
+        t.y = NPCS[who].y as f32;
+        t.step(Keys {
+            talk: true,
+            ..Default::default()
+        });
+        t.step(Keys {
+            select: Some(3),
+            ..Default::default()
+        })
+    };
+    let answer = |t: &mut Town, i| {
+        t.step(Keys {
+            select: Some(i),
+            ..Default::default()
+        })
+    };
+    assert_eq!(visit(&mut town, 0), Action::None);
+    answer(&mut town, 1);
+    assert!(!town.whistle_solved);
+    visit(&mut town, 4);
+    visit(&mut town, 2);
+    visit(&mut town, 0);
+    answer(&mut town, 0);
+    assert!(!town.whistle_solved);
+    assert!(town.message.is_some());
+    answer(&mut town, 1);
+    assert!(town.whistle_solved);
+    assert!(town.profile == wallet);
 }
