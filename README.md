@@ -8,11 +8,18 @@
 
 ## Запуск
 
-Распакуй архив превью 0.7.1 и запусти `./play.sh`. Нужны Linux x86_64,
-glibc 2.35+, X11/XWayland, Vulkan и ALSA. Этот архив не меняет ярлык
-установленной версии; сохранения остаются общими. Публичный
-[релиз 0.7.0](https://github.com/deathcorporated/sparkshaft/releases/tag/v0.7.0)
-лежит отдельно.
+Linux x86_64, glibc 2.35+, X11/XWayland, Vulkan и ALSA. Установка
+из GitHub без sudo, в том числе в Fish. Если предыдущая версия установлена штатным
+установщиком, команда переключит запуск на 0.7.1. Старые файлы и
+сохранения не удаляются.
+
+```sh
+bash -c 'set -e; f=$(mktemp); trap "rm -f -- \"\$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/deathcorporated/sparkshaft/v0.7.1/install.sh -o "$f"; bash "$f"'
+```
+
+Запуск: `~/.local/bin/sparkshaft`. Можно и без установки:
+[скачай релиз 0.7.1](https://github.com/deathcorporated/sparkshaft/releases/tag/v0.7.1),
+распакуй архив и запусти `./play.sh`.
 
 | Действие | Клавиши |
 |---|---|
