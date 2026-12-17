@@ -2675,3 +2675,7 @@ mod arcade_smoke;
 #[cfg(test)]
 #[path = "optional_controls_qa.rs"]
 mod optional_controls_qa;
+
+#[cfg(test)]
+#[path = "progression_controls_qa.rs"]
+mod progression_controls_qa;
