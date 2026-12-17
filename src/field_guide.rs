@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Read-only field notebook; comparisons use the catalog rather than save data.
+use sparkshaft::gun_catalog::{GUNS, GunSpec, Motion};
+
+#[derive(Debug, Default)]
+pub struct Guide {
+    pub selected: usize,
+    pinned: Option<usize>,
+}
+impl Guide {
+    pub fn move_by(&mut self, change: i32) {
+        self.selected = (self.selected as i32 + change).rem_euclid(GUNS.len() as i32) as usize;
+    }
+
+    pub fn pin(&mut self) {
+        self.pinned = (self.pinned != Some(self.selected)).then_some(self.selected);
+    }
+}
+
+fn motion_name(motion: Motion) -> &'static str {
+    match motion {
+        Motion::Normal => "ПРЯМОЙ",
+        Motion::Swerve => "ВОЛНА",
+        Motion::Seek => "ПОИСК",
+        Motion::Return => "ВОЗВРАТ",
+        Motion::Stall => "ПАУЗА",
+        Motion::Pierce => "ПРОБИТИЕ",
+        Motion::Reflect => "РИКОШЕТ",
+        Motion::Burst => "ВЗРЫВ",
+        Motion::Ghost => "СКВОЗЬ СТЕНЫ",
+    }
+}
+
+fn wrap(out: &mut [u8], s: &str, x: i32, mut y: i32, width: usize) {
+    use crate::font::label;
+    let mut line = String::new();
+    for word in s.split_whitespace() {
+        if !line.is_empty() && line.chars().count() + word.chars().count() + 1 > width {
+            label(out, &line, x, y, 1, 0xf3dec5);
+            y += 10;
+            line.clear();
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    if !line.is_empty() {
+        label(out, &line, x, y, 1, 0xf3dec5);
+    }
+}
+
+fn details(out: &mut [u8], gun: &GunSpec, x: i32, y: i32, accent: u32) {
+    use crate::font::label;
+    label(out, gun.name, x, y, 1, accent);
+    let delay = gun
+        .pattern
+        .iter()
+        .map(|shot| shot.delay)
+        .max()
+        .unwrap_or_default();
+    label(
+        out,
+        &format!("ЗАРЯДЫ {}  ЦИКЛ {} Т", gun.pattern.len(), gun.cooldown),
+        x,
+        y + 11,
+        1,
+        0xf3dec5,
+    );
+    label(
+        out,
+        &format!("ПОСЛЕДНИЙ ЗАРЯД +{delay} Т"),
+        x,
+        y + 22,
+        1,
+        0xb1bfcc,
+    );
+    label(
+        out,
+        motion_name(gun.pattern[0].motion),
+        x,
+        y + 33,
+        1,
+        0x91ddd6,
+    );
+}
+
+pub fn paint(out: &mut [u8], guide: &Guide) {
+    use crate::font::{bolt, brushed_face, label, rect, seam};
+    const PANEL: u32 = 0x202c3b;
+    const PAPER: u32 = 0xf3dec5;
+    const BRASS: u32 = 0xeab477;
+    rect(out, 9, 11, 366, 194, 0x111b25);
+    rect(out, 11, 13, 362, 190, PANEL);
+    brushed_face(out, 12, 14, 360, 188, PANEL);
+    seam(out, 9, 11, 366, 194, BRASS, 0x724d3b);
+    for x in [15, 369] {
+        for y in [17, 199] {
+            bolt(out, x, y);
+        }
+    }
+    label(out, "ПОЛЕВОЙ СПРАВОЧНИК", 23, 21, 2, BRASS);
+    label(
+        out,
+        "СВОЙСТВА БАЗОВОЙ ПУШКИ БЕЗ МОДУЛЕЙ",
+        23,
+        42,
+        1,
+        0xadc2d2,
+    );
+    let first = guide.selected / 6 * 6;
+    for (row, gun) in GUNS[first..(first + 6).min(GUNS.len())].iter().enumerate() {
+        let i = first + row;
+        let y = 59 + row as i32 * 17;
+        if i == guide.selected {
+            rect(out, 18, y - 3, 128, 15, 0x415664);
+        }
+        label(out, &format!("{:02}", i + 1), 23, y, 1, 0x91ddd6);
+        label(out, gun.name, 42, y, 1, PAPER);
+    }
+    label(
+        out,
+        &format!("СТРАНИЦА {} / {}", first / 6 + 1, GUNS.len().div_ceil(6)),
+        23,
+        164,
+        1,
+        BRASS,
+    );
+    rect(out, 152, 55, 1, 120, 0x768084);
+    let gun = &GUNS[guide.selected];
+    details(out, gun, 165, 59, BRASS);
+    if let Some(compare) = guide.pinned {
+        rect(out, 164, 105, 194, 1, 0x768084);
+        label(out, "ДЛЯ СРАВНЕНИЯ", 165, 112, 1, BRASS);
+        details(out, &GUNS[compare], 165, 124, 0x91ddd6);
+    } else {
+        wrap(out, gun.desc, 165, 108, 31);
+        let unlock = if gun.unlock == 0 {
+            "СТАРТОВАЯ ПУШКА".into()
+        } else {
+            format!("ДОСТУПНА С ГЛУБИНЫ {}", gun.unlock)
+        };
+        label(out, &unlock, 165, 150, 1, 0x91ddd6);
+    }
+    label(
+        out,
+        "↑↓ ВЫБОР  ←→ СТРАНИЦА  ENTER СРАВНИТЬ  K / ESC ВЫХОД",
+        22,
+        186,
+        1,
+        PAPER,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn pages_wrap_and_pin_tracks_a_fixed_weapon() {
+        let mut guide = Guide::default();
+        guide.move_by(-1);
+        assert_eq!(guide.selected, 29);
+        guide.pin();
+        guide.move_by(6);
+        assert_eq!((guide.selected, guide.pinned), (5, Some(29)));
+        guide.move_by(-6);
+        guide.pin();
+        assert_eq!(guide.pinned, None);
+    }
+
+    #[test]
+    fn all_catalog_entries_paint_native_with_a_fixed_margin() {
+        let mut guide = Guide::default();
+        let mut out = vec![0; 1536 * 864 * 4];
+        for _ in GUNS {
+            paint(&mut out, &guide);
+            assert_eq!(&out[..4], &[0, 0, 0, 0]);
+            assert!(out.iter().any(|&byte| byte != 0));
+            guide.move_by(1);
+        }
+    }
+}

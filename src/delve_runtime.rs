@@ -58,6 +58,7 @@ struct ArenaPlay {
     options: sparkshaft::options::Options,
     settings_file: Option<PathBuf>,
     settings_open: bool,
+    field_guide: Option<crate::field_guide::Guide>,
     settings_selected: usize,
     aim_smoke: bool,
     feedback_smoke: bool,
@@ -919,6 +920,7 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         options,
         settings_file,
         settings_open: false,
+        field_guide: None,
         settings_selected: 0,
         grimoire_smoke,
         aim_smoke,
@@ -1104,6 +1106,33 @@ fn update(
     }
     use KeyCode::*;
     let enter = keys.any_just_pressed([Enter, NumpadEnter]);
+    if let Some(guide) = &mut p.field_guide {
+        if keys.any_just_pressed([KeyK, Escape]) {
+            p.field_guide = None;
+            return;
+        }
+        let rows = keys.just_pressed(ArrowDown) as i32 - keys.just_pressed(ArrowUp) as i32;
+        let pages = keys.just_pressed(ArrowRight) as i32 - keys.just_pressed(ArrowLeft) as i32;
+        guide.move_by(rows + 6 * pages);
+        if enter {
+            guide.pin();
+        }
+        return;
+    }
+    if keys.just_pressed(KeyK)
+        && !p.home
+        && !p.settings_open
+        && !p.bag_open
+        && p.difficulty_open.is_none()
+        && !p.run.bench_ui
+        && !p
+            .loot_toast
+            .as_ref()
+            .is_some_and(|toast| toast.visible(&p.run))
+    {
+        p.field_guide = Some(crate::field_guide::Guide::default());
+        return;
+    }
     let toggle = keys.any_just_pressed([KeyO, F10]);
     if toggle || p.settings_open && keys.just_pressed(Escape) {
         p.settings_open = !p.settings_open;
@@ -2297,6 +2326,9 @@ fn compose(
             if p.home { p.town.tick } else { p.run.tick },
             p.options.reduced,
         );
+        if let Some(guide) = &p.field_guide {
+            crate::field_guide::paint(out, guide);
+        }
     }
     if let Some(started) = started {
         let elapsed = started.elapsed();
