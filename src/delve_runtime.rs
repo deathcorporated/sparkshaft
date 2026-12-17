@@ -2634,3 +2634,7 @@ mod cache_receipt_tests {
 
 #[path = "arcade_smoke.rs"]
 mod arcade_smoke;
+
+#[cfg(test)]
+#[path = "optional_controls_qa.rs"]
+mod optional_controls_qa;
