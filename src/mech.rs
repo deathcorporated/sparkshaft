@@ -3,9 +3,9 @@
 use super::*;
 
 pub const MAX_ARMOR: u8 = 7;
+pub const WAVE_COOLDOWN: u16 = 90;
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Mech {
-    #[default]
     Available,
     Parked {
         depth: usize,
@@ -16,6 +16,7 @@ pub enum Mech {
     Mounted {
         armor: u8,
     },
+    #[default]
     Spent,
 }
 
@@ -159,7 +160,7 @@ impl Run {
     }
     pub(super) fn mech_wave(&mut self) {
         let origin = (self.px, self.py);
-        self.mech_wave_cd = 90;
+        self.mech_wave_cd = WAVE_COOLDOWN;
         self.stamina -= 32.;
         self.stamina_delay = self.stamina_delay.max(38);
         self.area(origin.0, origin.1, 43., 2, None);
@@ -198,6 +199,7 @@ mod tests {
     fn won_first_room() -> Run {
         let mut run = Run::new();
         run.run_seed = 1;
+        run.mech = Mech::Available;
         run.enter(0, 0);
         assert_eq!(run.mode, Mode::Fight);
         assert_eq!(run.mech, Mech::Available);

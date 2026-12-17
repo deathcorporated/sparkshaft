@@ -22,6 +22,7 @@ use sparkshaft::{
     delve::{CaseReward, Input, Mode, Run},
     delve_build::Build,
     difficulty_progress::DifficultyProgress,
+    expedition_tools::Tool,
 };
 use sparkshaft::{
     town::{NPCS, Profile as TownProfile},
@@ -48,6 +49,10 @@ struct ArenaPlay {
     title_selected: usize,
     title_resumable: bool,
     difficulty_progress: DifficultyProgress,
+    loadout: u8,
+    loadout_menu: Option<usize>,
+    last_permit: Option<u8>,
+    resumed_checkpoint: bool,
     difficulty_choice: u8,
     difficulty_open: Option<StartScope>,
     difficulty_error: bool,
@@ -93,6 +98,7 @@ fn resume_checkpoint(path: &std::path::Path) -> Option<Run> {
         return load_checkpoint(path);
     }
     [
+        "arena-checkpoint-v5.txt",
         "arena-checkpoint-v4.txt",
         "arena-checkpoint-v3.txt",
         "arena-checkpoint-v2.txt",
@@ -103,6 +109,7 @@ fn resume_checkpoint(path: &std::path::Path) -> Option<Run> {
 }
 fn home(p: &mut ArenaPlay, message: Option<&'static str>) {
     p.home = true;
+    p.loadout_menu = None;
     p.loot_toast = None;
     p.town.reset_ui(message);
     p.town.resumable = p.file.as_deref().and_then(resume_checkpoint).is_some();
@@ -113,7 +120,7 @@ fn home(p: &mut ArenaPlay, message: Option<&'static str>) {
 }
 fn save_town(p: &mut ArenaPlay) {
     let body = format!(
-        "{}{}\n{}\n{}\n{}\n{}\n{}\n{}\n",
+        "{}{}\n{}\n{}\n{}\n{}\n{}\n{}\ngear1 {}\n",
         p.town.profile.encode(),
         p.town.master.encode(),
         p.town.master_built,
@@ -121,7 +128,8 @@ fn save_town(p: &mut ArenaPlay) {
         p.town.artifacts.encode(),
         p.town.hero.encode(),
         p.town.academy.encode(),
-        p.difficulty_progress.encode()
+        p.difficulty_progress.encode(),
+        p.loadout
     );
     if let Some(path) = &p.profile_file
         && let Err(err) = super::save_to(path, &body)
@@ -157,6 +165,10 @@ fn start_full_game(p: &mut ArenaPlay) -> std::io::Result<()> {
     p.file = Some(dir.join(crate::save_slots::ARENA));
     p.profile_file = Some(dir.join(crate::save_slots::TOWN));
     p.town = Town::default();
+    p.loadout = 0;
+    p.loadout_menu = None;
+    p.last_permit = None;
+    p.resumed_checkpoint = false;
     p.difficulty_progress = DifficultyProgress::default();
     p.run = run;
     p.title_selected = 0;
@@ -214,6 +226,7 @@ fn apply_town(p: &mut ArenaPlay, act: TownAction) {
                 return;
             }
             p.run = fresh_expedition(p.difficulty_choice);
+            field_loadout::prepare(&mut p.run, p.loadout, p.difficulty_progress);
         }
         TownAction::Contract(index) => {
             if let Some(r) = Run::from_contract(index) {
@@ -257,6 +270,9 @@ fn apply_town(p: &mut ArenaPlay, act: TownAction) {
 
 fn enter_run(p: &mut ArenaPlay, act: TownAction, write_checkpoint: bool) {
     p.home = false;
+    p.loadout_menu = None;
+    p.resumed_checkpoint = act == TownAction::Resume;
+    p.last_permit = None;
     p.payout = false;
     p.pulse = Input::default();
     p.lag = 0.;
@@ -348,10 +364,20 @@ fn reward_after_tick(p: &mut ArenaPlay, before: Mode) -> bool {
         .town
         .hero
         .award_campaign(depth, p.run.route == 1, p.run.layout.boss);
-    let difficulty_clear = p.run.mode == Mode::Won
+    let final_campaign = p.run.mode == Mode::Won
         && p.run.is_campaign()
         && depth == sparkshaft::delve_layout::ROOM_COUNT
-        && p.difficulty_progress.record_clear(p.run.difficulty);
+        && p.run.layout.boss;
+    let difficulty_clear = final_campaign
+        && if p.resumed_checkpoint {
+            p.difficulty_progress.record_resumed_clear(p.run.difficulty)
+        } else {
+            p.difficulty_progress.record_clear(p.run.difficulty)
+        };
+    if difficulty_clear {
+        p.last_permit = Some(p.run.difficulty);
+        p.cues.push("town-win");
+    }
     let finale = p.run.mode == Mode::Won && p.town.descent.unlock();
     let catchup = p.town.hero.recognize_completion(
         p.town.descent.unlocked,
@@ -615,6 +641,7 @@ fn decode_checkpoint(src: &str) -> Option<Run> {
         "sparkshaft-arena-3" => 3,
         "sparkshaft-arena-4" => 4,
         "sparkshaft-arena-5" => 5,
+        "sparkshaft-arena-6" => 6,
         _ => return None,
     };
     let v2 = v >= 2;
@@ -695,6 +722,25 @@ fn decode_checkpoint(src: &str) -> Option<Run> {
     } else {
         None
     };
+    let gear = if v >= 6 {
+        let encoded_mech = parts.next()?;
+        let wave_cd = parts.next()?.parse::<u16>().ok()?;
+        if wave_cd > sparkshaft::delve::mech::WAVE_COOLDOWN {
+            return None;
+        }
+        let tool = parts.next()?.parse::<u8>().ok()?;
+        let used = match parts.next()? {
+            "0" => false,
+            "1" => true,
+            _ => return None,
+        };
+        if used && tool == 0 {
+            return None;
+        }
+        Some((encoded_mech, wave_cd, tool, used))
+    } else {
+        None
+    };
     if parts.next().is_some() {
         return None;
     }
@@ -748,6 +794,13 @@ fn decode_checkpoint(src: &str) -> Option<Run> {
     run.spells_unlocked = spells;
     run.gun_ids = gun_ids;
     run.masterguns = masters;
+    if let Some((mech, wave_cd, tool, used)) = gear {
+        if !run.restore_mech_checkpoint(mech) || !run.restore_tool_checkpoint(tool) {
+            return None;
+        }
+        run.mech_wave_cd = wave_cd;
+        run.restore_tool_used(used);
+    }
     Some(run)
 }
 
@@ -759,7 +812,7 @@ fn checkpoint(run: &Run) -> String {
         .map(|b| if *b { '1' } else { '0' })
         .collect();
     format!(
-        "sparkshaft-arena-5 {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n",
+        "sparkshaft-arena-6 {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n",
         run.room,
         run.route,
         run.hp,
@@ -782,7 +835,11 @@ fn checkpoint(run: &Run) -> String {
         run.spare_guns[1].unwrap_or(255),
         run.spare_guns[2].unwrap_or(255),
         run.spare_guns[3].unwrap_or(255),
-        cache_token(run.pending_case)
+        cache_token(run.pending_case),
+        run.mech_checkpoint(),
+        run.mech_wave_cd,
+        run.tool_checkpoint(),
+        u8::from(run.tool_used())
     )
 }
 
@@ -869,6 +926,7 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         .map(|p| p.with_file_name(crate::save_slots::TOWN));
     let mut town = Town::default();
     let mut difficulty_progress = DifficultyProgress::default();
+    let mut loadout = 0;
     if let Some(body) = profile_file
         .as_deref()
         .and_then(|path| std::fs::read_to_string(path).ok())
@@ -930,6 +988,12 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
                     || town.descent.best > 0,
             ),
         };
+        loadout = lines
+            .next()
+            .and_then(|line| line.strip_prefix("gear1 "))
+            .and_then(|id| id.parse::<u8>().ok())
+            .filter(|&id| field_loadout::available(difficulty_progress, id))
+            .unwrap_or_default();
     }
     town.hero.recognize_completion(
         town.descent.unlocked,
@@ -964,6 +1028,10 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         title_resumable,
         title_selected: 0,
         difficulty_progress,
+        loadout,
+        loadout_menu: None,
+        last_permit: None,
+        resumed_checkpoint: false,
         difficulty_choice: 1,
         difficulty_open: None,
         difficulty_error: false,
@@ -989,7 +1057,7 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
 pub fn run(args: &[String]) {
     if args.iter().any(|a| a == "--help") {
         println!(
-            "Искрошахта · Подземные узлы\nWASD движение | стрелки прицел | J огонь с автоприцелом | Space рывок | Tab/R оружие | Q E 1 2 3 способности\nEnter в город | F говорить / верстак | V аптечка | H домой из паузы | K справочник | M звук\n--classic: платформенный режим 0.2 | --arena-render-smoke / --town-render-smoke / --descent-render-smoke / --arcade-render-smoke: автопрогон"
+            "Искрошахта · Подземные узлы\nWASD движение | стрелки прицел | J огонь с автоприцелом | Space рывок | Tab/R оружие | Q E 1 2 3 способности\nEnter в город | F говорить / верстак | V аптечка | G снаряжение | H домой из паузы | K справочник | M звук\n--classic: платформенный режим 0.2 | --arena-render-smoke / --town-render-smoke / --descent-render-smoke / --arcade-render-smoke: автопрогон"
         );
         return;
     }
@@ -1276,6 +1344,9 @@ fn update(
     p.run.auto_aim = p.options.auto_aim;
     p.run.show_target = p.options.target_marker;
     p.run.ui_hints = p.options.hints;
+    if p.home && field_loadout::controls(&mut p, &keys, enter) {
+        return;
+    }
     if p.home {
         let before = p.town.profile.clone();
         let before_dialog = p.town.dialog;
@@ -1381,7 +1452,9 @@ fn update(
         || (p.run.mode == Mode::Won && (enter || keys.just_pressed(Escape)))
         || (p.run.mode == Mode::Dead && keys.just_pressed(Escape))
     {
-        let message = if p.run.trial.is_some_and(|n| n >= 7) && p.run.mode == Mode::Won {
+        let message = if p.last_permit.take().is_some() && p.run.mode == Mode::Won {
+            Some("ДОПУСК ПОЛУЧЕН. G: НОВОЕ СНАРЯЖЕНИЕ")
+        } else if p.run.trial.is_some_and(|n| n >= 7) && p.run.mode == Mode::Won {
             Some(if p.payout {
                 "УРОК ЗАЧТЁН. МАСТЕРСТВО ВЫРОСЛО."
             } else {
@@ -1423,6 +1496,7 @@ fn update(
     p.pulse.loot_scrap |= p.run.mode == Mode::Fork && keys.just_pressed(KeyX);
     p.pulse.dodge |= keys.any_just_pressed([Space, ShiftLeft, ShiftRight]);
     p.pulse.escape |= keys.just_pressed(Escape);
+    p.pulse.tool |= keys.just_pressed(KeyG);
     if keys.just_pressed(KeyF) {
         p.pulse.forge = true;
     }
@@ -1464,10 +1538,15 @@ fn update(
     let previous_mode = p.run.mode;
     let previous_forge = (p.run.craft_count, p.run.fusion.reserve());
     let mut town_dirty = false;
+    let mut equipment_dirty = false;
     p.lag += time.delta_secs_f64().min(0.10);
     while p.lag >= 1.0 / 60.0 {
         p.lag -= 1.0 / 60.0;
         let mut i = std::mem::take(&mut p.pulse);
+        if i.tool && p.run.mech_interaction_available() {
+            i.tool = false;
+            i.mech = true;
+        }
         i.dx = axis(KeyD, KeyA);
         i.dy = axis(KeyS, KeyW);
         i.ax = axis(ArrowRight, ArrowLeft);
@@ -1484,8 +1563,14 @@ fn update(
         let old_total = p.run.build.owned.iter().filter(|b| **b).count();
         let before = p.run.mode;
         let old_field = p.run.field_notice;
+        let old_armor = p.run.mech;
+        let old_tool_spent = p.run.tool_used();
+        let old_mech_cd = p.run.mech_wave_cd;
         let empty_before = p.run.fusion.slots.iter().any(Option::is_none);
         p.run.step(i);
+        equipment_dirty |= old_armor != p.run.mech
+            || (!old_tool_spent && p.run.tool_used())
+            || p.run.mech_wave_cd > old_mech_cd;
         if p.run.case_action != 0 {
             town_dirty |= resolve_case(&mut p);
         }
@@ -1545,6 +1630,9 @@ fn update(
     }
     if town_dirty {
         save_town(&mut p);
+    }
+    if equipment_dirty {
+        save_field(&p);
     }
     if p.run.is_campaign()
         && (p.run.room != previous_room
@@ -2352,6 +2440,7 @@ fn compose(
                     p.difficulty_confirm,
                     scope == StartScope::FullGame,
                     p.difficulty_error,
+                    &selector_progress(&p, scope),
                 );
             } else if p.bag_open {
                 crate::feedback_menu::bag(out, &p.run, p.bag_choice, p.bag_notice);
@@ -2371,6 +2460,8 @@ fn compose(
         );
         if let Some(guide) = &p.field_guide {
             crate::field_guide::paint(out, guide);
+        } else if !p.settings_open && p.difficulty_open.is_none() {
+            field_loadout::paint(out, &p);
         }
     }
     if let Some(started) = started {
@@ -2499,6 +2590,42 @@ mod tests {
         assert_eq!((old.room, old.gun_ids[0], old.difficulty), (5, 6, 1));
         assert!(!old.case_taken);
     }
+    #[test]
+    fn equipment_panel_only_equips_confirmed_tools_and_never_rewrites_current_run() {
+        let mut app = App::new();
+        let mut time = Time::<()>::default();
+        time.advance_by(Duration::from_secs_f32(1. / 60.));
+        let mut p = load_play(&[], None).unwrap();
+        home(&mut p, None);
+        app.insert_resource(p)
+            .insert_resource(time)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .add_systems(Update, update);
+        let press = |a: &mut App, key: KeyCode| {
+            let mut input = ButtonInput::default();
+            input.press(key);
+            a.world_mut().insert_resource(input);
+            a.update();
+        };
+        press(&mut app, KeyCode::KeyG);
+        press(&mut app, KeyCode::ArrowDown);
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.world().resource::<ArenaPlay>().loadout, 0);
+        assert_eq!(app.world().resource::<ArenaPlay>().loadout_menu, Some(1));
+        {
+            let mut p = app.world_mut().resource_mut::<ArenaPlay>();
+            assert!(p.difficulty_progress.record_clear(1));
+        }
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.world().resource::<ArenaPlay>().loadout, 1);
+        press(&mut app, KeyCode::Escape);
+        let mut p = app.world_mut().resource_mut::<ArenaPlay>();
+        assert_eq!(p.loadout_menu, None);
+        assert_eq!(p.run.mech, sparkshaft::delve::mech::Mech::Spent);
+        apply_town(&mut p, TownAction::New);
+        assert_eq!(p.run.mech, sparkshaft::delve::mech::Mech::Available);
+    }
+
     #[test]
     fn settings_inputs_change_each_actual_option_and_reset() {
         let mut opts = sparkshaft::options::Options::default();
@@ -2629,7 +2756,7 @@ mod cache_receipt_tests {
         assert_ne!(reserved, first);
         assert_eq!(p.run.pending_case, Some(CaseReward::Spell(reserved)));
         let written = checkpoint(&p.run);
-        assert!(written.starts_with("sparkshaft-arena-5 "));
+        assert!(written.starts_with("sparkshaft-arena-6 "));
         assert!(decode_checkpoint(&written.replace(&format!("s{reserved}"), "s150")).is_none());
         let mut reloaded = load_play(&[], None).unwrap();
         reloaded.run = decode_checkpoint(&written).unwrap();
@@ -2679,3 +2806,6 @@ mod optional_controls_qa;
 #[cfg(test)]
 #[path = "progression_controls_qa.rs"]
 mod progression_controls_qa;
+
+#[path = "field_loadout.rs"]
+mod field_loadout;

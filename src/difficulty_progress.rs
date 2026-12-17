@@ -3,6 +3,7 @@
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct DifficultyProgress {
     cleared: u16,
+    resumed_clears: u16,
     legacy_bridge: bool,
 }
 
@@ -23,11 +24,12 @@ impl DifficultyProgress {
 
     pub fn highest_unlocked(self) -> u8 {
         let bridge = u16::from(self.legacy_bridge);
-        ((self.cleared | bridge).trailing_ones() as u8 + 1).min(Self::MAX)
+        ((self.cleared | self.resumed_clears | bridge).trailing_ones() as u8 + 1).min(Self::MAX)
     }
 
     pub fn cleared(self, tier: u8) -> bool {
-        (1..=Self::MAX).contains(&tier) && self.cleared & (1 << (tier - 1)) != 0
+        (1..=Self::MAX).contains(&tier)
+            && (self.cleared | self.resumed_clears) & (1 << (tier - 1)) != 0
     }
 
     pub fn record_clear(&mut self, tier: u8) -> bool {
@@ -38,29 +40,54 @@ impl DifficultyProgress {
         true
     }
 
+    /// A genuinely resumed old expedition can earn the exact difficulty it
+    /// completes, but does not synthesize medals for lower, unplayed tiers.
+    pub fn record_resumed_clear(&mut self, tier: u8) -> bool {
+        if self.unlocked(tier) {
+            return self.record_clear(tier);
+        }
+        if !(1..=Self::MAX).contains(&tier) || self.cleared(tier) {
+            return false;
+        }
+        self.resumed_clears |= 1 << (tier - 1);
+        true
+    }
+
     pub fn encode(self) -> String {
-        format!("dp1 {:03x} {}", self.cleared, u8::from(self.legacy_bridge))
+        format!(
+            "dp2 {:03x} {} {:03x}",
+            self.cleared,
+            u8::from(self.legacy_bridge),
+            self.resumed_clears
+        )
     }
 
     pub fn decode(line: &str) -> Option<Self> {
         let mut fields = line.split_whitespace();
-        if fields.next()? != "dp1" {
-            return None;
-        }
+        let version = fields.next()?;
         let cleared = u16::from_str_radix(fields.next()?, 16).ok()?;
         let legacy_bridge = match fields.next()? {
             "0" => false,
             "1" => true,
             _ => return None,
         };
-        let hi = cleared | u16::from(legacy_bridge);
-        // All receipts must be a contiguous chain, except for the documented
-        // bridge on tier I. Corrupt or forged gaps never unlock higher tiers.
-        if cleared & !Self::VALID != 0 || hi & (hi + 1) != 0 || fields.next().is_some() {
+        let resumed_clears = match version {
+            "dp1" => 0,
+            "dp2" => u16::from_str_radix(fields.next()?, 16).ok()?,
+            _ => return None,
+        };
+        let all = cleared | resumed_clears | u16::from(legacy_bridge);
+        let prefix = (1u32 << (u16::BITS - cleared.leading_zeros())) as u16 - 1;
+        if all & !Self::VALID != 0
+            || (all & prefix) != prefix
+            || cleared & resumed_clears != 0
+            || fields.next().is_some()
+        {
             return None;
         }
         Some(Self {
             cleared,
+            resumed_clears,
             legacy_bridge,
         })
     }
@@ -98,6 +125,22 @@ mod tests {
         assert_eq!(DifficultyProgress::decode(&p.encode()), Some(p));
         assert!(p.record_clear(1));
         assert_eq!(p.highest_unlocked(), 3);
+    }
+
+    #[test]
+    fn old_high_run_earns_only_its_real_medal_and_does_not_skip_the_chain() {
+        let mut p = DifficultyProgress::default();
+        assert!(p.record_resumed_clear(8));
+        assert!(p.cleared(8));
+        assert!(!p.cleared(7) && !p.unlocked(8));
+        assert_eq!(p.highest_unlocked(), 1);
+        assert_eq!(DifficultyProgress::decode(&p.encode()), Some(p));
+        for tier in 1..8 {
+            assert!(p.record_clear(tier));
+        }
+        assert_eq!(p.highest_unlocked(), 9);
+        assert!(!p.record_resumed_clear(8));
+        assert_eq!(DifficultyProgress::decode(&p.encode()), Some(p));
     }
 
     #[test]

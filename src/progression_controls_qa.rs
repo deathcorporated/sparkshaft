@@ -128,7 +128,11 @@ fn confirmed_finale_unlocks_only_next_tier_and_survives_reload() {
     assert_eq!(progress(&app).highest_unlocked(), 2);
     stage(&mut app, 47, 1);
     key(&mut app, None);
-    assert_eq!(progress(&app).highest_unlocked(), 2, "replay must be idempotent");
+    assert_eq!(
+        progress(&app).highest_unlocked(),
+        2,
+        "replay must be idempotent"
+    );
     let mut reopened = self::app(&root.0);
     assert!(progress(&reopened).cleared(1));
     assert_eq!(progress(&reopened).highest_unlocked(), 2);
@@ -149,7 +153,11 @@ fn legacy_high_checkpoint_resumes_without_unlock_and_new_game_retires_it() {
     }));
     old.pending_case = Some(CaseReward::Spell(12));
     let old_text = previous_checkpoint(&old);
-    let classic = sparkshaft::game::Save { next: 12, ..default() }.encode();
+    let classic = sparkshaft::game::Save {
+        next: 12,
+        ..default()
+    }
+    .encode();
     let classic_file = root.0.join(crate::save_slots::CLASSIC);
     fs::write(&classic_file, &classic).unwrap();
     let old_save = root.0.join("arena-checkpoint-v5.txt");
@@ -166,7 +174,10 @@ fn legacy_high_checkpoint_resumes_without_unlock_and_new_game_retires_it() {
     assert_eq!(play(&app).run.difficulty, 8);
     assert_eq!(play(&app).run.room, 9);
     assert_eq!(play(&app).run.pending_case, Some(CaseReward::Spell(12)));
-    assert_eq!(crate::load_classic(Some(&root.0)).unwrap().1.unwrap().next, 12);
+    assert_eq!(
+        crate::load_classic(Some(&root.0)).unwrap().1.unwrap().next,
+        12
+    );
     assert!(!progress(&app).cleared(8));
     assert_eq!(progress(&app).highest_unlocked(), 1);
 
@@ -206,8 +217,12 @@ fn legacy_finale_bridges_only_tier_two_without_a_medal_and_invalid_state_fails_c
     let old_text = |old: &Town| {
         format!(
             "{}{}\n{}\n{}\n{}\n{}\n{}\n",
-            old.profile.encode(), old.master.encode(), old.master_built,
-            old.descent.encode(), old.artifacts.encode(), old.hero.encode(),
+            old.profile.encode(),
+            old.master.encode(),
+            old.master_built,
+            old.descent.encode(),
+            old.artifacts.encode(),
+            old.hero.encode(),
             old.academy.encode()
         )
     };
@@ -221,7 +236,10 @@ fn legacy_finale_bridges_only_tier_two_without_a_medal_and_invalid_state_fails_c
     let bridged = progress(&app(&root.0));
     assert_eq!(bridged.highest_unlocked(), 2);
     for tier in 1..=9 {
-        assert!(!bridged.cleared(tier), "legacy evidence is not a tier medal");
+        assert!(
+            !bridged.cleared(tier),
+            "legacy evidence is not a tier medal"
+        );
     }
 
     fs::write(&save, format!("{completed}dp1 1ff nonsense\n")).unwrap();
@@ -234,12 +252,17 @@ fn g_prioritizes_parked_mech_then_uses_one_gadget_charge_in_combat() {
     let root = Data::new();
     let mut app = app(&root.0);
     stage(&mut app, 0, 2);
+    app.world_mut().resource_mut::<ArenaPlay>().run.mech = sparkshaft::delve::mech::Mech::Available;
     key(&mut app, None);
     if play(&app).run.mode == Mode::Reward {
         key(&mut app, Some(KeyCode::Enter));
     }
     assert_eq!(play(&app).run.mode, Mode::Fork);
-    let (x, y) = play(&app).run.mech.parked_at().expect("first victory offers a mech");
+    let (x, y) = play(&app)
+        .run
+        .mech
+        .parked_at()
+        .expect("first victory offers a mech");
     {
         let mut p = app.world_mut().resource_mut::<ArenaPlay>();
         (p.run.px, p.run.py) = (x, y);
@@ -276,12 +299,21 @@ fn g_prioritizes_parked_mech_then_uses_one_gadget_charge_in_combat() {
     assert_eq!(play(&app).run.attack_count, attacks + 1);
     key(&mut app, Some(KeyCode::KeyG));
     assert!(play(&app).run.mech.mounted());
-    let field = play(&app).run.expedition_field().expect("G uses the tool now");
+    let field = play(&app)
+        .run
+        .expedition_field()
+        .expect("G uses the tool now");
     assert_eq!(field.tool, Tool::Decoy);
     assert!(play(&app).run.tool_used());
     key(&mut app, Some(KeyCode::KeyG));
-    let later = play(&app).run.expedition_field().expect("tool field still active");
-    assert!(later.ticks < field.ticks, "second G cannot renew the charge");
+    let later = play(&app)
+        .run
+        .expedition_field()
+        .expect("tool field still active");
+    assert!(
+        later.ticks < field.ticks,
+        "second G cannot renew the charge"
+    );
     let saved_armor = play(&app).run.mech.armor();
     let saved_gun = play(&app).run.active_gun_id();
     let decoded = decode_checkpoint(&checkpoint(&play(&app).run)).expect("live checkpoint");
@@ -289,5 +321,8 @@ fn g_prioritizes_parked_mech_then_uses_one_gadget_charge_in_combat() {
     assert_eq!(decoded.mech.armor(), saved_armor);
     assert_eq!(decoded.active_gun_id(), saved_gun);
     assert_eq!(decoded.equipped_expedition_tool(), Some(Tool::Decoy));
-    assert!(decoded.tool_used(), "reload must not refill the current room's charge");
+    assert!(
+        decoded.tool_used(),
+        "reload must not refill the current room's charge"
+    );
 }
