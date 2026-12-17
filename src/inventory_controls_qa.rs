@@ -336,3 +336,141 @@ fn pointer_matches_half_open_grid_at_1x_4x_and_fractional_dpi_and_cancels_gaps()
         assert_eq!(capture, None);
     }
 }
+
+fn pointer_window(app: &mut App) -> Entity {
+    // Deliberately non-integer DPI and different aspect ratio than 384×216.
+    app.world_mut().init_resource::<ButtonInput<MouseButton>>();
+    app.world_mut()
+        .spawn((
+            Window {
+                resolution: WindowResolution::new(1280, 800).with_scale_factor_override(1.25),
+                ..default()
+            },
+            PrimaryWindow,
+        ))
+        .id()
+}
+
+fn mouse(app: &mut App, window: Entity, logical: (f32, f32), pressed: bool) {
+    {
+        let mut window = app.world_mut().get_mut::<Window>(window).unwrap();
+        let physical_ui_point = Vec2::new(
+            logical.0 * window.width() / 384.,
+            logical.1 * window.height() / 216.,
+        );
+        window.set_cursor_position(Some(physical_ui_point));
+    }
+    {
+        let mut buttons = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+        buttons.clear_just_pressed(MouseButton::Left);
+        buttons.clear_just_released(MouseButton::Left);
+        if pressed {
+            buttons.press(MouseButton::Left);
+        } else {
+            buttons.release(MouseButton::Left);
+        }
+    }
+    frame(app, ButtonInput::default());
+}
+
+fn center(rect: crate::slot_grid::SlotRect) -> (f32, f32) {
+    let (x, y) = rect.center();
+    (x as f32 + 0.5, y as f32 + 0.5)
+}
+
+#[test]
+fn real_arena_drag_changes_inventory_only_at_valid_release() {
+    use crate::arena_bag_paint::{BAG_HOTBAR, BAG_RESERVE};
+    let mut app = arena();
+    let window = pointer_window(&mut app);
+    {
+        let mut p = app.world_mut().resource_mut::<ArenaPlay>();
+        p.run.fusion.slots[1] = None;
+        p.run.spare_guns[0] = Some(5);
+    }
+    tap(&mut app, KeyI);
+    let before = bag_assets(&play(&app).run);
+    let source = center(BAG_RESERVE.rect(0).unwrap());
+    let occupied = BAG_HOTBAR.rect(0).unwrap();
+    let empty = center(BAG_HOTBAR.rect(1).unwrap());
+    let gap = ((occupied.x + occupied.w) as f32 + 0.5, source.1);
+    assert_eq!(
+        crate::arena_bag_paint::hit(gap.0 as i32, gap.1 as i32),
+        None
+    );
+
+    mouse(&mut app, window, source, true);
+    assert_eq!(bag_assets(&play(&app).run), before, "press cannot transfer");
+    mouse(&mut app, window, gap, false);
+    assert_eq!(
+        bag_assets(&play(&app).run),
+        before,
+        "release in gap cancels"
+    );
+
+    mouse(&mut app, window, source, true);
+    mouse(&mut app, window, center(occupied), false);
+    assert_eq!(
+        bag_assets(&play(&app).run),
+        before,
+        "occupied destination refuses"
+    );
+    assert!(play(&app).bag_notice.is_some());
+
+    mouse(&mut app, window, source, true);
+    mouse(&mut app, window, empty, false);
+    let now = &play(&app).run;
+    assert_eq!(now.spare_guns[0], None);
+    assert_eq!(now.fusion.slots[0], before.0[0]);
+    assert_eq!(now.fusion.slots[1].unwrap().weapon, Weapon::Fan);
+    assert_eq!(now.gun_ids[Weapon::Fan.index()], 5);
+    let moved = bag_assets(now);
+    frame(&mut app, ButtonInput::default());
+    assert_eq!(
+        bag_assets(&play(&app).run),
+        moved,
+        "same release cannot duplicate"
+    );
+}
+
+#[test]
+fn real_town_grimoire_drag_uses_exact_slot_and_rejects_duplicate() {
+    use crate::town_runtime::{SPELL_HOTBAR, SPELL_STORE};
+    let mut app = arena();
+    let window = pointer_window(&mut app);
+    {
+        let mut p = app.world_mut().resource_mut::<ArenaPlay>();
+        p.home = true;
+        p.town.hero.recognize_completion(true, 6, true);
+        assert!(p.town.hero.choose_school(1));
+        assert!(p.town.hero.learn(30));
+    }
+    tap(&mut app, KeyB);
+    tap(&mut app, Tab);
+    let learned = center(SPELL_STORE.rect(0).unwrap());
+    let wanted = center(SPELL_HOTBAR.rect(3).unwrap());
+    mouse(&mut app, window, learned, true);
+    assert_eq!(play(&app).town.hero.slots, [None; 5]);
+    mouse(&mut app, window, wanted, false);
+    assert_eq!(
+        play(&app).town.hero.slots,
+        [None, None, None, Some(30), None]
+    );
+
+    mouse(&mut app, window, learned, true);
+    mouse(
+        &mut app,
+        window,
+        center(SPELL_HOTBAR.rect(0).unwrap()),
+        false,
+    );
+    assert_eq!(
+        play(&app).town.hero.slots,
+        [None, None, None, Some(30), None]
+    );
+
+    mouse(&mut app, window, wanted, true);
+    mouse(&mut app, window, learned, false);
+    assert_eq!(play(&app).town.hero.slots, [None; 5]);
+    assert!(play(&app).town.hero.knows(30));
+}
