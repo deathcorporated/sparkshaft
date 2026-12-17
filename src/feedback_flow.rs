@@ -172,7 +172,7 @@ impl Run {
         if i.forge
             && self.fusion.slots.iter().any(Option::is_none)
             && near(self.crate_spot())
-            && self.restock_field_gun()
+            && self.wave_c_refill()
         {
             self.field_notice = 1;
             return;

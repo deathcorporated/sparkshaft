@@ -44,6 +44,14 @@ fn motion_name(motion: Motion) -> &'static str {
         Motion::Lantern => "КАПСУЛА",
         Motion::Relay => "ПЕРЕВОД",
         Motion::Jam => "СБИВАЕТ ЗАМАХ",
+        Motion::Counterweight => "ОТХОД",
+        Motion::Sidecar => "ОБХОД",
+        Motion::Stay => "СТОЙКА",
+        Motion::Traverse => "СМЕНА УГЛА",
+        Motion::Glance => "КАСАТЕЛЬНАЯ",
+        Motion::Trip => "НИТЬ",
+        Motion::Arc => "ДУГА",
+        Motion::Dock => "ЯКОРЬ",
     }
 }
 
