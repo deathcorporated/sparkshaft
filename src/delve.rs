@@ -11,6 +11,14 @@ mod bestiary_fight;
 
 #[path = "delve_magic.rs"]
 mod delve_magic;
+#[path = "extra_guardians.rs"]
+pub mod extra_guardians;
+#[path = "guardian_trials.rs"]
+pub mod guardian_trials;
+#[path = "guardian_wave_b.rs"]
+pub mod guardian_wave_b;
+#[path = "guardian_wave_c.rs"]
+pub mod guardian_wave_c;
 #[path = "melee.rs"]
 pub mod melee;
 
@@ -195,6 +203,10 @@ pub enum CaseReward {
 }
 
 pub struct Run {
+    pub extra_guardians: extra_guardians::ExtraGuardians,
+    pub guardian_trial: Option<guardian_trials::TrialState>,
+    pub guardian_wave_b_trial: Option<guardian_wave_b::Encounter>,
+    pub guardian_wave_c_trial: Option<guardian_wave_c::Encounter>,
     pub melee: melee::MeleeState,
     pub melee_loadout: Option<melee::MeleeId>,
     pub melee_secondary: Option<melee::MeleeId>,
@@ -323,6 +335,10 @@ impl Run {
             melee_second_selected: false,
             battle_pairs: Default::default(),
             contour: Default::default(),
+            extra_guardians: Default::default(),
+            guardian_trial: None,
+            guardian_wave_b_trial: None,
+            guardian_wave_c_trial: None,
             mech: Default::default(),
             mech_wave_cd: 0,
             expedition_tools: Default::default(),
@@ -457,6 +473,9 @@ impl Run {
         self.endless_floor = 1;
         self.contract = None;
         self.trial = None;
+        self.guardian_trial = None;
+        self.guardian_wave_b_trial = None;
+        self.guardian_wave_c_trial = None;
         self.hp = self.max_hp();
         self.kills = 0;
         self.spell_cooldown = [0; 5];
@@ -464,7 +483,12 @@ impl Run {
     }
 
     pub fn is_campaign(&self) -> bool {
-        self.contract.is_none() && self.trial.is_none() && self.endless_floor == 0
+        self.contract.is_none()
+            && self.trial.is_none()
+            && self.endless_floor == 0
+            && self.guardian_trial.is_none()
+            && self.guardian_wave_b_trial.is_none()
+            && self.guardian_wave_c_trial.is_none()
     }
 
     pub fn earned_depth(&self) -> usize {
@@ -508,6 +532,7 @@ impl Run {
         self.py = 180.;
         self.aim = (0., -1.);
         self.aim_manual = self.aim;
+        self.extra_guardians = Default::default();
         self.melee = Default::default();
         self.pair_room();
         self.aim_target = None;
@@ -628,6 +653,12 @@ impl Run {
 
     pub fn step(&mut self, i: Input) {
         self.tick = self.tick.wrapping_add(1);
+        if self.step_guardian_wave_c(i)
+            || self.step_guardian_wave_b(i)
+            || self.step_guardian_trial(i)
+        {
+            return;
+        }
         match self.mode {
             Mode::Title => {
                 if i.confirm {
@@ -1974,7 +2005,8 @@ impl Run {
 
     fn think(&mut self) {
         for n in 0..self.enemies.len() {
-            if self.enemies[n].kind >= 5
+            if !self.extra_guardian_slot(n)
+                && self.enemies[n].kind >= 5
                 && self.enemies[n].hp > 0
                 && !self.magic.enemy_waits(n, self.tick)
             {
@@ -1985,8 +2017,10 @@ impl Run {
         let near = (self.px, self.py);
         let mut fires = Vec::new();
         let mut hurt = false;
+        let custom = self.extra_guardian_slot(0);
         for (n, e) in self.enemies.iter_mut().enumerate() {
-            if e.hp <= 0 || e.kind >= 5 || self.magic.enemy_waits(n, self.tick) {
+            if n == 0 && custom || e.hp <= 0 || e.kind >= 5 || self.magic.enemy_waits(n, self.tick)
+            {
                 continue;
             }
             e.marked = e.marked.saturating_sub(1);

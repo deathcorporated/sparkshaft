@@ -1,0 +1,12 @@
+# Four original guardian controllers
+
+Not registered or shipped as active encounters by this branch. Match each identity to an approved scene and one reserved enemy ID when integrating. These are not variants of the same volley.
+
+- **Смотритель звена** (early story fit): two opposite charged sides, one grounded lane. The lane axis alternates. Terrain-aware selection chooses an actually walkable relief lane or keeps the player’s current axis. Tell 52 ticks; single shock at active tick 6; 72 ticks of recovery.
+- **Хозяин пресса**: the player can enter a fixed vertical gap or move beyond the ends of a horizontal closing front; the danger advances rather than affecting the whole band at once. Tell 60, active 30, recovery 72.
+- **Ткач рельсов**: three fixed fans, middle then flank one way then the other, announced relative to a snapshot of facing. Move across the aim lock or get behind solid cover; beams do not pass through stone. Tell 46, active 24, recovery 64.
+- **Хранитель эха**: watch three footprints sample actual movement, then leave them before the delayed blasts return in the same order. Near-camera past positions do not follow the hero après record. Samples at ticks 0/18/36, first hit at 66, recovery 58 ticks.
+
+Call `Run::extra_guardian_frame(id, enemy_index)` after walking once per fixed combat frame, suppress the stock attack controller for the selected boss index, and draw `run.extra_guardians.cue()` without mutating it. Covered Beam/Echo areas remain shaded but never deal damage through rock; render line cues clipped to cover whenever possible. The floor conduction attack is intentionally across cover, which makes the grounded lane mechanically accurate. No health/movement changes outside these explicit encounters. For co-op/serialization pause/resume design, either restart the encounter under existing safe checkpoint conventions or persist attack cue and locked phase; don't apply untelegraphed impacts after a load.
+
+The visual decision to reveal a locked threat separately from its execution is informed by [Justin Ma's developer interview about reading intentions and choosing counterplay](https://www.gamedeveloper.com/game-platforms/road-to-the-igf-subset-games-i-into-the-breach-i-), not a claim that any real-time timing has been experimentally validated. Actual game tests walk to safety with ordinary movement; subsequent integration should repeat against chosen room geometry, native rendering and actual keyboard controls.
