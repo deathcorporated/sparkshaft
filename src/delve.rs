@@ -194,6 +194,7 @@ pub struct Run {
     pub side_event: u8,
     pub contour: side_contour::Contour,
     pub mech: mech::Mech,
+    pub mech_wave_cd: u16,
     pub exit_menu: bool,
     pub case_taken: bool,
     pub pending_case: Option<CaseReward>,
@@ -289,6 +290,7 @@ impl Run {
             side_event: 255,
             contour: Default::default(),
             mech: Default::default(),
+            mech_wave_cd: 0,
             exit_menu: false,
             case_taken: false,
             pending_case: None,
@@ -1392,6 +1394,10 @@ impl Run {
         self.dodge = self.dodge.saturating_sub(1);
         self.stamina_delay = self.stamina_delay.saturating_sub(1);
         self.shot_cd = self.shot_cd.saturating_sub(1);
+        self.mech_wave_cd = self.mech_wave_cd.saturating_sub(1);
+        if i.dodge && self.mech.mounted() && self.mech_wave_cd == 0 && self.stamina >= 32. {
+            self.mech_wave();
+        }
         let dash_cost = if self.magic.long_dash > 0 { 24. } else { 35. };
         if self.dodge == 0
             && i.dodge

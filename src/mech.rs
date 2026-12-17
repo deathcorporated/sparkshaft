@@ -157,6 +157,23 @@ impl Run {
         self.effect(self.px, self.py, 17., 20, 5);
         true
     }
+    pub(super) fn mech_wave(&mut self) {
+        let origin = (self.px, self.py);
+        self.mech_wave_cd = 90;
+        self.stamina -= 32.;
+        self.stamina_delay = self.stamina_delay.max(38);
+        self.area(origin.0, origin.1, 43., 2, None);
+        let before = self.shots.len();
+        self.shots.retain(|s| {
+            !s.hostile
+                || dist2(s.x - origin.0, s.y - origin.1) >= 43. * 43.
+                || !line_clear(&self.layout.cover, origin, (s.x, s.y))
+        });
+        if self.shots.len() != before {
+            self.effect(origin.0, origin.1, 43., 20, 5);
+        }
+    }
+
     pub(super) fn mech_hurt(&mut self, damage: u8) -> bool {
         if !self.mech.soak(damage) {
             return false;
@@ -253,6 +270,33 @@ mod tests {
         run.invuln = 0;
         run.hurt();
         assert_eq!(run.hp, hp - 1);
+    }
+
+    #[test]
+    fn mounted_space_creates_a_wave_instead_of_dodge_and_respects_recovery() {
+        let mut run = won_first_room();
+        run.step(Input {
+            mech: true,
+            ..Input::default()
+        });
+        run.enter(1, 0);
+        run.layout.cover.clear();
+        run.enemies.truncate(1);
+        run.enemies[0].hp = 40;
+        run.enemies[0].x = run.px + 22.;
+        run.enemies[0].y = run.py;
+        let space = Input {
+            dodge: true,
+            ..Input::default()
+        };
+        run.step(space);
+        assert_eq!(run.enemies[0].hp, 38);
+        assert_eq!(run.dodge, 0);
+        assert_eq!(run.mech_wave_cd, 90);
+        assert_eq!(run.stamina, 68.);
+        run.step(space);
+        assert_eq!(run.mech_wave_cd, 89);
+        assert_eq!(run.enemies[0].hp, 38);
     }
 
     #[test]

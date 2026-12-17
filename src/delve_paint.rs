@@ -1763,6 +1763,17 @@ pub fn paint_adjusted(out: &mut [u8], r: &Run, reduced: bool) {
             0
         };
         rudohod(&mut c, r.px as i32, r.py as i32, r.mech.armor(), true, gait);
+        if r.mode == Mode::Fight && r.ui_hints {
+            let (x, y) = (r.px as i32 - 14, r.py as i32 - 13);
+            c.r(x, y, 29, 2, INK);
+            c.r(
+                x,
+                y,
+                29 * (90 - i32::from(r.mech_wave_cd.min(90))) / 90,
+                1,
+                ICE,
+            );
+        }
         if r.mech_interaction_available() && r.ui_hints {
             c.t(
                 "G: ВЫЙТИ",
