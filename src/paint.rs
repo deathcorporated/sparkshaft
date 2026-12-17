@@ -30,7 +30,7 @@ fn route_name(route: usize) -> &'static str {
 type Texture = (u32, u32, Vec<u8>);
 pub struct ArtCache {
     stage: [Texture; 4],
-    overlay: [[Texture; 8]; 4],
+    native_stage: [Vec<u8>; 4],
     tile: [[Texture; 2]; 4],
     sprites: Vec<(Art, Vec<Texture>)>,
 }
@@ -59,7 +59,7 @@ impl ArtCache {
         .collect();
         Self {
             stage: std::array::from_fn(pixel::backdrop),
-            overlay: std::array::from_fn(|s| std::array::from_fn(|f| pixel::overlay(s, f))),
+            native_stage: std::array::from_fn(classic_stage),
             tile: std::array::from_fn(|s| [pixel::tile(s, false), pixel::tile(s, true)]),
             sprites,
         }
@@ -68,156 +68,360 @@ impl ArtCache {
         &self.sprites.iter().find(|x| x.0 == a).unwrap().1[f % pixel::FRAMES]
     }
 }
-const N:i32=crate::hi_canvas::SCALE;
-type Native<'a>=crate::hi_canvas::Canvas<'a>;
+const N: i32 = crate::hi_canvas::SCALE;
+type Native<'a> = crate::hi_canvas::Canvas<'a>;
 
-#[derive(Clone,Copy)]
-struct Stratum {deep:u32,haze:u32,wall:u32,girder:u32,edge:u32,metal:u32,glow:u32}
-const STRATA:[Stratum;4]=[
-    Stratum{deep:0x18202d,haze:0x2d3e51,wall:0x303a47,girder:0x5c514c,edge:0x64778a,metal:0xb58357,glow:0xffc88a},
-    Stratum{deep:0x1c2231,haze:0x3e4655,wall:0x373f4a,girder:0x695951,edge:0x697786,metal:0x9c806e,glow:0xffb98a},
-    Stratum{deep:0x132730,haze:0x294a51,wall:0x31464c,girder:0x4e5e62,edge:0x7d979c,metal:0x80999c,glow:0x9bd5c5},
-    Stratum{deep:0x21203b,haze:0x453e5b,wall:0x3a3b52,girder:0x545471,edge:0x7e7793,metal:0xb18070,glow:0xf1ad9c},
+#[derive(Clone, Copy)]
+struct Stratum {
+    deep: u32,
+    haze: u32,
+    wall: u32,
+    girder: u32,
+    edge: u32,
+    metal: u32,
+    glow: u32,
+}
+const STRATA: [Stratum; 4] = [
+    Stratum {
+        deep: 0x18202d,
+        haze: 0x2d3e51,
+        wall: 0x303a47,
+        girder: 0x5c514c,
+        edge: 0x64778a,
+        metal: 0xb58357,
+        glow: 0xffc88a,
+    },
+    Stratum {
+        deep: 0x1c2231,
+        haze: 0x3e4655,
+        wall: 0x373f4a,
+        girder: 0x695951,
+        edge: 0x697786,
+        metal: 0x9c806e,
+        glow: 0xffb98a,
+    },
+    Stratum {
+        deep: 0x132730,
+        haze: 0x294a51,
+        wall: 0x31464c,
+        girder: 0x4e5e62,
+        edge: 0x7d979c,
+        metal: 0x80999c,
+        glow: 0x9bd5c5,
+    },
+    Stratum {
+        deep: 0x21203b,
+        haze: 0x453e5b,
+        wall: 0x3a3b52,
+        girder: 0x545471,
+        edge: 0x7e7793,
+        metal: 0xb18070,
+        glow: 0xf1ad9c,
+    },
 ];
 
-fn rgb(c:[u8;3])->u32{u32::from(c[0])<<16|u32::from(c[1])<<8|u32::from(c[2])}
-fn tone(a:u32,b:u32,t:u32,n:u32)->u32 {
-    [0,8,16].iter().map(|&s|(((a>>s&255)*(n-t)+(b>>s&255)*t)/n)<<s).sum()
+fn rgb(c: [u8; 3]) -> u32 {
+    u32::from(c[0]) << 16 | u32::from(c[1]) << 8 | u32::from(c[2])
 }
-fn speck(a:i32,b:i32,k:usize)->u32{
-    let t=(a as u32).wrapping_mul(0x9e3779b9)^(b as u32).rotate_left(16)^(k as u32).wrapping_mul(0x85ebca6b);
-    let z=(t^t>>16).wrapping_mul(0x27d4eb2d);z^z>>15
+fn tone(a: u32, b: u32, t: u32, n: u32) -> u32 {
+    [0, 8, 16]
+        .iter()
+        .map(|&s| (((a >> s & 255) * (n - t) + (b >> s & 255) * t) / n) << s)
+        .sum()
+}
+fn speck(a: i32, b: i32, k: usize) -> u32 {
+    let t = (a as u32).wrapping_mul(0x9e3779b9)
+        ^ (b as u32).rotate_left(16)
+        ^ (k as u32).wrapping_mul(0x85ebca6b);
+    let z = (t ^ t >> 16).wrapping_mul(0x27d4eb2d);
+    z ^ z >> 15
 }
 
-fn classic_stage(sector:usize)->Vec<u8>{
-    let mut p=vec![0;crate::hi_canvas::WIDTH*crate::hi_canvas::HEIGHT*4];
-    let mut c=Native::new(&mut p);let m=STRATA[sector];let (w,h)=(W*N,H*N);
-    for y in 0..h{
-        let q=if y<470{y/16}else{(h-y)/12};
-        c.rect(0,y,w,1,tone(m.deep,m.haze,q.clamp(0,29) as u32,36));
+fn classic_stage(sector: usize) -> Vec<u8> {
+    let mut p = vec![0; crate::hi_canvas::WIDTH * crate::hi_canvas::HEIGHT * 4];
+    let mut c = Native::new(&mut p);
+    let m = STRATA[sector];
+    let (w, h) = (W * N, H * N);
+    for y in 0..h {
+        let q = if y < 470 { y / 16 } else { (h - y) / 12 };
+        c.rect(0, y, w, 1, tone(m.deep, m.haze, q.clamp(0, 29) as u32, 36));
     }
-    for i in -1..11{
-        let x=i*173+sector as i32*31;
-        let y=110+(speck(i,16,sector)%116) as i32;
-        c.poly(&[(x-96,0),(x+206,0),(x+150,y-29),(x+101,y+35),(x+52,y+13),(x-22,y+65)],tone(m.deep,m.haze,3,14));
-        c.line(x-22,y+66,x+52,y+13,tone(m.haze,m.wall,2,7));
-        c.line(x+52,y+13,x+104,y+37,tone(m.haze,m.wall,2,7));
+    for i in -1..11 {
+        let x = i * 173 + sector as i32 * 31;
+        let y = 110 + (speck(i, 16, sector) % 116) as i32;
+        c.poly(
+            &[
+                (x - 96, 0),
+                (x + 206, 0),
+                (x + 150, y - 29),
+                (x + 101, y + 35),
+                (x + 52, y + 13),
+                (x - 22, y + 65),
+            ],
+            tone(m.deep, m.haze, 3, 14),
+        );
+        c.line(x - 22, y + 66, x + 52, y + 13, tone(m.haze, m.wall, 2, 7));
+        c.line(x + 52, y + 13, x + 104, y + 37, tone(m.haze, m.wall, 2, 7));
     }
-    for i in 0..10{
-        let x=35+(i*163+sector as i32*43)%w;
-        let y=280+(speck(i,5,sector)%75) as i32;
-        let shadow=tone(m.wall,m.deep,1,3);
-        match sector{
-            0=>{
-                c.ellipse(x,y+143,56,143,shadow);c.rect(x-53,y+68,106,178,shadow);
-                c.ellipse(x,y+69,51,25,tone(m.wall,m.deep,1,6));
-                for z in [38,139,220]{c.rect(x-53,y+z,106,7,tone(m.girder,m.deep,2,3));c.rect(x-50,y+z,98,1,m.wall);}
-                c.ellipse(x,y+112,15,16,m.deep);
-                for (u,v) in [(0,-11),(10,6),(-10,6)]{c.line(x,y+112,x+u,y+112+v,m.girder);}
+    for i in 0..10 {
+        let x = 35 + (i * 163 + sector as i32 * 43) % w;
+        let y = 280 + (speck(i, 5, sector) % 75) as i32;
+        let shadow = tone(m.wall, m.deep, 1, 3);
+        match sector {
+            0 => {
+                c.ellipse(x, y + 143, 56, 143, shadow);
+                c.rect(x - 53, y + 68, 106, 178, shadow);
+                c.ellipse(x, y + 69, 51, 25, tone(m.wall, m.deep, 1, 6));
+                for z in [38, 139, 220] {
+                    c.rect(x - 53, y + z, 106, 7, tone(m.girder, m.deep, 2, 3));
+                    c.rect(x - 50, y + z, 98, 1, m.wall);
+                }
+                c.ellipse(x, y + 112, 15, 16, m.deep);
+                for (u, v) in [(0, -11), (10, 6), (-10, 6)] {
+                    c.line(x, y + 112, x + u, y + 112 + v, m.girder);
+                }
             }
-            1=>{
-                c.poly(&[(x-63,y),(x+59,y),(x+52,y+197),(x+8,y+244),(x-18,y+244),(x-55,y+199)],shadow);
-                c.line(x-56,y+8,x-47,y+193,m.wall);c.line(x-47,y+193,x-16,y+237,m.wall);
-                c.rect(x-64,y,124,5,m.girder);
-                for q in (0..190).step_by(12){c.rect(x+69,y+q,4,8,m.girder);c.rect(x+70,y+q+5,3,4,m.wall);}
+            1 => {
+                c.poly(
+                    &[
+                        (x - 63, y),
+                        (x + 59, y),
+                        (x + 52, y + 197),
+                        (x + 8, y + 244),
+                        (x - 18, y + 244),
+                        (x - 55, y + 199),
+                    ],
+                    shadow,
+                );
+                c.line(x - 56, y + 8, x - 47, y + 193, m.wall);
+                c.line(x - 47, y + 193, x - 16, y + 237, m.wall);
+                c.rect(x - 64, y, 124, 5, m.girder);
+                for q in (0..190).step_by(12) {
+                    c.rect(x + 69, y + q, 4, 8, m.girder);
+                    c.rect(x + 70, y + q + 5, 3, 4, m.wall);
+                }
             }
-            2=>for j in -2..=2{
-                let u=x+j*18;let cap=y+61+(speck(i,j,sector)%107) as i32;
-                c.poly(&[(u-18,y+256),(u-10,cap+37),(u+3,cap),(u+14,cap+39),(u+20,y+256)],shadow);
-                c.line(u-9,cap+38,u+3,cap,m.wall);c.line(u+3,cap,u+14,cap+38,tone(m.edge,m.deep,2,3));
-                c.line(u+3,cap,u+2,y+250,tone(m.edge,m.deep,3,4));
-            },
-            _=>{
-                c.ellipse(x,y+130,62,99,shadow);c.ellipse(x,y+121,47,83,m.deep);
-                c.ellipse(x,y+122,38,77,m.wall);
-                for q in (0..144).step_by(14){c.rect(x-31,y+48+q,62,4,m.girder);c.rect(x-31,y+48+q,62,1,m.edge);}
-                c.ellipse(x,y+123,9,13,m.metal);c.rect(x-3,y+93,6,59,m.deep);
+            2 => {
+                for j in -2..=2 {
+                    let u = x + j * 18;
+                    let cap = y + 61 + (speck(i, j, sector) % 107) as i32;
+                    c.poly(
+                        &[
+                            (u - 18, y + 256),
+                            (u - 10, cap + 37),
+                            (u + 3, cap),
+                            (u + 14, cap + 39),
+                            (u + 20, y + 256),
+                        ],
+                        shadow,
+                    );
+                    c.line(u - 9, cap + 38, u + 3, cap, m.wall);
+                    c.line(u + 3, cap, u + 14, cap + 38, tone(m.edge, m.deep, 2, 3));
+                    c.line(u + 3, cap, u + 2, y + 250, tone(m.edge, m.deep, 3, 4));
+                }
+            }
+            _ => {
+                c.ellipse(x, y + 130, 62, 99, shadow);
+                c.ellipse(x, y + 121, 47, 83, m.deep);
+                c.ellipse(x, y + 122, 38, 77, m.wall);
+                for q in (0..144).step_by(14) {
+                    c.rect(x - 31, y + 48 + q, 62, 4, m.girder);
+                    c.rect(x - 31, y + 48 + q, 62, 1, m.edge);
+                }
+                c.ellipse(x, y + 123, 9, 13, m.metal);
+                c.rect(x - 3, y + 93, 6, 59, m.deep);
             }
         }
-        c.ellipse(x+51,y-10,28,12,tone(m.glow,m.haze,9,10));
-        c.rect(x+44,y-12,13,3,tone(m.glow,m.haze,2,3));
+        c.ellipse(x + 51, y - 10, 28, 12, tone(m.glow, m.haze, 9, 10));
+        c.rect(x + 44, y - 12, 13, 3, tone(m.glow, m.haze, 2, 3));
     }
-    for y in [187,664]{
-        c.rect(0,y,w,9,m.deep);c.rect(0,y+1,w,1,m.girder);
-        for x in (0..w).step_by(37){c.line(x,y+7,x+21,y+2,m.wall);c.pixel(x,y+2,m.girder);}
+    for y in [187, 664] {
+        c.rect(0, y, w, 9, m.deep);
+        c.rect(0, y + 1, w, 1, m.girder);
+        for x in (0..w).step_by(37) {
+            c.line(x, y + 7, x + 21, y + 2, m.wall);
+            c.pixel(x, y + 2, m.girder);
+        }
     }
     for i in 0..230_i32 {
-        let a=speck(i,1,sector);let x=(a%w as u32) as i32;let y=203+((a>>13)%575) as i32;
-        c.rect(x,y,1+(a&3) as i32,1,tone(m.wall,m.edge,1,5));
+        let a = speck(i, 1, sector);
+        let x = (a % w as u32) as i32;
+        let y = 203 + ((a >> 13) % 575) as i32;
+        c.rect(x, y, 1 + (a & 3) as i32, 1, tone(m.wall, m.edge, 1, 5));
     }
     p
 }
-fn block_px(b:&Block)->(i32,i32,i32,i32){(b.x as i32*N,(H-(b.y+b.h) as i32)*N,b.w as i32*N,b.h as i32*N)}
+fn block_px(b: &Block) -> (i32, i32, i32, i32) {
+    (
+        b.x as i32 * N,
+        (H - (b.y + b.h) as i32) * N,
+        b.w as i32 * N,
+        b.h as i32 * N,
+    )
+}
 
-fn native_platform(out:&mut [u8],b:&Block,sector:usize){
-    let (x,y,w,h)=block_px(b);let m=STRATA[sector];let mut c=Native::new(out);
-    c.rect(x,y,w,h,m.deep);c.rect(x+2,y+2,w-4,h-4,m.wall);
-    c.rect(x+3,y+3,w-6,5,m.girder);c.rect(x+3,y+2,w-6,2,m.metal);
-    c.rect(x+3,y+8,w-6,1,m.edge);c.rect(x+3,y+h-5,w-6,2,m.deep);
-    for i in (0..w).step_by(48){
-        let a=(w-i).min(48);if a<9{break;}
-        c.rect(x+i+2,y+9,a-3,h-14,tone(m.wall,m.girder,(i/48%4) as u32,8));
-        c.rect(x+i+3,y+9,1,h-14,m.edge);c.rect(x+i+a-2,y+9,1,h-14,m.deep);
-        c.rect(x+i+6,y+12,3,3,m.deep);c.pixel(x+i+7,y+12,m.metal);
-        for j in 0..4{
-            if h<21{break;}
-            let r=speck(x+i+j,y,sector);
-            c.rect(x+i+4+(r%(a-8) as u32) as i32,y+16+(r%(h-20) as u32) as i32,1+(r&3) as i32,1,m.girder);
+fn native_platform(out: &mut [u8], b: &Block, sector: usize) {
+    let (x, y, w, h) = block_px(b);
+    let m = STRATA[sector];
+    let mut c = Native::new(out);
+    c.rect(x, y, w, h, m.deep);
+    c.rect(x + 2, y + 2, w - 4, h - 4, m.wall);
+    c.rect(x + 3, y + 3, w - 6, 5, m.girder);
+    c.rect(x + 3, y + 2, w - 6, 2, m.metal);
+    c.rect(x + 3, y + 8, w - 6, 1, m.edge);
+    c.rect(x + 3, y + h - 5, w - 6, 2, m.deep);
+    for i in (0..w).step_by(48) {
+        let a = (w - i).min(48);
+        if a < 9 {
+            break;
+        }
+        c.rect(
+            x + i + 2,
+            y + 9,
+            a - 3,
+            h - 14,
+            tone(m.wall, m.girder, (i / 48 % 4) as u32, 8),
+        );
+        c.rect(x + i + 3, y + 9, 1, h - 14, m.edge);
+        c.rect(x + i + a - 2, y + 9, 1, h - 14, m.deep);
+        c.rect(x + i + 6, y + 12, 3, 3, m.deep);
+        c.pixel(x + i + 7, y + 12, m.metal);
+        for j in 0..4 {
+            if h < 21 {
+                break;
+            }
+            let r = speck(x + i + j, y, sector);
+            c.rect(
+                x + i + 4 + (r % (a - 8) as u32) as i32,
+                y + 16 + (r % (h - 20) as u32) as i32,
+                1 + (r & 3) as i32,
+                1,
+                m.girder,
+            );
         }
     }
 }
 
-fn native_spikes(out:&mut [u8],b:&Block,sector:usize){
-    let (x,y,w,h)=block_px(b);let m=STRATA[sector];let mut c=Native::new(out);
-    for i in (0..w).step_by(29){
-        let a=(w-i).min(29);if a<5{break;}let z=x+i;
-        c.poly(&[(z,y+h-2),(z+a/2,y),(z+a-1,y+h-2)],m.deep);
-        c.poly(&[(z+2,y+h-3),(z+a/2,y+3),(z+a-2,y+h-3)],m.metal);
-        c.line(z+a/2,y+3,z+a/2+2,y+h-3,m.glow);
+fn native_spikes(out: &mut [u8], b: &Block, sector: usize) {
+    let (x, y, w, h) = block_px(b);
+    let m = STRATA[sector];
+    let mut c = Native::new(out);
+    for i in (0..w).step_by(29) {
+        let a = (w - i).min(29);
+        if a < 5 {
+            break;
+        }
+        let z = x + i;
+        c.poly(
+            &[(z, y + h - 2), (z + a / 2, y), (z + a - 1, y + h - 2)],
+            m.deep,
+        );
+        c.poly(
+            &[
+                (z + 2, y + h - 3),
+                (z + a / 2, y + 3),
+                (z + a - 2, y + h - 3),
+            ],
+            m.metal,
+        );
+        c.line(z + a / 2, y + 3, z + a / 2 + 2, y + h - 3, m.glow);
     }
-    c.rect(x,y+h-3,w,3,m.girder);
+    c.rect(x, y + h - 3, w, 3, m.girder);
 }
 
-fn native_gate(out:&mut [u8],x:i32,y:i32,open:bool,sector:usize,tick:usize){
-    let m=STRATA[sector];let mut c=Native::new(out);let (x,y)=(x*N,y*N);
-    c.rect(x-43,y-3,86,5,m.deep);
-    c.poly(&[(x-42,y),(x-42,y-82),(x-29,y-99),(x+29,y-99),(x+42,y-82),(x+42,y)],m.girder);
-    c.poly(&[(x-34,y-5),(x-34,y-78),(x-24,y-88),(x+24,y-88),(x+34,y-78),(x+34,y-5)],m.deep);
-    c.rect(x-25,y-98,50,3,m.metal);c.rect(x-23,y-94,46,2,m.edge);
-    for a in[-41,36]{for j in [17,39,69]{c.rect(x+a,y-j,5,5,m.deep);c.rect(x+a+1,y-j,2,2,m.metal);}}
-    if open{
-        c.ellipse(x,y-11,28,4,m.haze);
-        for i in 0..5{c.rect(x-25+i as i32*12,y-11-((tick+i*23)%74) as i32,2,3,m.glow);}
-    }else{
-        for i in 0..9{c.rect(x-30,y-81+i*8,60,6,m.wall);c.rect(x-30,y-81+i*8,60,1,m.edge);}
-        c.rect(x-5,y-49,10,9,m.metal);c.rect(x-2,y-46,4,5,m.deep);
+fn native_gate(out: &mut [u8], x: i32, y: i32, open: bool, sector: usize, tick: usize) {
+    let m = STRATA[sector];
+    let mut c = Native::new(out);
+    let (x, y) = (x * N, y * N);
+    c.rect(x - 43, y - 3, 86, 5, m.deep);
+    c.poly(
+        &[
+            (x - 42, y),
+            (x - 42, y - 82),
+            (x - 29, y - 99),
+            (x + 29, y - 99),
+            (x + 42, y - 82),
+            (x + 42, y),
+        ],
+        m.girder,
+    );
+    c.poly(
+        &[
+            (x - 34, y - 5),
+            (x - 34, y - 78),
+            (x - 24, y - 88),
+            (x + 24, y - 88),
+            (x + 34, y - 78),
+            (x + 34, y - 5),
+        ],
+        m.deep,
+    );
+    c.rect(x - 25, y - 98, 50, 3, m.metal);
+    c.rect(x - 23, y - 94, 46, 2, m.edge);
+    for a in [-41, 36] {
+        for j in [17, 39, 69] {
+            c.rect(x + a, y - j, 5, 5, m.deep);
+            c.rect(x + a + 1, y - j, 2, 2, m.metal);
+        }
     }
-    c.rect(x-40,y-3,80,2,m.metal);
+    if open {
+        c.ellipse(x, y - 11, 28, 4, m.haze);
+        for i in 0..5 {
+            c.rect(
+                x - 25 + i as i32 * 12,
+                y - 11 - ((tick + i * 23) % 74) as i32,
+                2,
+                3,
+                m.glow,
+            );
+        }
+    } else {
+        for i in 0..9 {
+            c.rect(x - 30, y - 81 + i * 8, 60, 6, m.wall);
+            c.rect(x - 30, y - 81 + i * 8, 60, 1, m.edge);
+        }
+        c.rect(x - 5, y - 49, 10, 9, m.metal);
+        c.rect(x - 2, y - 46, 4, 5, m.deep);
+    }
+    c.rect(x - 40, y - 3, 80, 2, m.metal);
 }
 
-fn native_drop(out:&mut [u8],x:i32,y:i32,tick:usize){
-    let mut c=Native::new(out);let(x,y)=(x*N,y*N-11-(tick%3) as i32);
-    c.poly(&[(x-2,y-11),(x+7,y-8),(x+11,y+2),(x+2,y+13),(x-9,y+8),(x-11,y-1)],0x1e2f42);
-    c.poly(&[(x-2,y-9),(x+6,y-6),(x+9,y+2),(x+1,y+11),(x-7,y+7),(x-9,y-1)],0x85d3bd);
-    c.line(x-2,y-8,x,y+10,0x4d8c8f);c.line(x-1,y-6,x+6,y+1,0xc0f3db);
+fn native_drop(out: &mut [u8], x: i32, y: i32, tick: usize) {
+    let mut c = Native::new(out);
+    let (x, y) = (x * N, y * N - 11 - (tick % 3) as i32);
+    c.poly(
+        &[
+            (x - 2, y - 11),
+            (x + 7, y - 8),
+            (x + 11, y + 2),
+            (x + 2, y + 13),
+            (x - 9, y + 8),
+            (x - 11, y - 1),
+        ],
+        0x1e2f42,
+    );
+    c.poly(
+        &[
+            (x - 2, y - 9),
+            (x + 6, y - 6),
+            (x + 9, y + 2),
+            (x + 1, y + 11),
+            (x - 7, y + 7),
+            (x - 9, y - 1),
+        ],
+        0x85d3bd,
+    );
+    c.line(x - 2, y - 8, x, y + 10, 0x4d8c8f);
+    c.line(x - 1, y - 6, x + 6, y + 1, 0xc0f3db);
 }
 
 struct Canvas<'a>(&'a mut [u8]);
 impl Canvas<'_> {
     fn p(&mut self, x: i32, y: i32, c: [u8; 3]) {
-        if !(0..W).contains(&x) || !(0..H).contains(&y) {
-            return;
-        }
-        let at = ((y * W + x) * 4) as usize;
-        self.0[at..at + 3].copy_from_slice(&c);
-        self.0[at + 3] = 255;
+        self.rect(x, y, 1, 1, c);
     }
     fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, c: [u8; 3]) {
-        for v in y.max(0)..(y + h).min(H) {
-            for u in x.max(0)..(x + w).min(W) {
-                self.p(u, v, c);
-            }
-        }
+        font::rect(self.0, x, y, w, h, rgb(c));
     }
     fn shade(&mut self, f: f32) {
         for p in self.0.chunks_exact_mut(4) {
@@ -280,17 +484,7 @@ impl Canvas<'_> {
         }
     }
     fn text(&mut self, s: &str, x: i32, y: i32, scale: i32, c: [u8; 3]) {
-        let mut u = x;
-        for ch in s.chars().flat_map(|ch| ch.to_uppercase()) {
-            for (j, m) in font::glyph(ch).into_iter().enumerate() {
-                for k in 0..5 {
-                    if m & (16 >> k) != 0 {
-                        self.rect(u + k * scale, y + j as i32 * scale, scale, scale, c);
-                    }
-                }
-            }
-            u += 6 * scale;
-        }
+        font::label(self.0, s, x, y, scale, rgb(c));
     }
     fn center(&mut self, s: &str, y: i32, scale: i32, c: [u8; 3]) {
         self.text(
@@ -338,6 +532,17 @@ impl Canvas<'_> {
         }
         self.rect(x + 4, y, w - 8, 1, [105, 83, 74]);
         self.rect(x + 4, y + h - 1, w - 8, 1, [105, 83, 74]);
+        if crate::hi_canvas::is_native(self.0) {
+            crate::font::seam(self.0, x, y, w, h, rgb(c), 0x554650);
+            for (u, v) in [
+                (x + 3, y + 3),
+                (x + w - 4, y + 3),
+                (x + 3, y + h - 4),
+                (x + w - 4, y + h - 4),
+            ] {
+                crate::font::bolt(self.0, u, v);
+            }
+        }
     }
     fn platform(&mut self, b: &Block, tiles: &[Texture; 2]) {
         let x = b.x as i32;
@@ -362,37 +567,75 @@ impl Canvas<'_> {
 }
 pub fn draw(pixels: &mut [u8], g: &Game, art: &ArtCache) {
     let s = g.room.sector.min(3);
-    pixels.copy_from_slice(&art.stage[s].2);
+    let native = crate::hi_canvas::is_native(pixels);
+    pixels.copy_from_slice(if native {
+        &art.native_stage[s]
+    } else {
+        &art.stage[s].2
+    });
     let mut c = Canvas(pixels);
-    c.tex(
-        &art.overlay[s][(g.total * 8.) as usize % 8],
-        0,
-        0,
-        false,
-        false,
-        (W, H),
-    );
+    if native {
+        let phase = (g.total * 21.) as i32;
+        let mut raster = Native::new(c.0);
+        for i in 0..41 {
+            let t = speck(i, s as i32, 172);
+            let x = (t as i32)
+                .wrapping_add(phase.wrapping_mul(1 + (t & 3) as i32))
+                .rem_euclid(W * N);
+            let y = 208 + (((t >> 12) as i32) - phase).rem_euclid(616);
+            let color = tone(STRATA[s].wall, STRATA[s].glow, 1 + (t & 1), 12);
+            raster.rect(x, y, 2 + (t & 1) as i32, 1, color);
+        }
+    } else {
+        c.tex(
+            &pixel::overlay(s, (g.total * 8.) as usize % 8),
+            0,
+            0,
+            false,
+            false,
+            (W, H),
+        );
+    }
     for b in &g.room.platforms {
-        c.platform(b, &art.tile[s]);
+        if native {
+            native_platform(c.0, b, s);
+        } else {
+            c.platform(b, &art.tile[s]);
+        }
     }
     for b in &g.room.hazards {
-        let t = art.art(Art::Spike, 0);
-        let x = b.x as i32;
-        let w = b.w as i32;
-        let y = H - (b.y + b.h) as i32;
-        for u in (0..w).step_by(t.0 as usize) {
-            c.tex(t, x + u, y, false, false, (w - u, 20));
+        if native {
+            native_spikes(c.0, b, s);
+        } else {
+            let t = art.art(Art::Spike, 0);
+            let x = b.x as i32;
+            let w = b.w as i32;
+            let y = H - (b.y + b.h) as i32;
+            for u in (0..w).step_by(t.0 as usize) {
+                c.tex(t, x + u, y, false, false, (w - u, 20));
+            }
         }
     }
     let anim = (g.clock * 11.) as usize;
     let (ex, ey) = g.room.exit;
-    c.object(
-        art.art(if g.gate { Art::DoorOpen } else { Art::Door }, anim),
-        ex,
-        ey,
-        false,
-        false,
-    );
+    if native {
+        native_gate(
+            c.0,
+            ex.round() as i32,
+            H - ey.round() as i32,
+            g.gate,
+            s,
+            anim,
+        );
+    } else {
+        c.object(
+            art.art(if g.gate { Art::DoorOpen } else { Art::Door }, anim),
+            ex,
+            ey,
+            false,
+            false,
+        );
+    }
     if g.mode == Mode::Play {
         door_tag(&mut c, g, ex, ey);
     }
@@ -406,7 +649,30 @@ pub fn draw(pixels: &mut [u8], g: &Game, art: &ArtCache) {
             EnemyKind::Boss => Art::Boss,
         };
         let eframe = if e.tell > 0.62 { 2 + (anim % 2) } else { anim };
-        c.object(art.art(t, eframe), e.x, e.y, e.face < 0., e.flash > 0.06);
+        if native {
+            let kind = match e.kind {
+                EnemyKind::Runner => 0,
+                EnemyKind::Hopper => 2,
+                EnemyKind::Turret => 1,
+                EnemyKind::Wasp => 5,
+                EnemyKind::Shield => 3,
+                EnemyKind::Boss => 4,
+            };
+            let y = H - e.y.round() as i32 - (e.height() * 0.49).round() as i32;
+            crate::bestiary_paint::draw(
+                c.0,
+                kind,
+                e.x.round() as i32,
+                y,
+                eframe as u32 * 7,
+                e.hp * 2 <= e.max_hp,
+                (e.tell * 15.) as u16,
+                0,
+                e.flash > 0.06,
+            );
+        } else {
+            c.object(art.art(t, eframe), e.x, e.y, e.face < 0., e.flash > 0.06);
+        }
         if e.tell > 0. && e.tell < 1. {
             let atx = e.x.round() as i32;
             let aty = H - (e.y + e.height() + 6.) as i32;
@@ -426,7 +692,11 @@ pub fn draw(pixels: &mut [u8], g: &Game, art: &ArtCache) {
         }
     }
     for p in &g.drops {
-        c.object(art.art(Art::Pickup, anim), p.x, p.y, false, false);
+        if native {
+            native_drop(c.0, p.x.round() as i32, H - p.y.round() as i32, anim);
+        } else {
+            c.object(art.art(Art::Pickup, anim), p.x, p.y, false, false);
+        }
     }
     for b in &g.bullets {
         let r = b.v.radius.ceil() as i32;
@@ -437,28 +707,50 @@ pub fn draw(pixels: &mut [u8], g: &Game, art: &ArtCache) {
         } else {
             WEAPONS[b.weapon].color
         };
-        if !b.v.mine {
-            c.line(
-                b.trail.0.round() as i32,
-                H - b.trail.1.round() as i32,
-                x,
-                y,
-                col,
+        if native {
+            let nx = x * N;
+            let ny = y * N;
+            let mut canvas = Native::new(c.0);
+            if !b.v.mine {
+                let (u, v) = (
+                    (b.trail.0 * N as f32).round() as i32,
+                    (H as f32 * N as f32 - b.trail.1 * N as f32).round() as i32,
+                );
+                canvas.line(u, v, nx, ny, rgb(col));
+                canvas.line(u, v + 1, nx, ny + 1, rgb(col));
+            }
+            canvas.ellipse(nx, ny, (r * N).max(3), (r * N * 3 / 4).max(2), rgb(col));
+            canvas.ellipse(
+                nx - 1,
+                ny - 1,
+                (r * N / 2).max(2),
+                (r * N / 3).max(2),
+                if b.hostile { 0xffe0ea } else { 0xfffed6 },
+            );
+        } else {
+            if !b.v.mine {
+                c.line(
+                    b.trail.0.round() as i32,
+                    H - b.trail.1.round() as i32,
+                    x,
+                    y,
+                    col,
+                );
+            }
+            c.rect(x - r, y - 1, r * 2 + 1, 3, col);
+            c.rect(x - 1, y - r, 3, r * 2 + 1, col);
+            c.rect(
+                x - 1,
+                y - 1,
+                2,
+                2,
+                if b.hostile {
+                    [255, 224, 234]
+                } else {
+                    [255, 254, 214]
+                },
             );
         }
-        c.rect(x - r, y - 1, r * 2 + 1, 3, col);
-        c.rect(x - 1, y - r, 3, r * 2 + 1, col);
-        c.rect(
-            x - 1,
-            y - 1,
-            2,
-            2,
-            if b.hostile {
-                [255, 224, 234]
-            } else {
-                [255, 254, 214]
-            },
-        );
     }
     for p in &g.sparks {
         if p.life > 0.05 {
@@ -491,22 +783,47 @@ pub fn draw(pixels: &mut [u8], g: &Game, art: &ArtCache) {
         } else {
             0
         };
-        c.object(art.art(Art::Player, f), p.x, p.y, p.face < 0., false);
+        if native {
+            crate::hi_actors::hero(
+                c.0,
+                p.x.round() as i32,
+                H - p.y.round() as i32 - 7,
+                (p.face, 0.),
+                f as u32 * 3,
+                p.dash > 0.,
+                p.inv > 0.,
+                false,
+            );
+        } else {
+            c.object(art.art(Art::Player, f), p.x, p.y, p.face < 0., false);
+        }
         let x = p.x.round() as i32;
         let y = H - p.y.round() as i32 - 10;
         let dir = p.face as i32;
         let muzzle = [10, 10, 13, 9, 12, 8, 11, 12, 14, 8, 13, 11][g.weapon % 12];
         let tint = WEAPONS[g.weapon].color;
-        // Deep outline and an unequal front/back silhouette imply a held tool,
-        // not an abstract muzzle particle. Direction follows the player sprite.
-        for u in 3..muzzle {
-            c.rect(x + u * dir, y - 2, 1, 5, [26, 22, 32]);
-            c.p(x + u * dir, y - 1, tint);
-            if u < 8 || matches!(g.weapon, 1 | 4 | 5) {
-                c.p(x + u * dir, y, tint);
+        if native {
+            crate::gun_texture::draw(
+                c.0,
+                g.weapon,
+                (x as f32 + p.face * 9., y as f32),
+                (p.face, 0.),
+                0.48,
+                anim as u32,
+                0,
+            );
+        } else {
+            // Deep outline and an unequal front/back silhouette imply a held tool,
+            // not an abstract muzzle particle. Direction follows the player sprite.
+            for u in 3..muzzle {
+                c.rect(x + u * dir, y - 2, 1, 5, [26, 22, 32]);
+                c.p(x + u * dir, y - 1, tint);
+                if u < 8 || matches!(g.weapon, 1 | 4 | 5) {
+                    c.p(x + u * dir, y, tint);
+                }
             }
+            c.p(x + 4 * dir, y + 3, [167, 114, 64]);
         }
-        c.p(x + 4 * dir, y + 3, [167, 114, 64]);
         if p.guard {
             c.line(
                 p.x as i32 - 8,
@@ -836,7 +1153,18 @@ fn fork(c: &mut Canvas, g: &Game, art: &ArtCache) {
             if selected { Art::DoorOpen } else { Art::Door },
             (g.total * 10.) as usize,
         );
-        c.tex(door, 313, y + 3, false, false, (24, 28));
+        if crate::hi_canvas::is_native(c.0) {
+            native_gate(
+                c.0,
+                324,
+                y + 29,
+                selected,
+                g.room.sector.min(3),
+                (g.total * 10.) as usize,
+            );
+        } else {
+            c.tex(door, 313, y + 3, false, false, (24, 28));
+        }
         c.rect(316, y + 31, 17, 1, col);
     }
     c.center("↑↓ ВЫБОР / ENTER ВОЙТИ / 1-3 / ESC НАЗАД", 185, 1, TEAL);
@@ -864,13 +1192,26 @@ fn transit(c: &mut Canvas, g: &Game, art: &ArtCache) {
     c.rect(93, 128, (198. * p) as i32, 3, col);
     c.center(route_name(g.target_route), 80, 2, LIGHT);
     c.center("ПЕРЕХОД", 99, 1, col);
-    c.object(
-        art.art(Art::Player, (p * 16.) as usize),
-        94. + 193. * p,
-        (H - 127) as f32,
-        false,
-        false,
-    );
+    if crate::hi_canvas::is_native(c.0) {
+        crate::hi_actors::hero(
+            c.0,
+            (94. + 193. * p).round() as i32,
+            120,
+            (1., 0.),
+            (p * 48.) as u32,
+            false,
+            false,
+            false,
+        );
+    } else {
+        c.object(
+            art.art(Art::Player, (p * 16.) as usize),
+            94. + 193. * p,
+            (H - 127) as f32,
+            false,
+            false,
+        );
+    }
 }
 
 #[cfg(test)]

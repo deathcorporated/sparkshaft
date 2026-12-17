@@ -152,7 +152,7 @@ fn main() {
             } else {
                 Some(Window {
                     title: "Искрошахта / Искры вместо таблиц".into(),
-                    resolution: WindowResolution::new(1152, 648),
+                    resolution: WindowResolution::new(1536, 864),
                     resizable: false,
                     ..default()
                 })
@@ -191,8 +191,8 @@ fn main() {
 fn setup(mut cmd: Commands, mut images: ResMut<Assets<Image>>, play: Res<Play>) {
     let texture = images.add(Image::new_fill(
         Extent3d {
-            width: 384,
-            height: 216,
+            width: hi_canvas::WIDTH as u32,
+            height: hi_canvas::HEIGHT as u32,
             depth_or_array_layers: 1,
         },
         TextureDimension::D2,
@@ -200,7 +200,11 @@ fn setup(mut cmd: Commands, mut images: ResMut<Assets<Image>>, play: Res<Play>) 
         TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::default(),
     ));
-    cmd.spawn(Sprite::from_image(texture.clone()));
+    cmd.spawn(Sprite {
+        image: texture.clone(),
+        custom_size: Some(Vec2::new(384., 216.)),
+        ..default()
+    });
     let camera = cmd
         .spawn((
             Camera2d,
@@ -214,7 +218,12 @@ fn setup(mut cmd: Commands, mut images: ResMut<Assets<Image>>, play: Res<Play>) 
         ))
         .id();
     let target = if play.smoke {
-        let mut i = Image::new_target_texture(1152, 648, TextureFormat::Rgba8UnormSrgb, None);
+        let mut i = Image::new_target_texture(
+            hi_canvas::WIDTH as u32,
+            hi_canvas::HEIGHT as u32,
+            TextureFormat::Rgba8UnormSrgb,
+            None,
+        );
         i.texture_descriptor.usage |= TextureUsages::COPY_SRC;
         let h = images.add(i);
         cmd.entity(camera)
