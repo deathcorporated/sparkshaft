@@ -203,6 +203,7 @@ pub struct Run {
     pub show_target: bool,
     pub auto_aim: bool,
     pub aim_target: Option<usize>,
+    spell_lock: Option<(usize, u8, f32)>,
     aim_manual: (f32, f32),
     pub enemies: Vec<Enemy>,
     pub shots: Vec<Shot>,
@@ -296,6 +297,7 @@ impl Run {
             show_target: true,
             auto_aim: false,
             aim_target: None,
+            spell_lock: None,
             aim_manual: (0., -1.),
             enemies: vec![],
             shots: vec![],
@@ -457,6 +459,7 @@ impl Run {
         self.aim = (0., -1.);
         self.aim_manual = self.aim;
         self.aim_target = None;
+        self.spell_lock = None;
         self.dodge = 0;
         self.invuln = 0;
         self.shot_cd = 0;
@@ -582,6 +585,7 @@ impl Run {
             Mode::Fight => {
                 if i.escape {
                     self.aim_target = None;
+                    self.spell_lock = None;
                     self.paused = Mode::Fight;
                     self.mode = Mode::Pause;
                     return;
@@ -601,6 +605,7 @@ impl Run {
                     if self.contract.is_some() || self.trial.is_some() {
                         self.mode = Mode::Won;
                         self.aim_target = None;
+                        self.spell_lock = None;
                         return;
                     }
                     let depth = self.room + 1;
@@ -744,6 +749,7 @@ impl Run {
         }
         if self.mode != Mode::Fight {
             self.aim_target = None;
+            self.spell_lock = None;
         }
         if self.mode != Mode::Pause {
             self.effects.retain_mut(|fx| {
@@ -982,8 +988,7 @@ impl Run {
                 }
             }
             1 => {
-                let mut nearest = None;
-                for (i, e) in self.enemies.iter_mut().enumerate() {
+                for e in &mut self.enemies {
                     let d = dist2(e.x - x, e.y - y);
                     if e.hp <= 0
                         || d > 128. * 128.
@@ -992,16 +997,10 @@ impl Run {
                         continue;
                     }
                     e.marked = e.marked.max(160);
-                    if nearest.is_none_or(|(_, best)| d < best) {
-                        nearest = Some((i, d));
-                    }
                 }
-                let aim = nearest
-                    .map(|(i, _)| unit(self.enemies[i].x - x, self.enemies[i].y - y))
-                    .unwrap_or(self.aim);
                 let mut beam = s;
                 beam.pierce = beam.pierce.saturating_add(2);
-                self.friendly(x, y, aim, beam, false, false, 2);
+                self.friendly(x, y, self.aim, beam, false, false, 2);
                 self.effect(x, y, 16., 24, 2);
             }
             2 => {
@@ -1222,48 +1221,61 @@ impl Run {
         }
     }
 
-    /// Reach used only to pick a target; spell/gun physics are untouched.
-    fn assist_reach(&self, i: Input) -> f32 {
-        let mut reach: f32 = 0.;
-        if i.fire {
-            reach = if self.weapon == 1 { 149. } else { 218. };
-        }
-        if let Some(slot) = i.spell
-            && self.spell_cooldown.get(slot) == Some(&0)
-            && self
+    pub(super) fn spell_assist_reach(&self, slot: usize) -> f32 {
+        if self.spell_cooldown.get(slot) != Some(&0)
+            || !self
                 .spell_cost(slot)
                 .is_some_and(|cost| self.stamina >= cost)
         {
-            if let Some(book) = self.spellbook {
-                if let Some(s) = book
-                    .get(slot)
-                    .copied()
-                    .flatten()
-                    .and_then(crate::magic_catalog::spell)
-                {
-                    use crate::magic_catalog::Effect::*;
-                    let directed = |fx| {
-                        matches!(
-                            fx,
-                            Burst | Burn | Chill | Freeze | Drain | Mark | Pull | Echo
-                        )
-                    };
-                    if directed(s.primary) || directed(s.secondary) {
-                        let r = s.radius * if self.magic_mastery >= 2 { 1.15 } else { 1. };
-                        reach = reach.max(
-                            if matches!(s.primary, Echo) || matches!(s.secondary, Echo) {
-                                155.
-                            } else {
-                                (r + (r * 0.095).clamp(2.5, 6.) * 12.).min(175.)
-                            },
-                        );
-                    }
+            return 0.;
+        }
+        if let Some(book) = self.spellbook {
+            if let Some(s) = book
+                .get(slot)
+                .copied()
+                .flatten()
+                .and_then(crate::magic_catalog::spell)
+            {
+                use crate::magic_catalog::Effect::*;
+                let directed = |f| {
+                    matches!(
+                        f,
+                        Burst | Burn | Chill | Freeze | Drain | Mark | Pull | Echo
+                    )
+                };
+                if matches!(s.primary, Echo) || matches!(s.secondary, Echo) {
+                    return 155.;
                 }
-            } else if (1..=3).contains(&slot) {
-                reach = reach.max(135.);
+                if directed(s.primary) || directed(s.secondary) {
+                    let r = s.radius * if self.magic_mastery >= 2 { 1.15 } else { 1. };
+                    return r.clamp(16., 105.) + (r * 0.095).clamp(2.5, 6.) * 12.;
+                }
+            }
+        } else {
+            return match slot {
+                1 => 128.,
+                2 => 135.,
+                3 => 109.,
+                _ => 0.,
+            };
+        }
+        0.
+    }
+
+    fn assist_reach(&self, i: Input) -> f32 {
+        if let Some(slot) = i.spell {
+            let reach = self.spell_assist_reach(slot);
+            if reach > 0.
+                && (0..self.enemies.len()).any(|n| self.assist_distance(n, reach).is_some())
+            {
+                return reach;
             }
         }
-        reach
+        if i.fire {
+            if self.weapon == 1 { 149. } else { 218. }
+        } else {
+            0.
+        }
     }
 
     fn assist_distance(&self, n: usize, reach: f32) -> Option<f32> {
@@ -1276,6 +1288,16 @@ impl Run {
             && d <= reach * reach
             && line_clear(&self.layout.cover, (self.px, self.py), (e.x, e.y)))
         .then_some(d)
+    }
+
+    pub fn display_aim_target(&self) -> Option<usize> {
+        if !self.auto_aim {
+            return None;
+        }
+        self.aim_target.or_else(|| {
+            let (n, _, reach) = self.spell_lock?;
+            self.assist_distance(n, reach).map(|_| n)
+        })
     }
 
     fn aim_assist_step(&mut self, i: Input, pointing: (f32, f32)) -> f32 {
@@ -1425,6 +1447,12 @@ impl Run {
             self.dodge_footprints[1] = Some((self.px, self.py));
         }
 
+        self.spell_lock = if !self.auto_aim || pointing != (0., 0.) {
+            None
+        } else {
+            self.spell_lock
+                .and_then(|(n, ticks, reach)| (ticks > 1).then(|| (n, ticks - 1, reach)))
+        };
         let assist_reach = self.aim_assist_step(i, pointing);
 
         if let Some(slot) = i.spell {
@@ -1432,8 +1460,20 @@ impl Run {
             let refund = self
                 .spell_cost(slot)
                 .map_or(0., |cost| (cost * 0.55).min(12.));
+            let spell_reach = self.spell_assist_reach(slot);
+            let spell_target = self
+                .aim_target
+                .filter(|&n| spell_reach > 0. && self.assist_distance(n, spell_reach).is_some());
+            let weapon_aim = self.aim;
+            if spell_target.is_none() {
+                self.aim = self.aim_manual;
+            }
             self.cast(slot, s);
+            self.aim = weapon_aim;
             if old == Some(0) && self.spell_cooldown.get(slot).is_some_and(|c| *c > 0) {
+                if let Some(n) = spell_target {
+                    self.spell_lock = Some((n, 12, spell_reach));
+                }
                 if relics & 4 != 0 {
                     self.relic_spell_spark = true;
                 }
@@ -2643,6 +2683,7 @@ mod aim_assist_tests {
     #[test]
     fn aimed_spell_uses_assist_but_locked_or_utility_spell_does_not() {
         let mut r = angled_room();
+        r.enemies[0].hp = 40;
         r.set_spellbook([None; 5]);
         r.step(Input {
             spell: Some(0),
@@ -2661,5 +2702,67 @@ mod aim_assist_tests {
             ..Default::default()
         });
         assert_eq!(r.aim_target, None);
+    }
+    #[test]
+    fn book_cast_focuses_each_hotbar_slot_on_near_enemy() {
+        for slot in 0..5 {
+            let mut r = angled_room();
+            let target = (r.px + 12., r.py - 8.);
+            r.enemies[0].hp = 40;
+            (r.enemies[0].x, r.enemies[0].y) = target;
+            let mut book = [None; 5];
+            book[slot] = Some(0);
+            r.set_spellbook(book);
+            r.step(Input {
+                spell: Some(slot),
+                ..Input::default()
+            });
+            assert!(
+                r.effects
+                    .iter()
+                    .any(|e| (e.x - target.0).abs() < 0.01 && (e.y - target.1).abs() < 0.01)
+            );
+            assert_eq!(r.display_aim_target(), Some(0));
+            r.step(Input::default());
+            assert_eq!(r.display_aim_target(), Some(0));
+            r.step(Input {
+                ax: -1,
+                ..Input::default()
+            });
+            assert_eq!(r.display_aim_target(), None);
+        }
+    }
+
+    #[test]
+    fn actual_aoe_uses_manual_or_falls_back_without_a_visible_lock() {
+        for mode in 0..3 {
+            let mut r = angled_room();
+            r.set_spellbook([Some(0), None, None, None, None]);
+            r.aim_manual = (-1., 0.);
+            let origin = (r.px, r.py);
+            r.enemies[1].hp = 0;
+            if mode == 1 {
+                r.auto_aim = false;
+            }
+            if mode == 2 {
+                r.layout.cover.push(Rect {
+                    x: 209,
+                    y: 155,
+                    w: 20,
+                    h: 21,
+                });
+            }
+            r.step(Input {
+                spell: Some(0),
+                ax: if mode == 0 { -1 } else { 0 },
+                ..Input::default()
+            });
+            assert_eq!(r.display_aim_target(), None);
+            assert!(
+                r.effects
+                    .iter()
+                    .any(|e| e.x < origin.0 - 20. && (e.y - origin.1).abs() < 0.01)
+            );
+        }
     }
 }

@@ -1464,7 +1464,7 @@ fn aim_brackets(c: &mut Canvas<'_>, r: &Run) {
         return;
     }
     let Some(e) = r
-        .aim_target
+        .display_aim_target()
         .and_then(|i| r.enemies.get(i))
         .filter(|e| e.hp > 0)
     else {

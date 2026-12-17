@@ -115,27 +115,40 @@ impl Run {
         if self.spell_cooldown[slot] > 0 || self.stamina < cost {
             return;
         }
+        let reach = self.spell_assist_reach(slot);
+        let o = (self.px, self.py);
+        let lock = self
+            .aim_target
+            .filter(|&n| reach > 0. && self.assist_distance(n, reach).is_some())
+            .map(|n| (self.enemies[n].x, self.enemies[n].y));
+        let gun_aim = self.aim;
+        self.aim = lock.map_or(self.aim_manual, |(x, y)| unit(x - o.0, y - o.1));
         self.stamina -= cost;
         self.stamina_delay = self.stamina_delay.max(38);
         self.spell_cooldown[slot] = self.discount_cooldown(spec.cooldown);
         let radius = spec.radius * if self.magic_mastery >= 2 { 1.15 } else { 1. };
         let power = f32::from(spec.potency);
-        let o = (self.px, self.py);
-        let target = self.magic_focus(radius);
-        self.magic_effect(spec.primary, o, target, radius, power, s);
-        if spec.secondary != Magic::None {
+        let target = self.magic_focus(radius, lock);
+        for fx in [spec.primary, spec.secondary] {
+            let aimed = self.aim;
+            if fx == Magic::Blink {
+                self.aim = self.aim_manual;
+            }
             let at = (self.px, self.py);
-            self.magic_effect(spec.secondary, at, target, radius, power, s);
+            self.magic_effect(fx, at, target, radius, power, s);
+            self.aim = aimed;
         }
+        self.aim = gun_aim;
     }
 
-    fn magic_focus(&self, r: f32) -> (f32, f32) {
+    fn magic_focus(&self, r: f32, lock: Option<(f32, f32)>) -> (f32, f32) {
         let (x, y) = (self.px, self.py);
         let mut target = (x, y);
         // Keep a placed effect on this side of a wall, not in it. Aimed
         // range is distinct from the area radius and capped at a room's scale.
+        let limit = lock.map_or(f32::INFINITY, |(tx, ty)| (tx - x).hypot(ty - y));
         for n in 1..=12 {
-            let d = n as f32 * (r * 0.095).clamp(2.5, 6.0);
+            let d = (n as f32 * (r * 0.095).clamp(2.5, 6.0)).min(limit);
             let xy = (x + self.aim.0 * d, y + self.aim.1 * d);
             if blocked(&self.layout.cover, xy.0, xy.1, 2.)
                 || !line_clear(&self.layout.cover, target, xy)
@@ -143,6 +156,9 @@ impl Run {
                 break;
             }
             target = xy;
+            if d == limit {
+                break;
+            }
         }
         target
     }
