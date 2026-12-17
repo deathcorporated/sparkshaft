@@ -36,6 +36,14 @@ fn motion_name(motion: Motion) -> &'static str {
         Motion::Fracture => "СКОЛ",
         Motion::Skim => "ВДОЛЬ ГРАНИ",
         Motion::Glider => "ПЛАНЁР",
+        Motion::Brace => "ЩИТОК",
+        Motion::Signal => "ПО СИГНАЛУ",
+        Motion::Guide => "ВЕДЕНИЕ",
+        Motion::Intercept => "ПЕРЕХВАТ",
+        Motion::Seam => "НАСЕЧКА",
+        Motion::Lantern => "КАПСУЛА",
+        Motion::Relay => "ПЕРЕВОД",
+        Motion::Jam => "СБИВАЕТ ЗАМАХ",
     }
 }
 

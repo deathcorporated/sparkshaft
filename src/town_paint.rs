@@ -752,6 +752,14 @@ fn arsenal(c: &mut Canvas<'_>, h: &Town) {
             Fracture => 0xc2ebf5,
             Skim => 0x87c9c2,
             Glider => 0xaca6e9,
+            Brace => 0x81d9da,
+            Signal => 0xeeb176,
+            Guide => 0x90d0a7,
+            Intercept => 0x83bfed,
+            Seam => 0xed94bc,
+            Lantern => 0xeae3ab,
+            Relay => 0xbb98ed,
+            Jam => 0xe59585,
         };
         let x = 237 + i32::from(ray.delay).min(24) * 4;
         let y = 154 + (ray.angle * 5.0).round().clamp(-4., 4.) as i32;

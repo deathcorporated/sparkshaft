@@ -38,6 +38,14 @@ pub enum Motion {
     Skim,
     /// Loses forward speed and arcs down in screen-space, without chasing a target.
     Glider,
+    Brace,
+    Signal,
+    Guide,
+    Intercept,
+    Seam,
+    Lantern,
+    Relay,
+    Jam,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -102,7 +110,7 @@ pub fn encode_slot(id: Option<GunId>) -> String {
     id.map_or_else(|| "-".into(), |id| id.to_string())
 }
 
-pub const GUNS: [GunSpec; 38] = [
+pub const GUNS: [GunSpec; 46] = [
     gun!("ИМПУЛЬС","Быстрый прямой одиночный выстрел.",0,0,13;
         ray(0.,0,Normal,1.0)),
     gun!("ВЕЕР","Прямой заряд и два боковых луча.",0,1,18;
@@ -189,6 +197,23 @@ pub const GUNS: [GunSpec; 38] = [
         ray(0.,0,Skim,1.01)),
     gun!("ПАРУС","Заряды замедляются и спускаются по дуге без самонаведения.",41,2,36;
         ray(-0.34,0,Glider,0.96),ray(-0.51,8,Glider,1.12)),
+    // Wave B: deploy, command and support. IDs are appended, never recycled.
+    gun!("КОНТРФОРС","В упор к укрытию ставит щиток на одну пулю.",9,0,27;
+        ray(0.,0,Brace,0.94)),
+    gun!("СИГНАЛЬЩИК","Ставит заряд. После перезарядки снова нажми огонь.",13,2,34;
+        ray(0.,0,Signal,0.88)),
+    gun!("ШТУРВАЛ","Держи огонь и веди заряд стрелками. Отпустил — летит прямо.",17,0,28;
+        ray(0.,0,Guide,0.95)),
+    gun!("ПРОТИВОФАЗА","Перехватывает одну встречную вражескую пулю.",22,0,26;
+        ray(0.,0,Intercept,1.06)),
+    gun!("ЧЕРТИЛКА","Насечка усиливает один следующий удар ближнего оружия.",27,1,28;
+        ray(0.,0,Seam,1.05)),
+    gun!("ЗАПАСНОЙ СВЕТ","Оставляет одну подбираемую капсулу выносливости за комнату.",31,0,30;
+        ray(0.,0,Lantern,0.88)),
+    gun!("ПЕРЕКЛЮЧАТЕЛЬ","После попадания уводит заряд к другой видимой отмеченной цели.",36,1,30;
+        ray(0.,0,Relay,0.97)),
+    gun!("ГЛУШАК","Сбивает настоящий замах обычного врага, но не босса.",40,0,31;
+        ray(0.,0,Jam,1.09)),
 ];
 
 #[cfg(test)]
@@ -222,7 +247,7 @@ mod tests {
             if i < 3 {
                 assert_eq!(spec.unlock, 0);
                 assert_eq!(spec.chassis, i);
-            } else if i != LEGACY_GUN_COUNT {
+            } else if i != LEGACY_GUN_COUNT && i != 38 {
                 assert!(spec.unlock > GUNS[i - 1].unlock);
             }
         }

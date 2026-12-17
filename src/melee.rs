@@ -404,6 +404,7 @@ impl Run {
                     from: (old_pos.0 as i32, old_pos.1 as i32),
                 });
             }
+            self.wave_b_consume_seam(n);
             if let Some(stamp) = s.pair {
                 use crate::synergy::EventKind::*;
                 let observed = match s.id {

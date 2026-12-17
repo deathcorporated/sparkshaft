@@ -44,6 +44,8 @@ pub mod inventory_arena;
 pub mod mech;
 #[path = "ranged_wave_a.rs"]
 mod ranged_wave_a;
+#[path = "ranged_wave_b.rs"]
+pub mod ranged_wave_b;
 #[path = "side_contour.rs"]
 pub mod side_contour;
 #[path = "weapon_profiles.rs"]
@@ -216,6 +218,7 @@ pub struct Run {
     pub melee_active: bool,
     melee_second_selected: bool,
     battle_pairs: weapon_profiles::BattlePairs,
+    ranged_b: ranged_wave_b::Kit,
     pub room: usize,
     pub route: u8,
     pub layout: Layout,
@@ -337,6 +340,7 @@ impl Run {
             melee_active: false,
             melee_second_selected: false,
             battle_pairs: Default::default(),
+            ranged_b: Default::default(),
             contour: Default::default(),
             wave_a: Default::default(),
             extra_guardians: Default::default(),
@@ -540,6 +544,7 @@ impl Run {
         self.extra_guardians = Default::default();
         self.melee = Default::default();
         self.pair_room();
+        self.ranged_b = Default::default();
         self.aim_target = None;
         self.spell_lock = None;
         self.dodge = 0;
@@ -1645,10 +1650,14 @@ impl Run {
             }
         }
         let melee = self.melee_frame(self.active_melee_tool(), i);
-        if !melee && i.fire && self.shot_cd == 0 && self.dodge == 0 {
+        self.wave_b_tick(i, melee);
+        let gun_id = self.active_gun_id();
+        if !melee && i.fire && self.shot_cd == 0 && self.dodge == 0 && self.wave_b_can_fire(gun_id)
+        {
             self.attack_count = self.attack_count.saturating_add(1);
-            let gun_id = self.active_gun_id();
-            self.shoot(self.aim, s, false, gun_id);
+            if !self.wave_b_signal(gun_id) {
+                self.shoot(self.aim, s, false, gun_id);
+            }
             if std::mem::take(&mut self.hero_switch_echo) && self.hero.signature(5) {
                 // Add one side ray, without replacing the newly selected gun's
                 // real volley or recursively triggering another echo.
@@ -1686,7 +1695,11 @@ impl Run {
                         dir: rotate(self.aim, ray.angle + 0.12),
                         stats: s,
                         frame: spec.chassis,
-                        motion: ray.motion,
+                        motion: if ranged_wave_b::controlled(ray.motion) {
+                            Motion::Normal
+                        } else {
+                            ray.motion
+                        },
                         speed: 5.2 * ray.speed,
                         subshot: true,
                         echo: false,
@@ -1922,6 +1935,11 @@ impl Run {
         if inside_cover(&self.layout.cover, x, y, 0.) {
             return;
         }
+        let motion = if echo && ranged_wave_b::controlled(motion) {
+            Motion::Normal
+        } else {
+            motion
+        };
         let age = match motion {
             Motion::Return => 104,
             Motion::Stall => 85,
@@ -1966,12 +1984,13 @@ impl Run {
             frame,
             motion,
             stats: Some(s),
-            ghost: echo
-                || matches!(motion, Motion::Ghost)
-                || (s.phase
-                    && self.attack_count
-                        % u32::from(8 - s.level(crate::delve_build::Effect::Phase).min(6))
-                        == 0),
+            ghost: !ranged_wave_b::controlled(motion)
+                && (echo
+                    || matches!(motion, Motion::Ghost)
+                    || (s.phase
+                        && self.attack_count
+                            % u32::from(8 - s.level(crate::delve_build::Effect::Phase).min(6))
+                            == 0)),
             origin: (x, y),
             speed,
             elapsed: 0,
@@ -2181,6 +2200,7 @@ impl Run {
             return true;
         }
         p.elapsed = p.elapsed.saturating_add(1);
+        self.wave_b_guide(p);
         if let Some(v) = ranged_wave_a::velocity(p) {
             (p.vx, p.vy) = v;
             return true;
@@ -2259,6 +2279,7 @@ impl Run {
 
     fn move_shots(&mut self, s: Stats) {
         let mut existing = std::mem::take(&mut self.shots);
+        self.wave_b_intercepts(&mut existing);
         let mut kept = Vec::with_capacity(existing.len());
         for mut p in existing.drain(..) {
             if p.age == 0 {
@@ -2271,6 +2292,9 @@ impl Run {
             }
             if !p.hostile && p.motion == Motion::TimedPulse && p.elapsed == 11 {
                 self.area(p.x, p.y, 18., 2, None);
+                continue;
+            }
+            if self.wave_b_plant(&p) {
                 continue;
             }
             if self.expedition_projectile(&mut p) {
@@ -2288,6 +2312,9 @@ impl Run {
                 && !cy;
             if wall_x || wall_y || cx || cy || corner {
                 if !p.hostile && !wall_x && !wall_y && (cx || cy || corner) {
+                    if self.wave_b_cover(&p) {
+                        continue;
+                    }
                     match p.motion {
                         Motion::FaultPulse => {
                             self.area(p.x, p.y, 21., 2, None);
@@ -2348,6 +2375,9 @@ impl Run {
                 p.y = py;
             }
             if p.hostile {
+                if self.wave_b_block(&p) {
+                    continue;
+                }
                 if dist2(p.x - self.px, p.y - self.py) <= 7. * 7. {
                     self.hurt();
                     continue;
@@ -2360,7 +2390,12 @@ impl Run {
                     .then_some(n)
                 });
                 if let Some(n) = hit {
+                    let before = self.enemies[n].hp;
                     self.impact(&p, n, s);
+                    if before > self.enemies[n].hp && self.wave_b_hit(&mut p, n) {
+                        kept.push(p);
+                        continue;
+                    }
                     if matches!(p.motion, Motion::Burst) && p.hit_mask == 0 {
                         self.projectile_burst(&p, s, Some(n));
                     }
