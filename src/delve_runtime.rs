@@ -506,6 +506,7 @@ fn resolve_case(p: &mut ArenaPlay) -> bool {
             _ => unreachable!("non-resource cache reward"),
         }
     };
+    p.run.field_notice = 0; // The cache receipt supersedes any earlier spare-weapon notice.
     p.loot_toast = Some(Toast::new(&p.run, item, outcome, p.options.reduced));
     if received {
         p.run.case_taken = true;

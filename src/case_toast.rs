@@ -146,7 +146,7 @@ impl Item {
         match self {
             Self::Spell(_) => "ЗАКЛИНАНИЕ",
             Self::Gun(_) => "ОРУЖИЕ",
-            Self::Blueprint(_) => "РЕДКИЙ ЧЕРТЁЖ",
+            Self::Blueprint(_) => "ЧЕРТЁЖ",
             Self::Coupler => "УЛУЧШЕНИЕ",
             Self::Health(_) => "ЛЕЧЕНИЕ",
             Self::Tokens(_) => "ПРИПАСЫ",
