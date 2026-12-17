@@ -102,7 +102,7 @@ impl Item {
             Self::Blueprint(_) => Icon::Blueprint,
             Self::Coupler => Icon::UpgradeKit,
             Self::Experience(_) => Icon::Stamina,
-            Self::Health(_) => Icon::Medkit,
+            Self::Health(_) => Icon::Supplies,
             Self::Tokens(_) => Icon::Coin,
         }
     }

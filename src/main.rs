@@ -152,7 +152,7 @@ fn main() {
             } else {
                 Some(Window {
                     title: "Искрошахта / Искры вместо таблиц".into(),
-                    resolution: WindowResolution::new(1536, 864),
+                    resolution: WindowResolution::new(1152, 648),
                     resizable: false,
                     ..default()
                 })
@@ -172,6 +172,7 @@ fn main() {
             )));
     } else {
         app.add_plugins(plugins);
+        app.add_systems(Update, delve_runtime::choose_pixel_window);
     }
     app.insert_resource(Play {
         g: game,

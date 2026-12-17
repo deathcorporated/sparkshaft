@@ -2,6 +2,14 @@
 pub const SCALE: i32 = 4;
 pub const WIDTH: usize = 384 * SCALE as usize;
 pub const HEIGHT: usize = 216 * SCALE as usize;
+/// Keep a margin for window decorations and use an integer reduction
+/// of the game plane on displays smaller than the native artwork.
+pub fn fit_window(width: u32, height: u32) -> (u32, u32) {
+    let scale = (width.saturating_sub(24) / 384)
+        .min(height.saturating_sub(72) / 216)
+        .clamp(1, SCALE as u32);
+    (384 * scale, 216 * scale)
+}
 pub fn is_native(out: &[u8]) -> bool {
     out.len() == WIDTH * HEIGHT * 4
 }
@@ -91,6 +99,12 @@ impl<'a> Canvas<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn native_and_small_monitors_have_known_window_sizes() {
+        assert_eq!(fit_window(1920, 1080), (1536, 864));
+        assert_eq!(fit_window(1366, 768), (1152, 648));
+        assert_eq!(fit_window(800, 600), (768, 432));
+    }
     #[test]
     fn native_canvas_can_put_and_clip_single_physical_pixels() {
         let mut frame = vec![0; WIDTH * HEIGHT * 4];

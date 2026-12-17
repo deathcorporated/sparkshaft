@@ -1012,7 +1012,7 @@ pub fn run(args: &[String]) {
     app.run();
 }
 
-fn choose_pixel_window(
+pub(crate) fn choose_pixel_window(
     monitors: Query<&Monitor, With<PrimaryMonitor>>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     mut chosen: Local<bool>,
@@ -1026,12 +1026,8 @@ fn choose_pixel_window(
     if window.mode != WindowMode::Windowed {
         return;
     }
-    let scale = (monitor.physical_width.saturating_sub(24) / 384)
-        .min(monitor.physical_height.saturating_sub(72) / 216)
-        .clamp(1, hi_canvas::SCALE as u32);
-    window
-        .resolution
-        .set_physical_resolution(384 * scale, 216 * scale);
+    let (w, h) = hi_canvas::fit_window(monitor.physical_width, monitor.physical_height);
+    window.resolution.set_physical_resolution(w, h);
     *chosen = true;
 }
 
