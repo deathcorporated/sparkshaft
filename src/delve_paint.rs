@@ -2,7 +2,7 @@
 //! Hardware-inspired pixel readout and top-down mining chambers.
 use crate::font;
 use sparkshaft::{
-    delve::{Mode, Run, SPELL_COOLDOWNS, SPELL_COST, SPELL_DESC, SPELL_NAMES, WEAPON_NAMES},
+    delve::{Mode, Run, SPELL_DESC, SPELL_NAMES, WEAPON_NAMES},
     delve_build::{CHIP_COUNT, CHIPS, RANKS},
     delve_layout::{self, Rect},
 };
@@ -428,7 +428,11 @@ fn hud(c: &mut Canvas<'_>, r: &Run) {
     let room_text = if r.endless_floor > 0 {
         format!("Э{:04}", r.endless_floor.min(9999))
     } else if let Some(i) = r.trial {
-        format!("СТРАЖ {}", i + 1)
+        if i >= 7 {
+            format!("УРОК {}", i - 6)
+        } else {
+            format!("СТРАЖ {}", i + 1)
+        }
     } else if r.contract.is_some() {
         "КОНТР.".into()
     } else {
@@ -613,7 +617,7 @@ fn workshop(c: &mut Canvas<'_>, r: &Run) {
         c.center("СТРЕЛКИ · ENTER СОБРАТЬ · F НАЗАД", 192, 179, 1, GOLD);
     }
 }
-fn smith(c: &mut Canvas<'_>, r: &Run) {
+fn smith(c: &mut Canvas<'_>, r: &Run, reduced: bool) {
     if r.atelier || r.master_menu {
         workshop(c, r);
         return;
@@ -635,7 +639,19 @@ fn smith(c: &mut Canvas<'_>, r: &Run) {
         PAPER,
     );
     c.r(145, 82, 1, 86, 0x76504d);
-    crate::forge_bench_art::draw(c.0, 82, 122, remaining, r.tick, r.bench_burst);
+    let pulse = if reduced && r.bench_burst > 0 {
+        if r.bench_burst > 35 { 45 } else { 23 }
+    } else {
+        r.bench_burst
+    };
+    crate::forge_bench_art::draw(
+        c.0,
+        82,
+        122,
+        remaining,
+        if reduced { 0 } else { r.tick },
+        pulse,
+    );
     if r.bench_burst > 0 {
         c.t(
             if r.bench_burst > 35 {
@@ -829,9 +845,9 @@ fn draft(c: &mut Canvas<'_>, r: &Run) {
         progress_marks(c, r);
     }
 }
-fn forks(c: &mut Canvas<'_>, r: &Run) {
+fn forks(c: &mut Canvas<'_>, r: &Run, reduced: bool) {
     if r.bench_ui {
-        smith(c, r);
+        smith(c, r, reduced);
         return;
     }
     c.dim();
@@ -968,6 +984,9 @@ fn contract(c: &mut Canvas<'_>, r: &Run, mode: &Mode) {
         ICE,
     );
     c.center(f, 192, 149, 1, PAPER);
+    if *mode == Mode::Pause {
+        c.center("O / F10 НАСТРОЙКИ", 192, 161, 1, GOLD);
+    }
     if *mode == Mode::Won && r.is_campaign() {
         c.wrap(sparkshaft::endless::story_at(48), 50, 121, 47, 3, ICE);
     }
@@ -994,7 +1013,8 @@ fn title(c: &mut Canvas<'_>, r: &Run) {
     c.r(48, 112, 288, 1, 0x674457);
     c.center("ENTER В МЕДНЫЙ ПОСЁЛОК", 192, 120, 1, PAPER);
     c.center("ВЫЛАЗКИ / ЛАВКИ / КОНТРАКТЫ", 192, 136, 1, MUTE);
-    c.center("WASD ХОД / СТРЕЛКИ ПРИЦЕЛ", 192, 151, 1, MUTE);
+    c.center("O / F10 НАСТРОЙКИ", 192, 145, 1, GOLD);
+    c.center("WASD ХОД / СТРЕЛКИ ПРИЦЕЛ", 192, 157, 1, MUTE);
     c.center("J ОГОНЬ / SPACE РЫВОК / TAB ОРУЖИЕ", 192, 205, 1, ICE);
 }
 fn telegraph(c: &mut Canvas<'_>, kind: u8, p: (i32, i32), dir: (f32, f32), left: u16) {
@@ -1033,13 +1053,26 @@ fn spells(c: &mut Canvas<'_>, r: &Run) {
     c.r(0, 204, W, 12, INK);
     for (i, key) in SPELL_KEYS.iter().enumerate() {
         let x = 6 + i as i32 * 75;
-        let unlocked = r.spells_unlocked & (1 << i) != 0;
+        let spec = r
+            .spellbook
+            .and_then(|book| book[i])
+            .and_then(sparkshaft::magic_catalog::spell);
+        let id = spec.map_or(i, |s| s.icon as usize);
+        let label = spec.map_or(
+            if r.spellbook.is_some() {
+                "ПУСТО"
+            } else {
+                SPELL_HUD[i]
+            },
+            |s| s.name,
+        );
+        let unlocked = r.spell_cost(i).is_some();
         let cd = r.spell_cooldown[i];
         let col = if !unlocked {
             0x8e849a
         } else if cd > 0 {
             GOLD
-        } else if r.stamina < SPELL_COST[i] {
+        } else if r.spell_cost(i).is_some_and(|cost| r.stamina < cost) {
             RED
         } else {
             ICE
@@ -1049,17 +1082,17 @@ fn spells(c: &mut Canvas<'_>, r: &Run) {
         c.t(key, x + 2, 207, 1, col);
         crate::ui_icons::draw(
             c.0,
-            crate::ui_icons::Icon::Spell(i),
+            crate::ui_icons::Icon::Spell(id),
             x + 11,
             206,
             1,
             !unlocked,
         );
         if cd > 0 && unlocked {
-            c.fit(SPELL_HUD[i], x + 21, 207, 6, col);
+            c.fit(label, x + 21, 207, 6, col);
             c.t(&format!("{}", cd.div_ceil(60)), x + 60, 207, 1, PAPER);
         } else {
-            c.fit(SPELL_HUD[i], x + 21, 207, if unlocked { 8 } else { 7 }, col);
+            c.fit(label, x + 21, 207, if unlocked { 8 } else { 7 }, col);
             if !unlocked {
                 c.border(x + 65, 207, 5, 6, col);
                 c.r(x + 65, 209, 5, 4, col);
@@ -1067,13 +1100,19 @@ fn spells(c: &mut Canvas<'_>, r: &Run) {
             }
         }
         if cd > 0 && unlocked {
-            let width =
-                72 * (SPELL_COOLDOWNS[i].saturating_sub(cd) as i32) / (SPELL_COOLDOWNS[i] as i32);
+            let width = {
+                let max = r.spell_max_cooldown(i).unwrap_or(1).max(1);
+                72 * i32::from(max.saturating_sub(cd)) / i32::from(max)
+            };
             c.r(x, 215, width, 1, col);
         }
     }
 }
+#[allow(dead_code)]
 pub fn paint(out: &mut [u8], r: &Run) {
+    paint_adjusted(out, r, false);
+}
+pub fn paint_adjusted(out: &mut [u8], r: &Run, reduced: bool) {
     let mut c = Canvas(out);
     if matches!(r.mode, Mode::Title) {
         title(&mut c, r);
@@ -1112,7 +1151,7 @@ pub fn paint(out: &mut [u8], r: &Run) {
             fx.y as i32,
             fx.radius as i32,
             col,
-            fx.ttl % 4 < 2,
+            !reduced && fx.ttl % 4 < 2,
         );
     }
     for e in &r.enemies {
@@ -1165,7 +1204,7 @@ pub fn paint(out: &mut [u8], r: &Run) {
             );
         }
     }
-    if r.dodge > 0 {
+    if !reduced && r.dodge > 0 {
         for (i, (x, y)) in r.trail.iter().copied().enumerate().rev() {
             let glow = [0x658eaa, 0x57758b, 0x43566d, 0x374756][i];
             c.circle(x as i32, y as i32, (6 - i) as i32, glow, true);
@@ -1207,7 +1246,7 @@ pub fn paint(out: &mut [u8], r: &Run) {
             true,
         );
     }
-    if r.recoil >= 5 {
+    if !reduced && r.recoil >= 5 {
         let x = (held.0 + r.aim.0 * 15.0) as i32;
         let y = (held.1 + r.aim.1 * 15.0) as i32;
         if (59..201).contains(&y) {
@@ -1230,7 +1269,7 @@ pub fn paint(out: &mut [u8], r: &Run) {
     hud(&mut c, r);
     match r.mode {
         Mode::Reward => draft(&mut c, r),
-        Mode::Fork => forks(&mut c, r),
+        Mode::Fork => forks(&mut c, r, reduced),
         Mode::Pause | Mode::Dead | Mode::Won => contract(&mut c, r, &r.mode),
         Mode::Transit => {
             let blades = (15 - (r.transit as i32 - 15).abs()).max(0);
@@ -1278,7 +1317,7 @@ mod tests {
         let bottom = (W * 204 * 4) as usize;
         assert_ne!(out[bottom..], locked[bottom..]);
         let ready = out.clone();
-        r.spell_cooldown[2] = SPELL_COOLDOWNS[2];
+        r.spell_cooldown[2] = sparkshaft::delve::SPELL_COOLDOWNS[2];
         paint(&mut out, &r);
         assert_ne!(out[bottom..], ready[bottom..]);
         for mode in [

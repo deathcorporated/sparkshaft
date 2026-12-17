@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Persisted user preferences. The presentation layer applies these to its
+//! audio sinks, window, and cosmetic effects.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Options {
+    pub music: u8,
+    pub effects: u8,
+    pub fullscreen: bool,
+    pub reduced: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            music: 30,
+            effects: 46,
+            fullscreen: false,
+            reduced: false,
+        }
+    }
+}
+
+impl Options {
+    pub const ROWS: usize = 4;
+    pub const STEP: i16 = 10;
+
+    /// Applies a single menu movement. Rows 0 and 1 step their level;
+    /// rows 2 and 3 toggle on any nonzero movement. A boundary is a no-op.
+    pub fn adjust(&mut self, row: usize, dir: i8) -> bool {
+        if dir == 0 {
+            return false;
+        }
+        let before = *self;
+        let step = i16::from(dir.signum()) * Self::STEP;
+        match row {
+            0 => self.music = (i16::from(self.music) + step).clamp(0, 100) as u8,
+            1 => self.effects = (i16::from(self.effects) + step).clamp(0, 100) as u8,
+            2 => self.fullscreen = !self.fullscreen,
+            3 => self.reduced = !self.reduced,
+            _ => {}
+        }
+        *self != before
+    }
+
+    pub fn encode(self) -> String {
+        format!(
+            "o1:{}:{}:{}:{}",
+            self.music,
+            self.effects,
+            u8::from(self.fullscreen),
+            u8::from(self.reduced),
+        )
+    }
+
+    /// Accepts only a single canonical token. Callers reading a text file
+    /// should strip its framing newline before decoding.
+    pub fn decode(token: &str) -> Option<Self> {
+        fn level(raw: &str) -> Option<u8> {
+            if raw.is_empty()
+                || raw.len() > 3
+                || (raw.len() > 1 && raw.starts_with('0'))
+                || !raw.bytes().all(|byte| byte.is_ascii_digit())
+            {
+                return None;
+            }
+            raw.parse::<u8>().ok().filter(|&value| value <= 100)
+        }
+        fn flag(raw: &str) -> Option<bool> {
+            match raw {
+                "0" => Some(false),
+                "1" => Some(true),
+                _ => None,
+            }
+        }
+        let mut fields = token.split(':');
+        if fields.next()? != "o1" {
+            return None;
+        }
+        let result = Self {
+            music: level(fields.next()?)?,
+            effects: level(fields.next()?)?,
+            fullscreen: flag(fields.next()?)?,
+            reduced: flag(fields.next()?)?,
+        };
+        fields.next().is_none().then_some(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn step_direction_and_boundary_are_bounded() {
+        let mut options = Options::default();
+        assert_eq!((options.music, options.effects), (30, 46));
+        assert!(options.adjust(1, i8::MIN));
+        assert_eq!(options.effects, 36);
+        for _ in 0..10 {
+            options.adjust(1, -1);
+            options.adjust(0, i8::MAX);
+        }
+        assert_eq!((options.music, options.effects), (100, 0));
+        assert!(!options.adjust(0, 1));
+        assert!(!options.adjust(1, -1));
+        assert!(options.adjust(0, -1));
+        assert_eq!(options.music, 90);
+    }
+
+    #[test]
+    fn toggles_and_defaults_can_be_saved_and_restored() {
+        let mut options = Options::default();
+        assert!(!options.adjust(Options::ROWS, 1));
+        assert!(!options.adjust(2, 0));
+        assert!(options.adjust(2, -1));
+        assert!(options.adjust(3, 1));
+        assert_eq!(options.encode(), "o1:30:46:1:1");
+        assert_eq!(Options::decode(&options.encode()), Some(options));
+        assert_eq!(Options::decode("o1:0:100:0:1").unwrap().effects, 100);
+        assert!(options.adjust(2, 1));
+        assert!(options.adjust(3, -1));
+        assert_eq!(options, Options::default());
+    }
+
+    #[test]
+    fn malformed_truncated_and_multiline_saves_rejected() {
+        for token in [
+            "",
+            "o0:30:46:0:0",
+            "o1:30:46:0",
+            "o1:30:46:0:0:",
+            "o1::46:0:0",
+            "o1:30:101:0:0",
+            "o1:256:46:0:0",
+            "o1:+30:46:0:0",
+            "o1:-30:46:0:0",
+            "o1:030:46:0:0",
+            "o1:30:46:true:0",
+            "o1:30:46:0:2",
+            " o1:30:46:0:0",
+            "o1:30:46:0:0\n",
+            "o1:30:46:0:0\no1:30:46:0:0",
+        ] {
+            assert_eq!(Options::decode(token), None, "{token:?}");
+        }
+    }
+}

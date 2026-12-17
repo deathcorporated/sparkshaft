@@ -23,3 +23,9 @@ pub mod bestiary_waves;
 pub mod endless;
 
 pub mod artifacts;
+
+pub mod academy;
+pub mod hero_progress;
+pub mod magic_catalog;
+
+pub mod options;

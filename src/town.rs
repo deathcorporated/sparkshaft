@@ -22,7 +22,7 @@ pub struct Npc {
 }
 
 /// NPC order is shared with the town interaction map.
-pub const NPCS: [Npc; 8] = [
+pub const NPCS: [Npc; 9] = [
     Npc {
         x: 64,
         y: 83,
@@ -101,6 +101,17 @@ pub const NPCS: [Npc; 8] = [
         lines: &[
             "Мелом не отмечай, сырость съест. Я запишу твои победы.",
             "Глянь, сколько заявок закрыто. Пустая строка ещё не поражение.",
+        ],
+    },
+    Npc {
+        x: 192,
+        y: 126,
+        name: "РУТА",
+        role: "МАГ МЕДНОГО ПОСЁЛКА",
+        lines: &[
+            "Слышишь, как звенит медь под ногами? Шахта говорит на пяти языках.",
+            "На пятом уровне выбери школу. В гримуаре десять страниц, в руке всего пять печатей.",
+            "За столом чарам не научишься. Уроки проходят в забое, а не в тетради.",
         ],
     },
 ];
@@ -272,7 +283,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn eight_unique_in_town_people_have_two_distinct_lines() {
+    fn nine_unique_in_town_people_have_two_distinct_lines() {
+        assert_eq!(NPCS.len(), 9);
+        assert_eq!(NPCS[8].name, "РУТА");
         for (i, npc) in NPCS.iter().enumerate() {
             assert!(npc.x > 20 && npc.x < 364 && npc.y > 44 && npc.y < 200);
             assert!(npc.lines.len() >= 2 && npc.lines[0] != npc.lines[1]);

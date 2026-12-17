@@ -12,6 +12,7 @@ pub enum Action {
     New,
     Contract(usize),
     Trial(usize),
+    Lesson(usize),
     Endless,
 }
 
@@ -29,6 +30,9 @@ pub struct Keys {
     pub artifact_tab: bool,
     pub artifact_remove: bool,
     pub artifact_upgrade: bool,
+    pub magic: bool,
+    pub magic_page: i8,
+    pub magic_clear: bool,
 }
 
 pub struct Town {
@@ -54,6 +58,15 @@ pub struct Town {
     pub trial_selected: usize,
     pub master_shop: bool,
     pub master_selected: usize,
+    pub hero: sparkshaft::hero_progress::Progress,
+    pub magic_menu: bool,
+    pub magic_selected: usize,
+    pub magic_slot: usize,
+    pub magic_pending: Option<u16>,
+    pub school_pending: Option<usize>,
+    pub academy: sparkshaft::academy::MageProgress,
+    pub academy_menu: bool,
+    pub academy_selected: usize,
     pub message: Option<&'static str>,
     pub resumable: bool,
     confirm_new: bool,
@@ -83,6 +96,15 @@ impl Default for Town {
             trial_selected: 0,
             master_shop: false,
             master_selected: 0,
+            hero: Default::default(),
+            academy: Default::default(),
+            magic_menu: false,
+            magic_selected: 0,
+            magic_slot: 0,
+            magic_pending: None,
+            school_pending: None,
+            academy_menu: false,
+            academy_selected: 0,
             message: None,
             resumable: false,
             confirm_new: false,
@@ -97,12 +119,148 @@ impl Town {
         self.master_shop = false;
         self.trial_menu = false;
         self.artifact_menu = false;
+        self.magic_menu = false;
+        self.magic_pending = None;
+        self.school_pending = None;
+        self.academy_menu = false;
         self.message = message;
         self.confirm_new = false;
     }
 
+    fn magic_keys(&mut self, k: Keys) {
+        if k.back || k.magic {
+            self.magic_menu = false;
+            self.magic_pending = None;
+            self.school_pending = None;
+            self.message = None;
+            return;
+        }
+        if self.hero.level() < 5 {
+            return;
+        }
+        if self.hero.school.is_none() {
+            if let Some(i) = k.select.filter(|i| *i < 5) {
+                self.magic_selected = i;
+                self.school_pending = None;
+            } else if k.nav != 0 || k.magic_page != 0 {
+                let add = k.nav + k.magic_page;
+                self.magic_selected =
+                    (self.magic_selected as i32 + add.signum() as i32).rem_euclid(5) as usize;
+                self.school_pending = None;
+                self.message = None;
+            }
+            if k.enter {
+                if self.school_pending == Some(self.magic_selected) {
+                    self.hero.choose_school(self.magic_selected as u8);
+                    self.magic_selected = 0;
+                    self.school_pending = None;
+                    self.message = Some("ШКОЛА ВЫБРАНА. ENTER УЧИТ ЗАКЛИНАНИЕ.");
+                } else {
+                    self.school_pending = Some(self.magic_selected);
+                    self.message = Some("ШКОЛА НА ПОСТОЯННОЙ ОСНОВЕ. ПОДТВЕРДИ ENTER.");
+                }
+            }
+            return;
+        }
+        let delta = if k.magic_page != 0 {
+            5 * k.magic_page.signum()
+        } else {
+            k.nav.signum()
+        };
+        if delta != 0 {
+            self.magic_selected =
+                (self.magic_selected as i32 + delta as i32).rem_euclid(30) as usize;
+            self.message = None;
+            self.magic_pending = None;
+        }
+        if k.artifact_tab {
+            self.magic_slot = (self.magic_slot + 1) % 5;
+            self.magic_pending = None;
+        }
+        if let Some(slot) = k.select.filter(|i| *i < 5) {
+            self.magic_slot = slot;
+            self.magic_pending = None;
+        }
+        let id = self.hero.school.unwrap() as u16 * 30 + self.magic_selected as u16;
+        if k.magic_clear {
+            self.hero.clear_slot(self.magic_slot);
+            self.message = Some("БОЕВОЙ СЛОТ СВОБОДЕН");
+        }
+        if k.artifact_remove {
+            if self.magic_pending == Some(id) {
+                let scrapped = self.hero.scrap(id);
+                self.message = Some(if scrapped {
+                    "РАЗОБРАНО ЗА XP"
+                } else {
+                    "НЕЧЕГО РАЗОБРАТЬ"
+                });
+                self.magic_pending = None;
+            } else {
+                self.magic_pending = Some(id);
+                self.message = Some("РАЗБОР НЕОБРАТИМ. НАЖМИ X ЕЩЁ РАЗ.");
+            }
+        }
+        if k.enter {
+            self.magic_pending = None;
+            self.message = Some(if self.hero.bag.contains(&Some(id)) {
+                if self.hero.equip(id, self.magic_slot) {
+                    "ЗАКЛИНАНИЕ В БОЕВОМ СЛОТЕ"
+                } else {
+                    "НЕЛЬЗЯ НАЗНАЧИТЬ"
+                }
+            } else if self.hero.learn(id) {
+                if self.hero.slots[self.magic_slot].is_none() {
+                    self.hero.equip(id, self.magic_slot);
+                }
+                "ЗАКЛИНАНИЕ В ГРИМУАРЕ"
+            } else if self.hero.bag.iter().all(Option::is_some)
+                && !self.hero.is_scrapped(id)
+                && sparkshaft::magic_catalog::spell(id).is_some_and(|s| s.tier <= self.hero.tier())
+            {
+                "ГРИМУАР ПОЛОН. X РАЗОБРАТЬ ЗА XP."
+            } else {
+                "УРОВЕНЬ ЗАКРЫТ ИЛИ ЗАКЛИНАНИЕ РАЗОБРАНО"
+            });
+        }
+    }
+
     pub fn step(&mut self, k: Keys) -> Action {
         self.tick = self.tick.wrapping_add(1);
+        if self.magic_menu {
+            self.magic_keys(k);
+            return Action::None;
+        }
+        if k.magic {
+            self.magic_menu = true;
+            self.magic_selected = 0;
+            self.message = None;
+            return Action::None;
+        }
+        if self.academy_menu {
+            if k.back {
+                self.academy_menu = false;
+                self.message = None;
+                return Action::None;
+            }
+            if let Some(i) = k.select.filter(|i| *i < 3) {
+                self.academy_selected = i;
+            } else if k.nav != 0 {
+                self.academy_selected =
+                    (self.academy_selected as i32 + k.nav.signum() as i32).rem_euclid(3) as usize;
+            }
+            if k.enter {
+                if self.hero.school.is_some()
+                    && self.hero.slots.iter().any(Option::is_some)
+                    && self
+                        .academy
+                        .can_start(self.academy_selected, self.hero.level())
+                {
+                    return Action::Lesson(self.academy_selected);
+                }
+                self.message = Some("НУЖНЫ УРОВЕНЬ, ПРЕДЫДУЩИЙ УРОК И ЗАКЛИНАНИЕ В СЛОТЕ.");
+            }
+            return Action::None;
+        }
         if k.inventory {
             self.artifact_menu = !self.artifact_menu;
             self.message = None;
@@ -246,6 +404,12 @@ impl Town {
             return Action::None;
         }
         if let Some(n) = self.dialog {
+            if n == 8 && k.blueprints {
+                self.academy_menu = true;
+                self.academy_selected = 0;
+                self.message = None;
+                return Action::None;
+            }
             if n == 5 && k.blueprints {
                 if self.descent.unlocked {
                     self.trial_menu = true;
@@ -299,6 +463,11 @@ impl Town {
                     }
                     7 => {
                         self.arsenal_menu = true;
+                        self.message = None;
+                    }
+                    8 => {
+                        self.magic_menu = true;
+                        self.magic_selected = 0;
                         self.message = None;
                     }
                     _ => self.line = (self.line + 1) % NPCS[n].lines.len().max(1),

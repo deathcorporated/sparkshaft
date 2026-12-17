@@ -151,3 +151,12 @@ mod artifacts;
 
 #[path="../src/ui_icons.rs"]
 mod ui_icons;
+
+#[path="../src/hero_progress.rs"]
+mod hero_progress;
+
+#[path="../src/magic_catalog.rs"]
+mod magic_catalog;
+
+#[path="../src/academy.rs"]
+mod academy;

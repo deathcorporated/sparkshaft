@@ -9,6 +9,9 @@ use crate::{
 #[path = "bestiary_fight.rs"]
 mod bestiary_fight;
 
+#[path = "delve_magic.rs"]
+mod delve_magic;
+
 pub fn guardian(kind: u8) -> bool {
     kind == 4 || crate::bestiary_boss::boss(kind).is_some()
 }
@@ -189,6 +192,9 @@ pub struct Run {
     relic_spell_spark: bool,
     pub spells_unlocked: u8,
     pub spell_cooldown: [u16; 5],
+    pub spellbook: Option<[Option<u16>; 5]>,
+    pub magic_mastery: u8,
+    magic: delve_magic::ActiveMagic,
     pub last_spell_reward: Option<usize>,
     pub synergies: u32,
     pub entry_hp: u8,
@@ -264,6 +270,9 @@ impl Run {
             relic_spell_spark: false,
             spells_unlocked: 0,
             spell_cooldown: [0; 5],
+            spellbook: None,
+            magic_mastery: 0,
+            magic: Default::default(),
             last_spell_reward: None,
             synergies: 0,
             entry_hp: HP,
@@ -313,7 +322,12 @@ impl Run {
     }
 
     pub fn from_trial(index: usize) -> Option<Self> {
-        let mut r = Self::from_bestiary_test(crate::bestiary_boss::arena(index)?);
+        let layout = if index < crate::bestiary_boss::BOSSES.len() {
+            crate::bestiary_boss::arena(index)?
+        } else {
+            crate::academy::arena(index - crate::bestiary_boss::BOSSES.len())?
+        };
+        let mut r = Self::from_bestiary_test(layout);
         r.trial = Some(index);
         Some(r)
     }
@@ -375,6 +389,7 @@ impl Run {
         self.stamina = STAMINA;
         self.stamina_delay = 0;
         self.echo = None;
+        self.magic = Default::default();
         self.queued_rays.clear();
         self.atelier = false;
         self.master_menu = false;
@@ -608,12 +623,12 @@ impl Run {
                     && let Some(index) = self.contract
                     && let Some(r) = Self::from_contract(index)
                 {
-                    *self = r;
+                    self.restore_special(r);
                 } else if i.confirm
                     && let Some(n) = self.trial
                     && let Some(r) = Self::from_trial(n)
                 {
-                    *self = r;
+                    self.restore_special(r);
                 } else if i.confirm && self.endless_floor > 0 {
                     self.hp = self.entry_hp.clamp(3, self.max_hp());
                     self.enter_layout(
@@ -644,8 +659,16 @@ impl Run {
 
     fn restart(&mut self) {
         let hero = std::mem::take(&mut self.hero);
-        *self = Self::new();
+        self.restore_special(Self::new());
         self.equip_hero(hero);
+    }
+
+    fn restore_special(&mut self, mut fresh: Run) {
+        if let Some(book) = self.spellbook {
+            fresh.set_spellbook(book);
+        }
+        fresh.magic_mastery = self.magic_mastery.min(3);
+        *self = fresh;
     }
 
     fn cycle(&mut self, i: Input, reward: bool) {
@@ -813,6 +836,9 @@ impl Run {
     }
 
     fn grant_spell(&mut self) {
+        if self.spellbook.is_some() {
+            return;
+        }
         let n = self.spells_unlocked.count_ones() as usize;
         if n < SPELL_NAMES.len()
             && (self.layout.boss || self.route == 1)
@@ -828,6 +854,10 @@ impl Run {
     }
 
     fn cast(&mut self, slot: usize, s: Stats) {
+        if self.spellbook.is_some() {
+            self.book_cast(slot, s);
+            return;
+        }
         if slot >= SPELL_NAMES.len()
             || self.spells_unlocked & (1 << slot) == 0
             || self.spell_cooldown[slot] > 0
@@ -1107,6 +1137,7 @@ impl Run {
         self.trail[0] = (self.px, self.py);
         let mut s = self.build.stats();
         let passive = self.hero.bonuses();
+        self.advance_magic();
         let gun = self.active_gun();
         let relics = gun.map_or(0, |g| g.relics);
         if relics & 1 != 0 {
@@ -1133,10 +1164,13 @@ impl Run {
         self.dodge = self.dodge.saturating_sub(1);
         self.stamina_delay = self.stamina_delay.saturating_sub(1);
         self.shot_cd = self.shot_cd.saturating_sub(1);
-        if self.dodge == 0 && i.dodge && self.stamina >= 35. && self.stamina_delay <= 18 {
+        let dash_cost = if self.magic.long_dash > 0 { 24. } else { 35. };
+        if self.dodge == 0 && i.dodge && self.stamina >= dash_cost && self.stamina_delay <= 18 {
             self.dodge_footprints = [Some((self.px, self.py)), None];
-            self.dodge = 11 + u16::from(s.level(Mod::Phase));
-            self.stamina -= 35.;
+            self.dodge =
+                11 + u16::from(s.level(Mod::Phase)) + if self.magic.long_dash > 0 { 4 } else { 0 };
+            self.stamina -= dash_cost;
+            self.magic.long_dash = 0;
             self.stamina_delay = 42;
             self.dodge_dir = if movement == (0., 0.) {
                 self.aim
@@ -1175,12 +1209,13 @@ impl Run {
                 (self.stamina + 0.9 + self.hub_dodge.min(3) as f32 * 0.15 + passive.regen)
                     .min(STAMINA);
         }
+        let haste = if self.magic.haste > 0 { 0.62 } else { 0. };
         let (direction, speed) = if self.dodge > 0 {
             (self.dodge_dir, 4.65)
         } else if i.fire {
-            (movement, 1.48 + passive.speed)
+            (movement, 1.48 + passive.speed + haste)
         } else {
-            (movement, 1.95 + passive.speed)
+            (movement, 1.95 + passive.speed + haste)
         };
         move_body(
             &self.layout.cover,
@@ -1200,13 +1235,16 @@ impl Run {
 
         if let Some(slot) = i.spell {
             let old = self.spell_cooldown.get(slot).copied();
+            let refund = self
+                .spell_cost(slot)
+                .map_or(0., |cost| (cost * 0.55).min(12.));
             self.cast(slot, s);
             if old == Some(0) && self.spell_cooldown.get(slot).is_some_and(|c| *c > 0) {
                 if relics & 4 != 0 {
                     self.relic_spell_spark = true;
                 }
                 if self.hero.signature(4) {
-                    self.stamina = (self.stamina + 12.).min(STAMINA);
+                    self.stamina = (self.stamina + refund).min(STAMINA);
                     self.effect(self.px, self.py, 13., 15, 2);
                 }
             }
@@ -1275,6 +1313,9 @@ impl Run {
                 self.relic_spell_spark = false;
             }
             self.shot_cd = GUNS[gun_id].cooldown + donors.count_ones() as u16 * 3;
+            if self.magic.frenzy > 0 {
+                self.shot_cd = (self.shot_cd * 3 / 5).max(5);
+            }
             if s.echo && self.attack_count % u32::from(7 - s.level(Mod::Echo).min(6)) == 0 {
                 self.echo = Some(Echo {
                     frames: 7,
@@ -1334,6 +1375,7 @@ impl Run {
     }
 
     fn damage(&mut self, n: usize, dmg: i16) {
+        let dmg = dmg.saturating_add(i16::from(self.magic.exposed(n)));
         let e = &mut self.enemies[n];
         if e.hp <= 0 {
             return;
@@ -1512,6 +1554,11 @@ impl Run {
         if self.dodge > 0 || self.invuln > 0 {
             return;
         }
+        if std::mem::take(&mut self.magic.ward) > 0 {
+            self.invuln = 24;
+            self.effect(self.px, self.py, 18., 23, 5);
+            return;
+        }
         if std::mem::take(&mut self.hero_guard_ready) {
             self.invuln = 24;
             self.effect(self.px, self.py, 18., 23, 5);
@@ -1524,7 +1571,10 @@ impl Run {
 
     fn think(&mut self) {
         for n in 0..self.enemies.len() {
-            if self.enemies[n].kind >= 5 && self.enemies[n].hp > 0 {
+            if self.enemies[n].kind >= 5
+                && self.enemies[n].hp > 0
+                && !self.magic.enemy_waits(n, self.tick)
+            {
                 self.think_bestiary(n);
             }
         }
@@ -1532,8 +1582,8 @@ impl Run {
         let near = (self.px, self.py);
         let mut fires = Vec::new();
         let mut hurt = false;
-        for e in &mut self.enemies {
-            if e.hp <= 0 || e.kind >= 5 {
+        for (n, e) in self.enemies.iter_mut().enumerate() {
+            if e.hp <= 0 || e.kind >= 5 || self.magic.enemy_waits(n, self.tick) {
                 continue;
             }
             e.marked = e.marked.saturating_sub(1);

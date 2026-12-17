@@ -12,7 +12,7 @@ use bevy::{
         render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages},
         view::screenshot::{Screenshot, save_to_disk},
     },
-    window::{ExitCondition, WindowResolution},
+    window::{ExitCondition, MonitorSelection, PrimaryWindow, WindowMode, WindowResolution},
     winit::WinitPlugin,
 };
 use sparkshaft::{
@@ -35,6 +35,11 @@ struct ArenaPlay {
     home: bool,
     home_pulse: TownKeys,
     payout: bool,
+    options: sparkshaft::options::Options,
+    settings_file: Option<PathBuf>,
+    settings_open: bool,
+    settings_selected: usize,
+    grimoire_smoke: bool,
     town_smoke: bool,
     descent_smoke: bool,
     smoke: bool,
@@ -75,12 +80,14 @@ fn home(p: &mut ArenaPlay, message: Option<&'static str>) {
 }
 fn save_town(p: &mut ArenaPlay) {
     let body = format!(
-        "{}{}\n{}\n{}\n{}\n",
+        "{}{}\n{}\n{}\n{}\n{}\n{}\n",
         p.town.profile.encode(),
         p.town.master.encode(),
         p.town.master_built,
         p.town.descent.encode(),
-        p.town.artifacts.encode()
+        p.town.artifacts.encode(),
+        p.town.hero.encode(),
+        p.town.academy.encode()
     );
     if let Some(path) = &p.profile_file
         && let Err(err) = super::save_to(path, &body)
@@ -130,6 +137,19 @@ fn apply_town(p: &mut ArenaPlay, act: TownAction) {
                 return;
             }
         }
+        TownAction::Lesson(n) => {
+            if !p.town.academy.can_start(n, p.town.hero.level())
+                || p.town.hero.school.is_none()
+                || p.town.hero.slots.iter().all(Option::is_none)
+            {
+                return;
+            }
+            if let Some(run) = Run::from_trial(n + 7) {
+                p.run = run;
+            } else {
+                return;
+            }
+        }
         TownAction::Endless => {
             if !p.town.descent.unlocked {
                 return;
@@ -157,6 +177,13 @@ fn apply_town(p: &mut ArenaPlay, act: TownAction) {
             warn!("Could not save new expedition: {err}");
         }
     }
+    let prepared = if p.town.hero.level() >= 5 && p.town.hero.school.is_some() {
+        p.town.hero.slots
+    } else {
+        [None; 5]
+    };
+    p.run.set_spellbook(prepared);
+    p.run.magic_mastery = p.town.academy.mastery();
     p.cues.push("exit");
 }
 
@@ -169,24 +196,52 @@ fn reward_after_tick(p: &mut ArenaPlay, before: Mode) -> bool {
             p.payout = p.town.profile.claim_contract(id, CONTRACTS[id].reward);
             let relic = p.town.master.grant_contract(id);
             let artifact = p.town.artifacts.grant_contract(id);
-            if p.payout || relic || artifact {
+            let xp = p.town.hero.award_contract(id);
+            if p.payout || relic || artifact || xp {
                 p.cues.push("town-win");
                 return true;
             }
         }
         return false;
     }
-    if p.run.trial.is_some() {
+    if let Some(id) = p.run.trial {
+        if p.run.mode != Mode::Won {
+            return false;
+        }
+        if id >= 7 {
+            let lesson = id - 7;
+            if p.town.academy.claim(lesson) {
+                let cap = sparkshaft::hero_progress::Progress::threshold(30);
+                p.town.hero.xp = p
+                    .town
+                    .hero
+                    .xp
+                    .saturating_add(sparkshaft::academy::LESSONS[lesson].reward)
+                    .min(cap);
+                p.payout = true;
+                p.cues.push("town-win");
+                return true;
+            }
+        } else if p.town.hero.award_guardian(id) {
+            p.payout = true;
+            p.cues.push("town-win");
+            return true;
+        }
         return false;
     }
     if p.run.endless_floor > 0 {
-        if p.town.descent.record(p.run.endless_floor) {
+        let xp = p.town.hero.award_endless(p.run.endless_floor);
+        if p.town.descent.record(p.run.endless_floor) || xp {
             p.cues.push("town-buy");
             return true;
         }
         return false;
     }
     let depth = p.run.room + 1;
+    let xp = p
+        .town
+        .hero
+        .award_campaign(depth, p.run.route == 1, p.run.layout.boss);
     let finale = p.run.mode == Mode::Won && p.town.descent.unlock();
     let artifact = p.town.artifacts.grant_depth(depth);
     let tokens = p.town.profile.claim_depth(depth);
@@ -197,7 +252,7 @@ fn reward_after_tick(p: &mut ArenaPlay, before: Mode) -> bool {
     if tokens || relic {
         p.cues.push("town-buy");
     }
-    tokens || relic || finale || artifact
+    tokens || relic || finale || artifact || xp
 }
 
 fn decode_checkpoint(src: &str) -> Option<Run> {
@@ -328,6 +383,59 @@ fn checkpoint(run: &Run) -> String {
     )
 }
 
+fn window_mode(fullscreen: bool) -> WindowMode {
+    if fullscreen {
+        WindowMode::BorderlessFullscreen(MonitorSelection::Current)
+    } else {
+        WindowMode::Windowed
+    }
+}
+fn settings_keys(
+    opts: &mut sparkshaft::options::Options,
+    row: &mut usize,
+    nav: i8,
+    adjust: i8,
+    enter: bool,
+) -> bool {
+    let before = *opts;
+    if nav != 0 {
+        *row = (*row as i32 + nav.signum() as i32).rem_euclid(5) as usize;
+    }
+    if enter && *row == 4 {
+        *opts = Default::default();
+    } else if adjust != 0 {
+        opts.adjust(*row, adjust);
+    } else if enter && matches!(*row, 2 | 3) {
+        opts.adjust(*row, 1);
+    }
+    *opts != before
+}
+fn settings_update(
+    p: &mut ArenaPlay,
+    keys: &ButtonInput<KeyCode>,
+    windows: &mut Query<&mut Window, With<PrimaryWindow>>,
+) {
+    use KeyCode::*;
+    let nav = keys.any_just_pressed([ArrowDown, KeyS]) as i8
+        - keys.any_just_pressed([ArrowUp, KeyW]) as i8;
+    let adjust = keys.any_just_pressed([ArrowRight, KeyD]) as i8
+        - keys.any_just_pressed([ArrowLeft, KeyA]) as i8;
+    let enter = keys.any_just_pressed([Enter, NumpadEnter]);
+    let old_full = p.options.fullscreen;
+    if settings_keys(&mut p.options, &mut p.settings_selected, nav, adjust, enter) {
+        if old_full != p.options.fullscreen
+            && let Ok(mut window) = windows.single_mut()
+        {
+            window.mode = window_mode(p.options.fullscreen);
+        }
+        if let Some(path) = &p.settings_file
+            && let Err(err) = super::save_to(path, &p.options.encode())
+        {
+            warn!("Could not save options: {err}");
+        }
+    }
+}
+
 pub fn run(args: &[String]) {
     if args.iter().any(|a| a == "--help") {
         println!(
@@ -337,7 +445,11 @@ pub fn run(args: &[String]) {
     }
     let town_smoke = args.iter().any(|a| a == "--town-render-smoke");
     let descent_smoke = args.iter().any(|a| a == "--descent-render-smoke");
-    let smoke = town_smoke || descent_smoke || args.iter().any(|a| a == "--arena-render-smoke");
+    let grimoire_smoke = args.iter().any(|a| a == "--grimoire-render-smoke");
+    let smoke = town_smoke
+        || descent_smoke
+        || grimoire_smoke
+        || args.iter().any(|a| a == "--arena-render-smoke");
     let file = if smoke {
         None
     } else {
@@ -375,7 +487,38 @@ pub fn run(args: &[String]) {
         {
             town.artifacts = inv;
         }
+        if let Some(hero) = lines
+            .next()
+            .and_then(sparkshaft::hero_progress::Progress::decode)
+        {
+            town.hero = hero;
+        } else {
+            // Credit achievements already proven by an older town save.
+            for depth in 1..=town.profile.plot_depth() {
+                town.hero.award_campaign(depth, false, depth % 12 == 0);
+            }
+            for i in 0..6 {
+                if town.profile.completed & (1 << i) != 0 {
+                    town.hero.award_contract(i);
+                }
+            }
+            if town.descent.best > 0 {
+                town.hero.award_endless(town.descent.best);
+            }
+        }
+        if let Some(a) = lines
+            .next()
+            .and_then(sparkshaft::academy::MageProgress::decode)
+        {
+            town.academy = a;
+        }
     }
+    let settings_file = file.as_ref().map(|p| p.with_file_name("options-v1.txt"));
+    let options = settings_file
+        .as_ref()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|s| sparkshaft::options::Options::decode(s.trim_end_matches(['\r', '\n'])))
+        .unwrap_or_default();
     let assets = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.join("assets")))
@@ -394,6 +537,7 @@ pub fn run(args: &[String]) {
                 Some(Window {
                     title: "Искрошахта / Подземные узлы".into(),
                     resolution: WindowResolution::new(1152, 648),
+                    mode: window_mode(options.fullscreen),
                     resizable: false,
                     ..default()
                 })
@@ -419,7 +563,12 @@ pub fn run(args: &[String]) {
         file,
         profile_file,
         town,
-        home: town_smoke,
+        home: town_smoke || grimoire_smoke,
+        options,
+        settings_file,
+        settings_open: false,
+        settings_selected: 0,
+        grimoire_smoke,
         home_pulse: TownKeys::default(),
         payout: false,
         town_smoke,
@@ -484,11 +633,14 @@ fn update(
     keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time>,
     mut exit: MessageWriter<AppExit>,
+    mut windows: Query<&mut Window, With<PrimaryWindow>>,
 ) {
     p.shot = None;
     p.cues.clear();
     if p.smoke {
-        if p.town_smoke {
+        if p.grimoire_smoke {
+            smoke_grimoire(&mut p, &mut exit);
+        } else if p.town_smoke {
             smoke_town(&mut p, &mut exit);
         } else if p.descent_smoke {
             smoke_descent(&mut p, &mut exit);
@@ -499,6 +651,19 @@ fn update(
     }
     use KeyCode::*;
     let enter = keys.any_just_pressed([Enter, NumpadEnter]);
+    let toggle = keys.any_just_pressed([KeyO, F10]);
+    if toggle || p.settings_open && keys.just_pressed(Escape) {
+        p.settings_open = !p.settings_open;
+        p.lag = 0.;
+        p.home_pulse = TownKeys::default();
+        p.pulse = Input::default();
+        return;
+    }
+    if p.settings_open {
+        let q = &mut *p;
+        settings_update(q, &keys, &mut windows);
+        return;
+    }
     if keys.just_pressed(KeyM) {
         p.muted = !p.muted;
     }
@@ -507,9 +672,17 @@ fn update(
         let before_dialog = p.town.dialog;
         let before_master = p.town.master.clone();
         let before_artifacts = p.town.artifacts.clone();
+        let before_hero = p.town.hero.clone();
         p.home_pulse.enter |= enter;
         p.home_pulse.talk |= keys.just_pressed(KeyF);
         p.home_pulse.blueprints |= keys.just_pressed(KeyG);
+        p.home_pulse.magic |= keys.just_pressed(KeyB);
+        p.home_pulse.magic_clear |= keys.just_pressed(KeyC);
+        let page_pos = keys.just_pressed(ArrowRight) || keys.just_pressed(KeyD);
+        let page_neg = keys.just_pressed(ArrowLeft) || keys.just_pressed(KeyA);
+        if page_pos || page_neg {
+            p.home_pulse.magic_page = page_pos as i8 - page_neg as i8;
+        }
         p.home_pulse.inventory |= keys.just_pressed(KeyI);
         p.home_pulse.artifact_tab |= keys.just_pressed(Tab);
         p.home_pulse.artifact_remove |= keys.just_pressed(KeyX);
@@ -539,7 +712,8 @@ fn update(
         if p.town.dialog != before_dialog && p.town.dialog.is_some() {
             p.cues.push("town-talk");
         }
-        if p.town.profile != before
+        if p.town.hero != before_hero
+            || p.town.profile != before
             || p.town.master != before_master
             || p.town.artifacts != before_artifacts
         {
@@ -572,7 +746,13 @@ fn update(
         || (p.run.mode == Mode::Won && (enter || keys.just_pressed(Escape)))
         || (p.run.mode == Mode::Dead && keys.just_pressed(Escape))
     {
-        let message = if p.run.trial.is_some() && p.run.mode == Mode::Won {
+        let message = if p.run.trial.is_some_and(|n| n >= 7) && p.run.mode == Mode::Won {
+            Some(if p.payout {
+                "УРОК ЗАЧТЁН. МАСТЕРСТВО ВЫРОСЛО."
+            } else {
+                "УРОК ПОВТОРЁН. НАГРАДА УЖЕ ПОЛУЧЕНА."
+            })
+        } else if p.run.trial.is_some() && p.run.mode == Mode::Won {
             Some("СТРАЖ ПОВЕРЖЕН")
         } else if p.run.is_campaign() && p.run.mode == Mode::Won {
             Some("СВЕТ ВЕРНУЛСЯ. БЕСКОНЕЧНЫЙ СПУСК ОТКРЫТ.")
@@ -685,6 +865,9 @@ fn update(
         }
         if old_spells != p.run.spells_unlocked {
             p.cues.push("upgrade");
+        }
+        if old_craft != p.run.craft_count {
+            town_dirty |= p.town.hero.award_forge();
         }
         if old_craft != p.run.craft_count && p.run.bench_burst == 0 {
             p.cues.push("forge-confirm");
@@ -871,6 +1054,145 @@ fn smoke_town(p: &mut ArenaPlay, exit: &mut MessageWriter<AppExit>) {
             _ => TownKeys::default(),
         };
         let act = p.town.step(tk);
+        apply_town(p, act);
+    }
+}
+
+fn smoke_grimoire(p: &mut ArenaPlay, exit: &mut MessageWriter<AppExit>) {
+    if p.hold > 0 {
+        p.hold -= 1;
+        return;
+    }
+    for _ in 0..10 {
+        p.frame += 1;
+        assert!(
+            p.frame < 6000 && p.run.mode != Mode::Dead,
+            "Grimoire smoke stopped at {}",
+            p.stage
+        );
+        let shot = match p.stage {
+            0 if p.settings_open => Some("spark-grimoire-settings.png"),
+            1 if p.options.music != 30 && p.options.reduced && p.options.fullscreen => {
+                Some("spark-grimoire-settings-changed.png")
+            }
+            2 if p.town.magic_menu && p.town.hero.level() < 5 => Some("spark-grimoire-locked.png"),
+            3 if p.town.hero.level() == 5 && p.town.hero.school.is_none() => {
+                Some("spark-grimoire-schools.png")
+            }
+            4 if p.town.hero.slots[0] == Some(30) => Some("spark-grimoire-book.png"),
+            5 if p.town.academy_menu => Some("spark-grimoire-lessons.png"),
+            6 if p.run.trial == Some(7) && p.run.spell_cooldown[0] > 0 => {
+                Some("spark-grimoire-cast.png")
+            }
+            7 if p.run.mode == Mode::Won && p.town.academy.mastery() == 1 => {
+                Some("spark-grimoire-passed.png")
+            }
+            8 if p.home => Some("spark-grimoire-reward.png"),
+            9 => {
+                let mut restored =
+                    sparkshaft::academy::MageProgress::decode(&p.town.academy.encode()).unwrap();
+                assert_eq!(restored.mastery(), 1);
+                assert!(!restored.claim(0));
+                assert_eq!(p.town.hero.school, Some(1));
+                println!(
+                    "Settings adjusted, grimoire locked until 5, school and spell prepared, actual cast and lesson win, one-time reward verified."
+                );
+                exit.write(AppExit::Success);
+                return;
+            }
+            _ => None,
+        };
+        if let Some(name) = shot {
+            p.stage += 1;
+            p.hold = 12;
+            p.shot = Some(name);
+            return;
+        }
+        let keys = match p.stage {
+            0 => {
+                p.settings_open = true;
+                continue;
+            }
+            1 => {
+                p.settings_selected = 0;
+                settings_keys(&mut p.options, &mut p.settings_selected, 0, 1, false);
+                p.settings_selected = 2;
+                settings_keys(&mut p.options, &mut p.settings_selected, 0, 0, true);
+                p.settings_selected = 3;
+                settings_keys(&mut p.options, &mut p.settings_selected, 0, 0, true);
+                assert_eq!(
+                    sparkshaft::options::Options::decode(&p.options.encode()),
+                    Some(p.options)
+                );
+                continue;
+            }
+            2 => {
+                p.settings_open = false;
+                TownKeys {
+                    magic: true,
+                    ..default()
+                }
+            }
+            3 => {
+                // Capture a known level-5 profile via the actual receipt functions.
+                for n in 1..=9 {
+                    p.town.hero.award_campaign(n, false, false);
+                }
+                p.town.hero.award_contract(0);
+                continue;
+            }
+            4 => {
+                if p.town.hero.school.is_none() && p.town.magic_selected != 1 {
+                    TownKeys {
+                        select: Some(1),
+                        enter: true,
+                        ..default()
+                    }
+                } else {
+                    TownKeys {
+                        enter: true,
+                        ..default()
+                    }
+                }
+            }
+            5 if p.town.magic_menu => TownKeys {
+                back: true,
+                ..default()
+            },
+            5 if p.town.dialog == Some(8) => TownKeys {
+                blueprints: true,
+                ..default()
+            },
+            5 => town_toward(&p.town, 8),
+            6 if p.home => TownKeys {
+                select: Some(0),
+                enter: true,
+                ..default()
+            },
+            6 => {
+                p.run.step(Input {
+                    spell: Some(0),
+                    ..default()
+                });
+                continue;
+            }
+            7 => {
+                let prev = p.run.mode;
+                let mut k = crate::delve_bot::autopilot(&p.run, p.frame);
+                if p.run.spell_cooldown[0] == 0 && p.frame % 19 == 0 {
+                    k.spell = Some(0);
+                }
+                p.run.step(k);
+                reward_after_tick(p, prev);
+                continue;
+            }
+            8 => {
+                home(p, Some("УРОК ЗАЧТЁН. МАСТЕРСТВО ВЫРОСЛО."));
+                continue;
+            }
+            _ => TownKeys::default(),
+        };
+        let act = p.town.step(keys);
         apply_town(p, act);
     }
 }
@@ -1087,11 +1409,27 @@ fn compose(
     if let Some(mut img) = images.get_mut(&s.texture)
         && let Some(out) = img.data.as_mut()
     {
-        if p.home {
+        use crate::steam_chrome::{Panel, decorate};
+        let panel = if p.settings_open {
+            crate::options_paint::paint(out, &p.options, p.settings_selected);
+            Panel::Settings
+        } else if p.home {
             town_paint::paint(out, &p.town);
+            if p.town.magic_menu {
+                Panel::Grimoire
+            } else {
+                Panel::Town
+            }
         } else {
-            delve_paint::paint(out, &p.run);
-        }
+            delve_paint::paint_adjusted(out, &p.run, p.options.reduced);
+            Panel::Arena
+        };
+        decorate(
+            out,
+            panel,
+            if p.home { p.town.tick } else { p.run.tick },
+            p.options.reduced,
+        );
     }
     if let (Some(file), Some(target)) = (p.shot, &s.target) {
         cmd.spawn(Screenshot::image(target.clone()))
@@ -1103,21 +1441,38 @@ fn compose(
 #[derive(Component)]
 struct Ambient(bool);
 #[cfg(feature = "sound")]
+#[derive(Component)]
+struct FxVolume;
+#[cfg(feature = "sound")]
 fn sound(
     mut cmd: Commands,
     p: Res<ArenaPlay>,
     server: Res<AssetServer>,
     ambient: Query<(Entity, &Ambient)>,
+    mut live: Query<
+        (&mut bevy::audio::AudioSink, Has<Ambient>),
+        Or<(With<Ambient>, With<FxVolume>)>,
+    >,
 ) {
-    use bevy::audio::{AudioPlayer, PlaybackSettings, Volume};
+    use bevy::audio::{AudioPlayer, AudioSinkPlayback, PlaybackSettings, Volume};
     if p.smoke {
         return;
     }
-    if p.muted {
-        for (e, _) in &ambient {
-            cmd.entity(e).despawn();
+    let music = if p.muted {
+        0.0
+    } else {
+        f32::from(p.options.music) / 100.
+    };
+    let fx = if p.muted {
+        0.0
+    } else {
+        f32::from(p.options.effects) / 100.
+    };
+    for (mut sink, is_music) in &mut live {
+        let volume = Volume::Linear(if is_music { music } else { fx });
+        if sink.volume() != volume {
+            sink.set_volume(volume);
         }
-        return;
     }
     let mut has_track = false;
     for (e, a) in &ambient {
@@ -1135,13 +1490,17 @@ fn sound(
             } else {
                 "audio/music.wav"
             })),
-            PlaybackSettings::LOOP.with_volume(Volume::Linear(0.30)),
+            PlaybackSettings::LOOP.with_volume(Volume::Linear(music)),
         ));
+    }
+    if fx <= 0. {
+        return;
     }
     for s in p.cues.iter().take(7) {
         cmd.spawn((
+            FxVolume,
             AudioPlayer::new(server.load(format!("audio/{s}.wav"))),
-            PlaybackSettings::DESPAWN.with_volume(Volume::Linear(0.46)),
+            PlaybackSettings::DESPAWN.with_volume(Volume::Linear(fx)),
         ));
     }
 }
@@ -1149,6 +1508,31 @@ fn sound(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn settings_inputs_change_each_actual_option_and_reset() {
+        let mut opts = sparkshaft::options::Options::default();
+        let initial = opts;
+        let mut row = 0;
+        assert!(settings_keys(&mut opts, &mut row, 0, -1, false));
+        assert_eq!(opts.music, 20);
+        assert!(settings_keys(&mut opts, &mut row, 1, 1, false));
+        assert_eq!(opts.effects, 56);
+        assert!(settings_keys(&mut opts, &mut row, 1, 0, true));
+        assert_eq!(
+            window_mode(opts.fullscreen),
+            WindowMode::BorderlessFullscreen(MonitorSelection::Current)
+        );
+        assert!(settings_keys(&mut opts, &mut row, 1, 0, true));
+        assert!(opts.reduced);
+        assert_eq!(
+            sparkshaft::options::Options::decode(&opts.encode()),
+            Some(opts)
+        );
+        assert!(settings_keys(&mut opts, &mut row, 1, 0, true));
+        assert_eq!(opts, initial);
+        assert_eq!(window_mode(opts.fullscreen), WindowMode::Windowed);
+    }
+
     #[test]
     fn arena_checkpoint_roundtrips_and_rejects_bad_data() {
         let mut b = Build::default();

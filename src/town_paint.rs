@@ -145,7 +145,7 @@ impl Canvas<'_> {
         }
     }
 }
-const STATION: [&str; 8] = [
+const STATION: [&str; 9] = [
     "ПОДЪЁМНИК",
     "ЛАВКА",
     "МЕХАНИК",
@@ -154,9 +154,10 @@ const STATION: [&str; 8] = [
     "СНАБЖЕНИЕ",
     "КАРТЫ",
     "АРХИВ",
+    "МАГ",
 ];
-const COLORS: [C; 8] = [
-    0xe9a062, 0x9aca98, 0xe9b35d, 0x93d9cb, 0xe9958e, 0xbd9be3, 0x7bb4e1, 0xe0b894,
+const COLORS: [C; 9] = [
+    0xe9a062, 0x9aca98, 0xe9b35d, 0x93d9cb, 0xe9958e, 0xbd9be3, 0x7bb4e1, 0xe0b894, 0xc98ce4,
 ];
 
 fn noise(x: i32, y: i32) -> u32 {
@@ -191,6 +192,27 @@ fn crate_stack(c: &mut Canvas<'_>, x: i32, y: i32, w: i32) {
 
 fn place(c: &mut Canvas<'_>, i: usize, x: i32, y: i32, active: bool, tick: u32) {
     let gold = COLORS[i];
+    if i == 8 {
+        // Ruta stands in the aisle rather than building a stall across it.
+        c.r(x - 15, y - 32, 31, 10, INK);
+        c.border(x - 15, y - 32, 31, 10, if active { gold } else { RUST });
+        c.center(STATION[i], x, y - 30, 1, if active { PAPER } else { gold });
+        c.circle(x, y - 1, 15, 0x826191, true);
+        for dx in [-17, 16] {
+            c.r(x + dx - 1, y + 1, 3, 4, 0xab784f);
+            c.r(x + dx - 2, y + 4, 5, 2, 0x6a483d);
+            let tint = if (tick / 12 + (dx > 0) as u32) % 4 == 0 {
+                ICE
+            } else {
+                gold
+            };
+            c.p(x + dx, y, tint);
+            c.p(x + dx, y - 1, tint);
+        }
+        c.r(x - 23, y + 5, 47, 10, INK);
+        c.border(x - 23, y + 5, 47, 10, if active { gold } else { 0x755473 });
+        return;
+    }
     // All stall sprites are drawn behind their owner and leave the tile promenade open.
     c.r(x - 32, y - 34, 64, 23, 0x272031);
     c.r(x - 29, y - 33, 58, 18, 0x3a3038);
@@ -320,7 +342,41 @@ fn place(c: &mut Canvas<'_>, i: usize, x: i32, y: i32, active: bool, tick: u32) 
 }
 
 fn sprite(c: &mut Canvas<'_>, i: usize, x: i32, y: i32, tick: u32, player: bool) {
-    let coat = if player { 0xcb7956 } else { COLORS[i.min(7)] };
+    if !player && i == 8 {
+        let hat = 0x6b4d83;
+        let violet = 0xaa76b7;
+        let copper = 0xbb8257;
+        let rune = if tick / 12 % 4 == 2 { GOLD } else { ICE };
+        c.r(x - 8, y + 2, 17, 3, 0x272230);
+        // Long, bell-shaped robe with a copper sash and front runes.
+        for (dy, half) in [(-9, 3), (-7, 4), (-5, 5), (-3, 6), (-1, 7)] {
+            c.r(x - half, y + dy, half * 2 + 1, 2, INK);
+            c.r(x - half + 1, y + dy, half * 2 - 1, 1, hat);
+        }
+        c.r(x - 4, y - 7, 9, 2, copper);
+        c.r(x - 2, y - 5, 5, 5, 0x836095);
+        c.p(x, y - 4, rune);
+        c.p(x - 1, y - 3, rune);
+        c.p(x + 1, y - 3, rune);
+        c.p(x, y - 1, GOLD);
+        c.r(x - 3, y - 13, 7, 4, 0xd69f79);
+        c.p(x - 1, y - 12, INK);
+        c.p(x + 1, y - 12, INK);
+        // The large pointed hat and distinct forked copper staff read at 1x.
+        c.r(x - 7, y - 15, 15, 3, INK);
+        c.r(x - 6, y - 15, 13, 1, violet);
+        c.r(x - 4, y - 18, 8, 3, hat);
+        c.r(x - 2, y - 21, 5, 3, violet);
+        c.r(x + 1, y - 23, 3, 2, 0xd297cc);
+        c.r(x - 3, y - 16, 7, 1, copper);
+        c.r(x + 8, y - 13, 2, 17, copper);
+        c.line((x + 8, y - 13), (x + 6, y - 17), copper, false);
+        c.line((x + 9, y - 13), (x + 11, y - 17), copper, false);
+        c.p(x + 9, y - 17, rune);
+        c.p(x + 9, y - 16, GOLD);
+        return;
+    }
+    let coat = if player { 0xcb7956 } else { COLORS[i] };
     let trim = if player {
         0xe7a573
     } else {
@@ -343,7 +399,7 @@ fn sprite(c: &mut Canvas<'_>, i: usize, x: i32, y: i32, tick: u32, player: bool)
     c.p(x - 1, y - 11 + bob, INK);
     c.p(x + 2, y - 11 + bob, INK);
     match i {
-        0 | 8 => {
+        0 | 9 => {
             c.r(x - 5, y - 15 + bob, 11, 4, trim);
             c.r(x - 4, y - 16 + bob, 9, 2, coat);
             c.r(x - 1, y - 15 + bob, 3, 2, if player { ICE } else { GOLD });
@@ -448,7 +504,7 @@ fn station_screen(c: &mut Canvas<'_>, h: &Town) {
         sprite(c, i, n.x, n.y, h.tick, false);
         c.center(n.name, n.x, n.y + 7, 1, if active { GOLD } else { PAPER });
     }
-    sprite(c, 8, h.x.round() as i32, h.y.round() as i32, h.tick, true);
+    sprite(c, 9, h.x.round() as i32, h.y.round() as i32, h.tick, true);
     c.r(0, 0, W, 28, INK);
     c.r(0, 27, W, 1, RUST);
     c.t("МЕДНЫЙ ПОСЁЛОК", 12, 5, 2, GOLD);
@@ -573,6 +629,23 @@ fn conversation(c: &mut Canvas<'_>, h: &Town, i: usize) {
             135,
             1,
             ICE,
+        );
+    } else if i == 8 {
+        c.icon(crate::ui_icons::Icon::Spell(1), 34, 128);
+        c.t("ENTER ГРИМУАР", 45, 129, 1, ICE);
+        c.t("G УРОКИ РУТЫ", 209, 129, 1, GOLD);
+        let school = h
+            .hero
+            .school
+            .and_then(|id| sparkshaft::hero_progress::SCHOOL_NAMES.get(usize::from(id)))
+            .copied()
+            .unwrap_or("НЕ ВЫБРАНА");
+        c.fit(
+            &format!("УРОВЕНЬ {} / ШКОЛА: {}", h.hero.level(), school),
+            34,
+            146,
+            53,
+            MUTE,
         );
     }
     if i == 0 && h.descent.unlocked {
@@ -1051,13 +1124,90 @@ fn artifact_bag(c: &mut Canvas<'_>, h: &Town) {
     );
 }
 
+fn academy_board(c: &mut Canvas<'_>, h: &Town) {
+    use sparkshaft::academy::LESSONS;
+    let purple = COLORS[8];
+    let level = h.hero.level();
+    let equipped = h.hero.slots.iter().any(Option::is_some);
+    let mastery = h.academy.mastery();
+    let selected = h.academy_selected.min(LESSONS.len() - 1);
+    c.dim();
+    c.plate(15, 33, 354, 164, purple);
+    c.center("УРОКИ РУТЫ", 192, 41, 2, purple);
+    c.center(
+        &format!("УРОВЕНЬ {}  /  МАСТЕРСТВО {}/3", level, mastery),
+        192,
+        60,
+        1,
+        PAPER,
+    );
+    for (i, lesson) in LESSONS.iter().enumerate() {
+        let y = 76 + i as i32 * 17;
+        let done = h.academy.completed & (1 << i) != 0;
+        let status = if done {
+            "ПРОЙДЕН"
+        } else if level < lesson.level {
+            "ПОЗЖЕ"
+        } else if i > usize::from(mastery) {
+            "ПО ПОРЯДКУ"
+        } else if h.hero.school.is_none() {
+            "НУЖНА ШКОЛА"
+        } else if !equipped {
+            "НУЖНЫ ЧАРЫ"
+        } else {
+            "ГОТОВ"
+        };
+        let row = if i == selected { 0x4a3655 } else { 0x302737 };
+        c.r(28, y - 3, 328, 14, row);
+        c.r(28, y - 3, 1, 14, if i == selected { purple } else { RUST });
+        c.icon(crate::ui_icons::Icon::Spell(i + 1), 33, y);
+        c.fit(&format!("{} {}", i + 1, lesson.name), 44, y, 22, PAPER);
+        c.t(&format!("УР. {}", lesson.level), 181, y, 1, MUTE);
+        c.fit(status, 225, y, 12, if done { ICE } else { GOLD });
+        if !done {
+            c.t(&format!("{} XP", lesson.reward), 312, y, 1, PAPER);
+        } else {
+            c.t("ПОВТОР", 312, y, 1, ICE);
+        }
+    }
+    c.r(28, 126, 328, 1, RUST);
+    c.wrap(LESSONS[selected].desc, 30, 134, 54, 2, PAPER);
+    let note = if let Some(message) = h.message {
+        message
+    } else if h.hero.school.is_none() {
+        "ВЫБЕРИ ШКОЛУ В ГРИМУАРЕ НА УРОВНЕ 5."
+    } else if !equipped {
+        "ПОМЕСТИ ХОТЯ БЫ ОДНИ ЧАРЫ В БОЕВОЙ СЛОТ."
+    } else if (selected as u8) < mastery {
+        "ПОВТОР БЕЗ ОПЫТА И БЕЗ НОВОГО РАНГА."
+    } else if !h.academy.can_start(selected, level) {
+        "НУЖНЫ УРОВЕНЬ И ПРЕДЫДУЩИЙ УРОК."
+    } else {
+        "ОПЫТ И СТУПЕНЬ МАСТЕРСТВА ЗА ПЕРВУЮ ПОБЕДУ."
+    };
+    c.wrap(note, 30, 158, 53, 2, GOLD);
+    c.t(
+        "1-3 / СТРЕЛКИ  ВЫБОР    ENTER  В БОЙ    ESC  НАЗАД",
+        30,
+        182,
+        1,
+        ICE,
+    );
+}
+
 pub fn paint(out: &mut [u8], h: &Town) {
     if out.len() < (W * H * 4) as usize {
         return;
     }
+    if h.magic_menu {
+        crate::grimoire_paint::paint(out, h);
+        return;
+    }
     let mut c = Canvas(out);
     station_screen(&mut c, h);
-    if h.artifact_menu {
+    if h.academy_menu {
+        academy_board(&mut c, h);
+    } else if h.artifact_menu {
         artifact_bag(&mut c, h);
     } else if h.trial_menu {
         trials(&mut c, h);
@@ -1082,7 +1232,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn raster_has_eight_distinct_npcs_and_updates_the_board() {
+    fn raster_has_nine_distinct_npcs_and_updates_the_board() {
         let mut h = Town::default();
         let mut raster = vec![0; (W * H * 4) as usize];
         let mut seen = BTreeSet::new();
@@ -1099,6 +1249,27 @@ mod tests {
         paint(&mut raster, &h);
         let locked = raster.clone();
         h.profile.completed = 0b111;
+        paint(&mut raster, &h);
+        assert_ne!(raster, locked);
+    }
+    #[test]
+    fn academy_board_distinguishes_chosen_lesson_and_readiness() {
+        let mut h = Town::default();
+        h.dialog = Some(8);
+        h.academy_menu = true;
+        let mut raster = vec![0; (W * H * 4) as usize];
+        let mut seen = BTreeSet::new();
+        for index in 0..3 {
+            h.academy_selected = index;
+            paint(&mut raster, &h);
+            assert!(seen.insert(raster.clone()));
+        }
+        let locked = raster.clone();
+        h.hero.xp = sparkshaft::hero_progress::Progress::threshold(25);
+        h.hero.tasks = 0xff;
+        assert!(h.hero.choose_school(0));
+        assert!(h.hero.learn(0) && h.hero.equip(0, 0));
+        h.academy.completed = 3;
         paint(&mut raster, &h);
         assert_ne!(raster, locked);
     }

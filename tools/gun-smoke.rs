@@ -174,3 +174,12 @@ mod artifacts;
 
 #[path="../src/delve_atelier.rs"]
 mod delve_atelier;
+
+#[path="../src/hero_progress.rs"]
+mod hero_progress;
+
+#[path="../src/magic_catalog.rs"]
+mod magic_catalog;
+
+#[path="../src/academy.rs"]
+mod academy;
