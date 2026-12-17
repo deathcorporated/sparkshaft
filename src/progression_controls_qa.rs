@@ -227,3 +227,67 @@ fn legacy_finale_bridges_only_tier_two_without_a_medal_and_invalid_state_fails_c
     fs::write(&save, format!("{completed}dp1 1ff nonsense\n")).unwrap();
     assert_eq!(progress(&app(&root.0)).highest_unlocked(), 1);
 }
+
+#[test]
+fn g_prioritizes_parked_mech_then_uses_one_gadget_charge_in_combat() {
+    use sparkshaft::expedition_tools::Tool;
+    let root = Data::new();
+    let mut app = app(&root.0);
+    stage(&mut app, 0, 2);
+    key(&mut app, None);
+    if play(&app).run.mode == Mode::Reward {
+        key(&mut app, Some(KeyCode::Enter));
+    }
+    assert_eq!(play(&app).run.mode, Mode::Fork);
+    let (x, y) = play(&app).run.mech.parked_at().expect("first victory offers a mech");
+    {
+        let mut p = app.world_mut().resource_mut::<ArenaPlay>();
+        (p.run.px, p.run.py) = (x, y);
+        p.run.equip_expedition_tool(Some(Tool::Decoy));
+    }
+    key(&mut app, Some(KeyCode::KeyG));
+    assert!(play(&app).run.mech.mounted());
+    assert!(!play(&app).run.tool_used());
+    let armor = play(&app).run.mech.armor();
+    let health = play(&app).run.hp;
+    for _ in 0..1_200 {
+        key(&mut app, None);
+    }
+    assert_eq!(play(&app).run.mech.armor(), armor, "no idle armor timer");
+    assert!(play(&app).run.mech.mounted());
+    assert_eq!(play(&app).run.hp, health);
+
+    key(&mut app, Some(KeyCode::KeyG));
+    assert!(!play(&app).run.mech.mounted());
+    assert_eq!(play(&app).run.mech.armor(), armor);
+    assert!(!play(&app).run.tool_used());
+    key(&mut app, Some(KeyCode::KeyG));
+    assert!(play(&app).run.mech.mounted());
+
+    // The next seeded room leaves the mounted state intact and contains enemies.
+    {
+        let mut p = app.world_mut().resource_mut::<ArenaPlay>();
+        p.run.resume_seeded(1, 0, 2, 192);
+    }
+    assert_eq!(play(&app).run.mode, Mode::Fight);
+    assert!(play(&app).run.enemies.iter().any(|e| e.hp > 0));
+    let attacks = play(&app).run.attack_count;
+    key(&mut app, Some(KeyCode::KeyJ));
+    assert_eq!(play(&app).run.attack_count, attacks + 1);
+    key(&mut app, Some(KeyCode::KeyG));
+    assert!(play(&app).run.mech.mounted());
+    let field = play(&app).run.expedition_field().expect("G uses the tool now");
+    assert_eq!(field.tool, Tool::Decoy);
+    assert!(play(&app).run.tool_used());
+    key(&mut app, Some(KeyCode::KeyG));
+    let later = play(&app).run.expedition_field().expect("tool field still active");
+    assert!(later.ticks < field.ticks, "second G cannot renew the charge");
+    let saved_armor = play(&app).run.mech.armor();
+    let saved_gun = play(&app).run.active_gun_id();
+    let decoded = decode_checkpoint(&checkpoint(&play(&app).run)).expect("live checkpoint");
+    assert!(decoded.mech.mounted());
+    assert_eq!(decoded.mech.armor(), saved_armor);
+    assert_eq!(decoded.active_gun_id(), saved_gun);
+    assert_eq!(decoded.equipped_expedition_tool(), Some(Tool::Decoy));
+    assert!(decoded.tool_used(), "reload must not refill the current room's charge");
+}
