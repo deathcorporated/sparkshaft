@@ -87,6 +87,7 @@ struct ArenaPlay {
     controls: Controls,
     controls_menu: Option<ControlsMenu>,
     settings_error: bool,
+    mouse_armed: bool,
     settings_open: bool,
     field_guide: Option<crate::field_guide::Guide>,
     settings_selected: usize,
@@ -1317,6 +1318,7 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         controls,
         controls_menu: None,
         settings_error: false,
+        mouse_armed: false,
         settings_open: false,
         field_guide: None,
         settings_selected: 0,
@@ -1579,7 +1581,22 @@ fn update(
     }
     use KeyCode::*;
     let enter = Controls::confirm(&keys);
-    let pointer = inventory_pointer::PointerFrame::new(mouse.as_deref(), windows.single().ok());
+    let window = windows.single().ok();
+    let pointer = inventory_pointer::PointerFrame::new(mouse.as_deref(), window);
+    let mouse_in_fight = p.options.mouse_combat
+        && window.is_some_and(|w| w.focused)
+        && !p.home
+        && p.run.mode == Mode::Fight
+        && !p.bag_open
+        && !p.settings_open
+        && p.controls_menu.is_none()
+        && p.difficulty_open.is_none()
+        && p.story_page.is_none()
+        && p.field_guide.is_none()
+        && !p.run.bench_ui;
+    if !mouse_in_fight || !pointer.held || pointer.point.is_none() {
+        p.mouse_armed = false;
+    }
     // Capture owns all keys, including F10, until it explicitly returns.
     if p.controls_menu.is_some() {
         let p = &mut *p;
@@ -2064,6 +2081,11 @@ fn update(
             p.pulse.forge = false;
         }
     }
+    // Only a fresh press sourced in the arena arms a sustained mouse attack.
+    // A mouse button held from town, a modal, or outside the window stays inert.
+    if mouse_in_fight && pointer.pressed && pointer.point.is_some() {
+        p.mouse_armed = true;
+    }
     let previous_room = p.run.room;
     let previous_route = p.run.route;
     let previous_mode = p.run.mode;
@@ -2083,7 +2105,7 @@ fn update(
         i.ax = axis(Bind::AimRight, Bind::AimLeft);
         i.ay = axis(Bind::AimDown, Bind::AimUp);
         i.fire = tap(Bind::Fire);
-        if p.options.mouse_combat
+        if p.mouse_armed
             && p.run.mode == Mode::Fight
             && pointer.held
             && let Some((x, y)) = pointer.point

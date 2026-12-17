@@ -385,13 +385,21 @@ fn town_rack_equips_without_replacing_hotbar_and_is_reset_with_old_save() {
 #[test]
 fn pointer_combat_is_optional_and_manual_buttons_still_win() {
     let data = Data::new();
-    for enable in [false, true] {
+    for (enable, width, height, dpi) in [
+        (false, 768, 432, 1.),
+        (true, 768, 432, 1.),
+        (true, 1152, 648, 1.25),
+    ] {
         let mut game = app(&data.0);
         let mut window = Window {
-            resolution: WindowResolution::new(768, 432),
+            resolution: WindowResolution::new(width, height).with_scale_factor_override(dpi),
+            focused: true,
             ..Default::default()
         };
-        window.set_cursor_position(Some(Vec2::new(560., 240.)));
+        window.set_cursor_position(Some(Vec2::new(
+            window.width() * 280. / 384.,
+            window.height() * 120. / 216.,
+        )));
         game.world_mut().spawn((window, PrimaryWindow));
         {
             let mut p = game.world_mut().resource_mut::<ArenaPlay>();
@@ -415,6 +423,9 @@ fn pointer_combat_is_optional_and_manual_buttons_still_win() {
         assert_eq!(run.attack_count, u32::from(enable));
         assert_eq!(run.aim, (0., -1.));
         assert!(run.aim_target.is_none());
+        game.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear_just_pressed(MouseButton::Left);
         for _ in 0..30 {
             frame(&mut game, None);
         }
@@ -434,4 +445,51 @@ fn pointer_combat_is_optional_and_manual_buttons_still_win() {
         frame(&mut game, None);
         assert_eq!(play(&game).run.tick, tick);
     }
+}
+
+#[test]
+fn held_pointer_that_started_in_ui_never_becomes_a_shot() {
+    let data = Data::new();
+    let mut game = app(&data.0);
+    let mut window = Window {
+        resolution: WindowResolution::new(1152, 648).with_scale_factor_override(1.25),
+        focused: true,
+        ..Default::default()
+    };
+    window.set_cursor_position(Some(Vec2::new(
+        window.width() * 0.75,
+        window.height() * 0.6,
+    )));
+    let entity = game.world_mut().spawn((window, PrimaryWindow)).id();
+    {
+        let mut p = game.world_mut().resource_mut::<ArenaPlay>();
+        p.run.resume_seeded(0, 0, 1, 52);
+        p.options.mouse_combat = true;
+    }
+    frame(&mut game, Some(KeyI));
+    assert!(play(&game).bag_open);
+    let mut mouse = ButtonInput::<MouseButton>::default();
+    mouse.press(MouseButton::Left);
+    game.world_mut().insert_resource(mouse);
+    frame(&mut game, None);
+    game.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .clear_just_pressed(MouseButton::Left);
+    frame(&mut game, Some(Escape));
+    frame(&mut game, None);
+    assert_eq!(play(&game).run.attack_count, 0);
+    assert!(!play(&game).mouse_armed);
+    let mut mouse = ButtonInput::<MouseButton>::default();
+    mouse.press(MouseButton::Left);
+    game.world_mut().insert_resource(mouse);
+    frame(&mut game, None);
+    assert_eq!(play(&game).run.attack_count, 1);
+    assert!(play(&game).mouse_armed);
+    game.world_mut()
+        .entity_mut(entity)
+        .get_mut::<Window>()
+        .unwrap()
+        .focused = false;
+    frame(&mut game, None);
+    assert!(!play(&game).mouse_armed);
 }

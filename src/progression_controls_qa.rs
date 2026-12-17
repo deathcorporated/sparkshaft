@@ -205,7 +205,12 @@ fn previous_checkpoint(run: &Run) -> String {
     // v0.9.1 and v0.10.0 both stored checkpoint V5 with exactly 23 values;
     // preserve that historical prefix and deliberately omit new extensions.
     let current = checkpoint(run);
-    let values: Vec<&str> = current.split_whitespace().skip(1).take(23).collect();
+    let mut values: Vec<&str> = current.split_whitespace().skip(1).take(23).collect();
+    for old_slot in &mut values[18..22] {
+        if *old_slot == "-" {
+            *old_slot = "255";
+        }
+    }
     assert_eq!(values.len(), 23);
     format!("sparkshaft-arena-5 {}\n", values.join(" "))
 }

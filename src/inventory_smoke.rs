@@ -28,7 +28,7 @@ pub(super) fn advance(p: &mut ArenaPlay, exit: &mut MessageWriter<AppExit>) {
             assert!(p.run.fusion.slots[0].is_none());
             let stored = p.run.spare_gun_meta[1].expect("stowed item");
             assert_eq!(stored.gun, original);
-            p.run = decode_checkpoint(&checkpoint(&p.run)).expect("v7 parked gun");
+            p.run = decode_checkpoint(&checkpoint(&p.run)).expect("v8 parked gun");
             assert_eq!(p.run.spare_gun_meta[1], Some(stored));
             p.run.bag_enter(1).expect("restore whole weapon");
             assert_eq!(p.run.fusion.slots[0], Some(original));
@@ -102,7 +102,7 @@ pub(super) fn advance(p: &mut ArenaPlay, exit: &mut MessageWriter<AppExit>) {
         }
         _ => {
             println!(
-                "Inventory render: bag and hotbar, exact v7 weapon restoration, free preview and single charge, artifacts, grimoire."
+                "Inventory render: bag and hotbar, exact v8 weapon restoration, free preview and single charge, artifacts, grimoire."
             );
             exit.write(AppExit::Success);
             return;
