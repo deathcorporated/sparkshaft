@@ -4,6 +4,7 @@ pub mod level;
 
 pub mod campaign;
 pub mod delve;
+pub use delve::expedition_tools;
 pub mod delve_build;
 pub mod delve_layout;
 pub mod difficulty_progress;

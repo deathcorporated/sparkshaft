@@ -1640,6 +1640,16 @@ pub fn paint_adjusted(out: &mut [u8], r: &Run, reduced: bool) {
         }
     }
     arena_props(&mut c, r);
+    if let Some(field) = r.expedition_field() {
+        let (x, y, radius) = (field.x as i32, field.y as i32, field.radius as i32);
+        let color = field.tool.color();
+        c.circle(x, y, radius, color, true);
+        c.r(x - 3, y - 1, 7, 3, color);
+        c.r(x - 1, y - 3, 3, 7, color);
+        for n in 0..field.charges {
+            c.r(x - 8 + i32::from(n) * 2, y + 6, 1, 3, color);
+        }
+    }
     if matches!(r.mode, Mode::Fork) && r.run_seed != 0 && !r.bench_ui {
         world_doors(&mut c, r, reduced);
         world_fixtures(&mut c, r, reduced);

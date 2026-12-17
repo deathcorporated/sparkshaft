@@ -20,6 +20,8 @@ pub fn guardian(kind: u8) -> bool {
 mod arena_difficulty;
 #[path = "arena_props.rs"]
 mod arena_props;
+#[path = "expedition_tools.rs"]
+pub mod expedition_tools;
 #[path = "feedback_flow.rs"]
 mod feedback_flow;
 #[path = "mech.rs"]
@@ -80,6 +82,7 @@ pub struct Input {
     pub mech: bool,
     pub loot_scrap: bool,
     pub spell: Option<usize>,
+    pub tool: bool,
 }
 
 pub struct Enemy {
@@ -195,6 +198,7 @@ pub struct Run {
     pub contour: side_contour::Contour,
     pub mech: mech::Mech,
     pub mech_wave_cd: u16,
+    expedition_tools: expedition_tools::Equipment,
     pub exit_menu: bool,
     pub case_taken: bool,
     pub pending_case: Option<CaseReward>,
@@ -291,6 +295,7 @@ impl Run {
             contour: Default::default(),
             mech: Default::default(),
             mech_wave_cd: 0,
+            expedition_tools: Default::default(),
             exit_menu: false,
             case_taken: false,
             pending_case: None,
@@ -455,6 +460,7 @@ impl Run {
         arena_difficulty::scale_layout(&mut layout, self.difficulty, n + 1);
         self.props = arena_props::placement(&layout, n + 1);
         self.hazards.clear();
+        self.drop_expedition_field();
         self.exit_menu = false;
         self.case_taken = false;
         self.pending_case = None;
@@ -1607,6 +1613,10 @@ impl Run {
             }
         }
 
+        if i.tool {
+            self.try_expedition_tool();
+        }
+        self.tick_expedition_tool();
         self.props_tick();
         self.hazards_tick();
         self.think();
@@ -2091,6 +2101,9 @@ impl Run {
             p.age -= 1;
             let s = p.stats.unwrap_or(s);
             if !self.projectile_motion(&mut p) {
+                continue;
+            }
+            if self.expedition_projectile(&mut p) {
                 continue;
             }
             let px = p.x + p.vx;
