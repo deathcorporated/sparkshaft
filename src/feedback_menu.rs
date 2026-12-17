@@ -4,43 +4,23 @@ use crate::font;
 
 const W: usize = 384;
 const H: usize = 216;
-const INK: u32 = 0x141321;
-const DARK: u32 = 0x232030;
-const STEEL: u32 = 0x343543;
+const INK: u32 = 0x111a26;
+const DARK: u32 = 0x202c3b;
+const STEEL: u32 = 0x324252;
 const BRASS: u32 = 0xc98950;
 const GOLD: u32 = 0xefb46d;
 const PAPER: u32 = 0xf2deb7;
 const ICE: u32 = 0x88d7cf;
-const MUTE: u32 = 0xb3a99f;
+const MUTE: u32 = 0xb6b8bf;
 
 struct Canvas<'a>(&'a mut [u8]);
 impl Canvas<'_> {
     fn rect(&mut self, x: usize, y: usize, w: usize, h: usize, rgb: u32) {
-        let color = [(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, 255];
-        for row in y..(y + h).min(H) {
-            for col in x..(x + w).min(W) {
-                let start = (row * W + col) * 4;
-                self.0[start..start + 4].copy_from_slice(&color);
-            }
-        }
+        font::rect(self.0, x as i32, y as i32, w as i32, h as i32, rgb);
     }
 
     fn label(&mut self, x: usize, y: usize, txt: &str, scale: usize, color: u32) {
-        for (i, ch) in txt.chars().enumerate() {
-            for (dy, bits) in font::glyph(ch).into_iter().enumerate() {
-                for dx in 0..5 {
-                    if bits & (1 << (4 - dx)) != 0 {
-                        self.rect(
-                            x + (i * 6 + dx) * scale,
-                            y + dy * scale,
-                            scale,
-                            scale,
-                            color,
-                        );
-                    }
-                }
-            }
-        }
+        font::label(self.0, txt, x as i32, y as i32, scale as i32, color);
     }
 
     fn plate(&mut self, x: usize, y: usize, w: usize, h: usize) {
@@ -48,11 +28,23 @@ impl Canvas<'_> {
         self.rect(x, y, w, h, BRASS);
         self.rect(x + 2, y + 2, w - 4, h - 4, INK);
         self.rect(x + 4, y + 4, w - 8, h - 8, DARK);
+        font::brushed_face(
+            self.0,
+            x as i32 + 4,
+            y as i32 + 4,
+            w as i32 - 8,
+            h as i32 - 8,
+            DARK,
+        );
         self.rect(x + 4, y + 4, w - 8, 1, GOLD);
+        font::seam(
+            self.0, x as i32, y as i32, w as i32, h as i32, GOLD, 0x593b35,
+        );
         for dx in [6, w - 9] {
             for dy in [6, h - 9] {
                 self.rect(x + dx, y + dy, 3, 3, BRASS);
                 self.rect(x + dx + 1, y + dy, 1, 1, GOLD);
+                font::bolt(self.0, (x + dx + 1) as i32, (y + dy + 1) as i32);
             }
         }
     }
@@ -64,7 +56,8 @@ pub fn title(out: &mut [u8], selected: usize, resumable: bool) {
     }
     let mut c = Canvas(out);
     c.plate(95, 78, 194, 131);
-    c.label(109, 89, "ПУЛЬТ СМОТРИТЕЛЯ", 1, GOLD);
+    c.label(109, 88, "ПУЛЬТ СМОТРИТЕЛЯ", 1, GOLD);
+    c.label(246, 88, "01", 1, MUTE);
     c.rect(108, 100, 168, 1, BRASS);
     let primary = if resumable {
         "ПРОДОЛЖИТЬ"
@@ -79,6 +72,7 @@ pub fn title(out: &mut [u8], selected: usize, resumable: bool) {
         if selected == i {
             c.rect(107, y, 170, 17, STEEL);
             c.rect(107, y, 2, 17, ICE);
+            font::seam(c.0, 107, y as i32, 170, 17, 0x8bc4c8, 0x223342);
         }
         c.label(
             120,
@@ -213,7 +207,7 @@ pub fn bag(out: &mut [u8], r: &sparkshaft::delve::Run, selected: usize, notice: 
     let mut c = Canvas(out);
     c.plate(13, 17, 358, 181);
     c.label(29, 28, "ИНВЕНТАРЬ ДОБЫЧИ", 2, GOLD);
-    c.label(29, 53, "Оружие: Enter меняет активный ствол", 1, ICE);
+    c.label(29, 53, "ОРУЖИЕ: ENTER СМЕНИТЬ", 1, ICE);
     for (i, item) in r.spare_guns.iter().enumerate() {
         let y = 66 + i * 16;
         if selected == i {
@@ -222,9 +216,11 @@ pub fn bag(out: &mut [u8], r: &sparkshaft::delve::Run, selected: usize, notice: 
         let name = item.map_or("—", |id| sparkshaft::gun_catalog::GUNS[id as usize].name);
         c.label(31, y, name, 1, if selected == i { ICE } else { PAPER });
     }
+    c.rect(194, 52, 1, 103, BRASS);
+    c.rect(29, 158, 326, 1, BRASS);
     c.label(204, 53, &format!("МУФТЫ: {}", r.upgrade_kits), 1, GOLD);
     for (i, fx) in sparkshaft::delve_build::Effect::ALL.iter().enumerate() {
-        let y = 66 + i * 10;
+        let y = 66 + i * 9;
         if selected == i + 4 {
             c.rect(201, y - 1, 151, 9, STEEL);
         }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Native chrome around the 384×216 interface. The ornament never touches
 //! the content plane, captions, or the arena's spell bar.
+use crate::font;
+
 const W: i32 = 384;
 const H: i32 = 216;
 
@@ -66,13 +68,7 @@ impl Frame<'_> {
         if !safe || !(0..W).contains(&x) || !(0..H).contains(&y) {
             return;
         }
-        let i = ((y * W + x) * 4) as usize;
-        self.out[i..i + 4].copy_from_slice(&[
-            (color >> 16) as u8,
-            (color >> 8) as u8,
-            color as u8,
-            255,
-        ]);
+        font::rect(self.out, x, y, 1, 1, color);
     }
     fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: u32) {
         for py in y..y + h {
@@ -122,6 +118,14 @@ impl Frame<'_> {
             (width - 5, 3, m.backing),
         ] {
             self.p(x(u), y(v), col);
+        }
+        if font::density(self.out) == 4 {
+            let from = (x(2).min(x(width - 1)) * 4, y(2) * 4 + 1);
+            let to = (x(2).max(x(width - 1)) * 4, from.1);
+            font::native_line(self.out, 4, from, to, 1, m.shine);
+            let a = x(4) * 4 + 2;
+            let b = y(3) * 4;
+            font::native_line(self.out, 4, (a - 3, b + 3), (a + 3, b - 3), 2, valve);
         }
     }
 }

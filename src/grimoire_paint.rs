@@ -12,26 +12,17 @@ use sparkshaft::{
 const W: i32 = 384;
 const H: i32 = 216;
 type C = u32;
-const INK: C = 0x141321;
-const DARK: C = 0x232030;
+const INK: C = 0x111a26;
+const DARK: C = 0x202c3b;
 const GOLD: C = 0xefb46d;
 const PAPER: C = 0xf2deb7;
 const ICE: C = 0x88d7cf;
-const MUTE: C = 0xb3a99f;
+const MUTE: C = 0xb6b8bf;
 const RUST: C = 0x855446;
 struct Canvas<'a>(&'a mut [u8]);
 impl Canvas<'_> {
     fn r(&mut self, x: i32, y: i32, w: i32, h: i32, c: C) {
-        if w <= 0 || h <= 0 {
-            return;
-        }
-        let c = [(c >> 16) as u8, (c >> 8) as u8, c as u8, 255];
-        for v in y.max(0)..(y + h).min(H) {
-            for u in x.max(0)..(x + w).min(W) {
-                let a = ((v * W + u) * 4) as usize;
-                self.0[a..a + 4].copy_from_slice(&c);
-            }
-        }
+        font::rect(self.0, x, y, w, h, c);
     }
 
     fn p(&mut self, x: i32, y: i32, col: C) {
@@ -42,24 +33,11 @@ impl Canvas<'_> {
         self.r(x + 1, y + h - 1, w - 2, 1, col);
         self.r(x, y + 1, 1, h - 2, col);
         self.r(x + w - 1, y + 1, 1, h - 2, col);
+        font::seam(self.0, x, y, w, h, 0xd7a279, 0x443c44);
     }
 
     fn t(&mut self, s: &str, x: i32, y: i32, scale: i32, col: C) {
-        for (i, ch) in s.chars().flat_map(char::to_uppercase).enumerate() {
-            for (j, m) in font::glyph(ch).into_iter().enumerate() {
-                for k in 0..5 {
-                    if m & (16 >> k) != 0 {
-                        self.r(
-                            x + (i as i32 * 6 + k) * scale,
-                            y + j as i32 * scale,
-                            scale,
-                            scale,
-                            col,
-                        );
-                    }
-                }
-            }
-        }
+        font::label(self.0, s, x, y, scale, col);
     }
     fn fit(&mut self, s: &str, x: i32, y: i32, n: usize, c: C) {
         let s: String = if s.chars().count() > n {
@@ -116,12 +94,14 @@ fn book(c: &mut Canvas<'_>, h: &Town, title: &str, tone: C) {
     c.dim();
     c.r(13, 30, 360, 184, INK);
     c.r(10, 26, 364, 184, DARK);
+    font::brushed_face(c.0, 10, 26, 364, 184, DARK);
     c.border(10, 26, 364, 184, tone);
     c.r(13, 29, 358, 1, 0x584352);
     for x in [15, 365] {
         for y in [33, 205] {
             c.r(x, y, 4, 3, 0x7f6268);
             c.p(x + 1, y + 1, GOLD);
+            font::bolt(c.0, x + 1, y + 1);
         }
     }
     c.t(title, 24, 37, 2, tone);

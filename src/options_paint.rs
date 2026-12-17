@@ -6,27 +6,18 @@ use sparkshaft::options::Options;
 const W: i32 = 384;
 const H: i32 = 216;
 type C = u32;
-const INK: C = 0x141321;
-const DARK: C = 0x232030;
-const STEEL: C = 0x343543;
+const INK: C = 0x111a26;
+const DARK: C = 0x202c3b;
+const STEEL: C = 0x324252;
 const BRASS: C = 0xc98950;
 const GOLD: C = 0xefb46d;
 const PAPER: C = 0xf2deb7;
 const ICE: C = 0x88d7cf;
-const MUTE: C = 0xb3a99f;
+const MUTE: C = 0xb6b8bf;
 struct Canvas<'a>(&'a mut [u8]);
 impl Canvas<'_> {
     fn r(&mut self, x: i32, y: i32, w: i32, h: i32, c: C) {
-        if w <= 0 || h <= 0 {
-            return;
-        }
-        let c = [(c >> 16) as u8, (c >> 8) as u8, c as u8, 255];
-        for v in y.max(0)..(y + h).min(H) {
-            for u in x.max(0)..(x + w).min(W) {
-                let a = ((v * W + u) * 4) as usize;
-                self.0[a..a + 4].copy_from_slice(&c);
-            }
-        }
+        font::rect(self.0, x, y, w, h, c);
     }
 
     fn p(&mut self, x: i32, y: i32, col: C) {
@@ -37,29 +28,11 @@ impl Canvas<'_> {
         self.r(x + 1, y + h - 1, w - 2, 1, col);
         self.r(x, y + 1, 1, h - 2, col);
         self.r(x + w - 1, y + 1, 1, h - 2, col);
+        font::seam(self.0, x, y, w, h, 0xd7a279, 0x443c44);
     }
 
     fn t(&mut self, s: &str, x: i32, y: i32, scale: i32, col: C) {
-        for (i, ch) in s.chars().flat_map(char::to_uppercase).enumerate() {
-            let glyph = if ch == '%' {
-                [25, 26, 4, 4, 11, 19, 0]
-            } else {
-                font::glyph(ch)
-            };
-            for (j, m) in glyph.into_iter().enumerate() {
-                for k in 0..5 {
-                    if m & (16 >> k) != 0 {
-                        self.r(
-                            x + (i as i32 * 6 + k) * scale,
-                            y + j as i32 * scale,
-                            scale,
-                            scale,
-                            col,
-                        );
-                    }
-                }
-            }
-        }
+        font::label(self.0, s, x, y, scale, col);
     }
     fn fit(&mut self, s: &str, x: i32, y: i32, n: usize, c: C) {
         let s: String = if s.chars().count() > n {
@@ -87,9 +60,14 @@ fn screw(c: &mut Canvas<'_>, x: i32, y: i32) {
     c.r(x - 1, y - 1, 4, 4, 0x886b60);
     c.r(x - 1, y - 1, 4, 1, 0xcba382);
     c.r(x, y + 1, 2, 1, 0x4f4246);
+    font::bolt(c.0, x, y);
 }
 
 fn line(c: &mut Canvas<'_>, a: (i32, i32), b: (i32, i32), col: C) {
+    if font::density(c.0) == 4 {
+        font::native_line(c.0, 4, (a.0 * 4, a.1 * 4), (b.0 * 4, b.1 * 4), 3, col);
+        return;
+    }
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let steps = dx.abs().max(dy.abs()).max(1);
     for i in 0..=steps {
@@ -98,6 +76,17 @@ fn line(c: &mut Canvas<'_>, a: (i32, i32), b: (i32, i32), col: C) {
 }
 
 fn arc(c: &mut Canvas<'_>, x: i32, y: i32, r: i32, col: C) {
+    if font::density(c.0) == 4 {
+        let r = r * 4;
+        let mut last = (x * 4 - r, y * 4);
+        for h in -r..=r {
+            let v = ((r * r - h * h) as f32).sqrt().round() as i32;
+            let pos = (x * 4 + h, y * 4 - v);
+            font::native_line(c.0, 4, last, pos, 2, col);
+            last = pos;
+        }
+        return;
+    }
     for h in -r..=r {
         let v = ((r * r - h * h) as f32).sqrt().round() as i32;
         c.p(x + h, y - v, col);
@@ -108,6 +97,7 @@ fn frame(c: &mut Canvas<'_>) {
     c.dim();
     c.r(14, 18, 359, 193, INK);
     c.r(12, 14, 360, 196, DARK);
+    font::brushed_face(c.0, 12, 14, 360, 196, DARK);
     c.border(12, 14, 360, 196, BRASS);
     c.border(15, 17, 354, 190, 0x68505a);
     c.r(19, 20, 346, 26, 0x3e3542);
