@@ -19,6 +19,7 @@ pub enum Context {
     FieldMove,
     FieldTool,
     PairSetup,
+    Rack,
     Fork,
     Bench,
     Town,
@@ -44,6 +45,8 @@ impl Context {
                     | (Fight | Fork, FieldTool)
                     | (PairSetup, Menu | Fork | FieldMove | FieldTool)
                     | (Menu | Fork | FieldMove | FieldTool, PairSetup)
+                    | (Rack, Menu)
+                    | (Menu, Rack)
                     | (TownWalk, Town)
                     | (Town, TownWalk)
                     | (
@@ -147,6 +150,7 @@ actions! {
     ReturnTown, RunSummary, Press, "return-town", "Вернуться в посёлок", KeyH, None;
     StartEndless, RunSummary, Press, "start-endless", "Начать бесконечный спуск", Digit3, None;
     PairConsole, PairSetup, Press, "pair-console", "Стенд парных механизмов", KeyP, None;
+    RackSlot, Rack, Press, "rack-slot", "Стойка: поменять слот", Tab, None;
 }
 
 macro_rules! key_tokens {
@@ -417,12 +421,13 @@ impl Controls {
             return None;
         }
         if version == "controls-v1" {
-            let new_action = Action::PairConsole;
-            if result.conflict(new_action).is_some() {
-                key_candidates()
-                    .iter()
-                    .copied()
-                    .find(|&key| result.set(new_action, Some(key), None).is_ok())?;
+            for new_action in [Action::PairConsole, Action::RackSlot] {
+                if result.conflict(new_action).is_some() {
+                    key_candidates()
+                        .iter()
+                        .copied()
+                        .find(|&key| result.set(new_action, Some(key), None).is_ok())?;
+                }
             }
         }
         Action::ALL

@@ -654,6 +654,7 @@ fn enter_run(p: &mut ArenaPlay, act: TownAction, write_checkpoint: bool) {
     p.town_drag = None;
     p.melee_depot.close();
     p.run.melee_loadout = p.melee_depot.equipped;
+    p.run.melee_secondary = p.melee_depot.secondary;
     p.run.melee_active = false;
     p.resumed_checkpoint = act == TownAction::Resume;
     p.last_permit = None;
@@ -1996,6 +1997,7 @@ fn update(
             keys.just_pressed(Escape),
             enter,
             menu_dir,
+            tap(Bind::RackSlot),
             pointer,
         )
     {

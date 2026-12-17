@@ -16,9 +16,13 @@ pub(super) fn advance(p: &mut ArenaPlay, exit: &mut MessageWriter<AppExit>) {
     p.shot = Some(match p.stage {
         0 => {
             home(p, None);
-            assert!(melee_depot::controls(p, true, false, false, None, none));
+            assert!(melee_depot::controls(
+                p, true, false, false, None, false, none
+            ));
             p.melee_depot.focus = Some(MeleeId::Flywheel as usize);
-            assert!(melee_depot::controls(p, false, false, true, None, none));
+            assert!(melee_depot::controls(
+                p, false, false, true, None, false, none
+            ));
             assert_eq!(p.melee_depot.equipped, Some(MeleeId::Flywheel));
             "spark-013-armory.png"
         }

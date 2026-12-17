@@ -352,7 +352,7 @@ fn town_rack_equips_without_replacing_hotbar_and_is_reset_with_old_save() {
     assert_eq!(outfitted.melee_depot.equipped, Some(MeleeId::Damper));
     assert_eq!(
         fs::read_to_string(data.0.join(melee_depot::NAME)).unwrap(),
-        "m1:1\n"
+        "m2:1:-\n"
     );
     frame(&mut game, Some(Escape));
     foma(&mut game);
