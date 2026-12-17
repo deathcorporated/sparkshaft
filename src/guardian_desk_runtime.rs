@@ -124,6 +124,7 @@ impl Session {
         self.warning = None;
         true
     }
+    #[allow(dead_code)] // Integration reads committed proofs here; alternate marks stay informational.
     pub(super) fn proof(&self, id: u8) -> bool {
         self.durable.claimed(id)
     }
@@ -427,7 +428,10 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) -> bool {
 }
 pub(super) fn sign(out: &mut [u8], p: &ArenaPlay) {
     if free_town(p) {
-        let key = crate::controls::key_label(town_toggle(&p.controls));
+        let key = match town_toggle(&p.controls) {
+            KeyCode::Pause => "Pause",
+            alt => crate::controls::key_label(alt),
+        };
         crate::font::label(out, &format!("{key}: ДИСПЕТЧЕРСКАЯ"), 9, 27, 1, 0xffd69e);
     }
 }
@@ -612,6 +616,57 @@ mod tests {
         assert!(fresh.guardian_desk.proof(3) && fresh.guardian_desk.proof(13));
         assert!(fresh.guardian_desk.durable.a.alternate(TrialId::Echo));
         std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn first_real_campaign_clear_opens_desk_and_can_paint_a_native_page_and_arena() {
+        use KeyCode::*;
+        let root = temp();
+        let mut p = super::super::load_play(&[], Some(root.clone())).unwrap();
+        assert!(!p.guardian_desk.durable.a.unlocked());
+        p.run.resume_seeded(0, 0, 1, 43);
+        let mut app = inputs(p);
+        // This completes a real eligible ordinary clearing transition; the
+        // specific legacy foe roster is an explicit fixture, not a forced Mode.
+        {
+            let mut p = app.world_mut().resource_mut::<ArenaPlay>();
+            assert!(p.run.is_campaign() && !p.run.enemies.is_empty());
+            for e in &mut p.run.enemies {
+                e.hp = 0;
+            }
+        }
+        for _ in 0..4 {
+            press(&mut app, &[]);
+        }
+        assert!(
+            app.world()
+                .resource::<ArenaPlay>()
+                .guardian_desk
+                .durable
+                .a
+                .unlocked()
+        );
+        app.world_mut().resource_mut::<ArenaPlay>().home = true;
+        tap(&mut app, KeyN);
+        tap(&mut app, ArrowRight);
+        tap(&mut app, ArrowRight);
+        let mut page = vec![0; crate::hi_canvas::WIDTH * crate::hi_canvas::HEIGHT * 4];
+        crate::town_paint::paint(&mut page, &app.world().resource::<ArenaPlay>().town);
+        assert!(paint(&mut page, app.world().resource()));
+        tap(&mut app, NumpadEnter);
+        let mut arena = vec![0; page.len()];
+        assert!(paint(&mut arena, app.world().resource()));
+        assert!(paint_contains_native_alpha(&page) && paint_contains_native_alpha(&arena));
+        assert_ne!(page, arena);
+        if let Some(dir) = std::env::var_os("SPARK_DESK_FRAME_DIR") {
+            let dir = PathBuf::from(dir);
+            std::fs::write(dir.join("guardian-desk-iii.rgba"), page).unwrap();
+            std::fs::write(dir.join("guardian-trial-tug.rgba"), arena).unwrap();
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    fn paint_contains_native_alpha(raw: &[u8]) -> bool {
+        raw.chunks_exact(4).filter(|p| p[3] != 0).take(4001).count() > 4000
     }
     #[test]
     fn failed_atomic_retry_never_exposes_uncommitted_proof_and_no_duplicate_payout() {

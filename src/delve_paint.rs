@@ -1329,6 +1329,15 @@ fn forks(c: &mut Canvas<'_>, r: &Run, reduced: bool) {
 fn contract(c: &mut Canvas<'_>, r: &Run, mode: &Mode) {
     c.dim();
     c.plate(37, 54, 310, 119, GOLD);
+    if *mode == Mode::Won
+        && (r.guardian_trial.is_some()
+            || r.guardian_wave_b_trial.is_some()
+            || r.guardian_wave_c_trial.is_some())
+    {
+        c.center("ИСПЫТАНИЕ ПРОЙДЕНО", 192, 66, 2, GOLD);
+        c.center(r.layout.title, 192, 91, 1, PAPER);
+        return;
+    }
     let (a, b, f) = match mode {
         Mode::Pause => (
             "ПАУЗА",
