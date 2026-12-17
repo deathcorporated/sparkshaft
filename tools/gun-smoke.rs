@@ -19,15 +19,16 @@ mod town_contracts;
 
 use delve::{Input, Mode, Run};
 use delve_build::Build;
+use gun_catalog::GunId;
 use std::collections::BTreeMap;
 
-const MODELS: u8 = gun_catalog::GUNS.len() as u8;
+const MODELS: usize = gun_catalog::GUNS.len();
 const _: () = assert!(MODELS >= 30);
 const WINDOW: usize = 180;
 
 type Sample = Vec<[i32; 4]>;
 
-fn equipped(id: u8) -> Run {
+fn equipped(id: GunId) -> Run {
     let mut run = Run::from_checkpoint(0, 0, Build::default(), 6).expect("first-room fixture");
     let chassis = gun_catalog::GUNS[id as usize].chassis;
     if chassis == 2 {
@@ -49,7 +50,7 @@ fn equipped(id: u8) -> Run {
     run
 }
 
-fn measure(id: u8, ax: i8, ay: i8) -> (Vec<Sample>, u32, bool, bool) {
+fn measure(id: GunId, ax: i8, ay: i8) -> (Vec<Sample>, u32, bool, bool) {
     let mut run = equipped(id);
     let mut path = Vec::with_capacity(WINDOW);
     let mut reflected = false;
@@ -125,11 +126,11 @@ fn native_mechanics() {
 
 fn main() {
     native_mechanics();
-    let mut traces = BTreeMap::<Vec<Sample>, Vec<u8>>::new();
-    let mut horizontal = BTreeMap::<Vec<Sample>, Vec<u8>>::new();
+    let mut traces = BTreeMap::<Vec<Sample>, Vec<GunId>>::new();
+    let mut horizontal = BTreeMap::<Vec<Sample>, Vec<GunId>>::new();
     let mut hit_models = 0;
     let mut reflecting_models = 0;
-    for id in 0..MODELS {
+    for id in (0..MODELS).map(|n| GunId::try_from(n).unwrap()) {
         let (first, events1, r1, h1) = measure(id, 1, 0);
         let (second, events2, r2, h2) = measure(id, 0, -1);
         assert!(events1 > 0 && events2 > 0, "model {id} did not fire");
@@ -152,7 +153,7 @@ fn main() {
     assert!(hit_models > 0, "test must exercise enemy collision");
     assert_eq!(
         traces.len(),
-        MODELS as usize,
+        MODELS,
         "indistinguishable projectile traces: {collisions:?}"
     );
 }
