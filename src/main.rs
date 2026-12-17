@@ -19,6 +19,7 @@ mod options_paint;
 mod paint;
 mod pixel;
 mod save_slots;
+mod slot_grid;
 mod steam_chrome;
 mod town_paint;
 mod town_runtime;

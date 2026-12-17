@@ -2818,3 +2818,6 @@ mod field_loadout;
 
 #[path = "permits_smoke.rs"]
 mod permits_smoke;
+
+#[path = "inventory_pointer.rs"]
+mod inventory_pointer;
