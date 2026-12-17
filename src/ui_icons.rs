@@ -263,6 +263,10 @@ pub fn draw(out: &mut [u8], icon: Icon, x: i32, y: i32, scale: i32, muted: bool)
     let Some((rows, hue)) = spec(icon) else {
         return;
     };
+    if out.len() >= 1536 * 864 * 4 {
+        native(out, rows, hue, x * 4, y * 4, scale, muted);
+        return;
+    }
     for sy in 0..SIZE {
         let row = rows[sy as usize];
         for sx in 0..SIZE {
@@ -282,6 +286,57 @@ pub fn draw(out: &mut [u8], icon: Icon, x: i32, y: i32, scale: i32, muted: bool)
                 for px in (x + sx * scale).max(0)..(x + (sx + 1) * scale).min(384) {
                     let k = ((py * 384 + px) * 4) as usize;
                     out[k..k + 4].copy_from_slice(&[col[0], col[1], col[2], 255]);
+                }
+            }
+        }
+    }
+}
+
+fn native(out: &mut [u8], rows: Glyph, hue: [u8; 3], x: i32, y: i32, scale: i32, muted: bool) {
+    let occupied = |u: i32, v: i32| {
+        (0..7).contains(&u) && (0..7).contains(&v) && rows[v as usize] & (1 << (6 - u)) != 0
+    };
+    let tint = if muted {
+        std::array::from_fn(|i| mix(hue[i], [105, 117, 131][i], 1, 7))
+    } else {
+        hue
+    };
+    for sy in 0..7 {
+        for sx in 0..7 {
+            if !occupied(sx, sy) {
+                continue;
+            }
+            let top = !occupied(sx, sy - 1);
+            let bottom = !occupied(sx, sy + 1);
+            let left = !occupied(sx - 1, sy);
+            let right = !occupied(sx + 1, sy);
+            let cell = 4 * scale;
+            for dy in 0..cell {
+                for dx in 0..cell {
+                    let fx = cell - 1 - dx;
+                    let fy = cell - 1 - dy;
+                    if (top && left && dx + dy < scale)
+                        || (top && right && fx + dy < scale)
+                        || (bottom && left && dx + fy < scale)
+                        || (bottom && right && fx + fy < scale)
+                    {
+                        continue;
+                    }
+                    let (px, py) = (x + sx * cell + dx, y + sy * cell + dy);
+                    if !(0..1536).contains(&px) || !(0..864).contains(&py) {
+                        continue;
+                    }
+                    let col = if (top && dy == 0) || (left && dx == 0) {
+                        tint.map(|n| mix(n, 245, 2, 3))
+                    } else if (bottom && fy == 0) || (right && fx == 0) {
+                        std::array::from_fn(|i| mix(tint[i], [28, 38, 56][i], 2, 3))
+                    } else if (top || left) && dy == scale && dx > scale && fx > scale {
+                        tint.map(|n| mix(n, 236, 5, 6))
+                    } else {
+                        tint
+                    };
+                    let at = ((py * 1536 + px) * 4) as usize;
+                    out[at..at + 4].copy_from_slice(&[col[0], col[1], col[2], 255]);
                 }
             }
         }

@@ -1468,6 +1468,17 @@ pub fn paint_adjusted(out: &mut [u8], r: &Run, reduced: bool) {
         }
     }
     for fx in &r.effects {
+        if crate::forge_visual::effects::available(c.0) {
+            crate::forge_visual::effects::spell(
+                c.0,
+                (fx.x, fx.y),
+                fx.radius as f32,
+                fx.ttl,
+                fx.kind,
+                reduced,
+            );
+            continue;
+        }
         let col = match fx.kind % 5 {
             0 => ICE,
             1 => GOLD,
@@ -1579,11 +1590,31 @@ pub fn paint_adjusted(out: &mut [u8], r: &Run, reduced: bool) {
         let x = (held.0 + r.aim.0 * 15.0) as i32;
         let y = (held.1 + r.aim.1 * 15.0) as i32;
         if (59..201).contains(&y) {
-            c.circle(x, y, (r.recoil - 3) as i32, 0xfbce93, false);
-            c.p(x, y, PAPER);
+            if crate::forge_visual::effects::available(c.0) {
+                crate::forge_visual::effects::muzzle(
+                    c.0,
+                    (x as f32, y as f32),
+                    r.aim,
+                    i32::from(r.recoil),
+                );
+            } else {
+                c.circle(x, y, (r.recoil - 3) as i32, 0xfbce93, false);
+                c.p(x, y, PAPER);
+            }
         }
     }
     for b in &r.shots {
+        if crate::forge_visual::effects::available(c.0) {
+            crate::forge_visual::effects::shot(
+                c.0,
+                (b.x, b.y),
+                (b.vx, b.vy),
+                b.hostile,
+                b.bounced,
+                b.ghost,
+            );
+            continue;
+        }
         let (x, y) = (b.x as i32, b.y as i32);
         let col = if b.hostile { RED } else { ICE };
         c.line(

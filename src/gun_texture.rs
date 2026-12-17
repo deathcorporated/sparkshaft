@@ -9,25 +9,53 @@ const STEEL: u32 = 0x5d596f;
 const EDGE: u32 = 0x9392a3;
 const BOLT: u32 = 0xe9c9a1;
 
-struct Stamp([u32; (W * H) as usize]);
+const Q: i32 = 4;
+const SW: i32 = W * Q;
+const SH: i32 = H * Q;
+const SX: i32 = LEFT * Q + 2;
+const SY: i32 = MID * Q + 2;
+
+struct Stamp([u32; (SW * SH) as usize]);
 impl Stamp {
-    fn box_at(&mut self, x: i32, y: i32, w: i32, h: i32, c: u32) {
-        for py in (y + MID).max(0)..(y + MID + h).min(H) {
-            for px in (x + LEFT).max(0)..(x + LEFT + w).min(W) {
-                self.0[(py * W + px) as usize] = c;
+    fn micro(&mut self, x: i32, y: i32, w: i32, h: i32, c: u32) {
+        for py in (y + SY).max(0)..(y + SY + h).min(SH) {
+            for px in (x + SX).max(0)..(x + SX + w).min(SW) {
+                self.0[(py * SW + px) as usize] = c;
             }
         }
     }
+    fn box_at(&mut self, x: i32, y: i32, w: i32, h: i32, c: u32) {
+        self.micro(x * Q - 2, y * Q - 2, w * Q, h * Q, c);
+    }
     fn plate(&mut self, x: i32, y: i32, w: i32, h: i32, c: u32, gleam: u32) {
-        self.box_at(x, y, w, h, INK);
-        self.box_at(x + 1, y + 1, w - 2, h - 2, c);
-        self.box_at(x + 2, y + 1, w - 4, 1, gleam);
+        let (x, y, w, h) = (x * Q - 2, y * Q - 2, w * Q, h * Q);
+        self.micro(x + 2, y, w - 4, h, INK);
+        self.micro(x, y + 2, w, h - 4, INK);
+        self.micro(x + 2, y + 2, w - 4, h - 4, c);
+        self.micro(x + 3, y + 2, w - 6, 1, gleam);
+        self.micro(x + 3, y + h - 4, w - 6, 2, tint(c, 0x242638));
+        if w >= 16 && h >= 12 {
+            self.micro(x + 4, y + 4, 2, 2, BOLT);
+            self.micro(x + w - 6, y + h - 6, 2, 2, BOLT);
+            self.micro(x + 4, y + 5, 2, 1, INK);
+            self.micro(x + 7, y + 4, w - 13, 1, tint(c, gleam));
+        }
+        if w >= 28 && h >= 22 {
+            let notch = tint(c, INK);
+            for groove in 0..3 {
+                let xx = x + w - 7 - groove * 3;
+                self.micro(xx, y + 7, 1, (h - 12) / 2, notch);
+                self.micro(xx + 1, y + 7, 1, (h - 12) / 2, tint(c, gleam));
+            }
+            self.micro(x + 4, y + h - 7, w / 3, 1, tint(c, INK));
+        }
     }
     fn disc(&mut self, x: i32, y: i32, r: i32, c: u32) {
+        let (x, y, r) = (x * Q, y * Q, r * Q + 1);
         for dy in -r..=r {
             for dx in -r..=r {
-                if dx * dx + dy * dy <= r * r + r / 2 {
-                    self.box_at(x + dx, y + dy, 1, 1, c);
+                if dx * dx + dy * dy <= r * r {
+                    self.micro(x + dx, y + dy, 1, 1, c);
                 }
             }
         }
@@ -36,21 +64,37 @@ impl Stamp {
         self.disc(x, y, r, INK);
         self.disc(x, y, r - 1, c);
         self.disc(x - 1, y - 1, (r - 2).max(1), STEEL);
+        let ring = ((r - 2).max(1) * Q).max(2);
+        for i in 0..36 {
+            let a = std::f32::consts::TAU * i as f32 / 36.;
+            let px = (x - 1) * Q + (a.cos() * ring as f32).round() as i32;
+            let py = (y - 1) * Q + (a.sin() * ring as f32).round() as i32;
+            self.micro(px, py, 1, 1, if i > 18 { EDGE } else { tint(c, INK) });
+            if i % 9 == 0 && ring >= 9 {
+                self.micro(px, py, 2, 2, BOLT);
+            }
+        }
         self.box_at(x - 1, y - 1, 2, 2, lamp);
+        self.micro((x - 1) * Q, (y - 1) * Q - 2, 4, 1, tint(lamp, 0xffffff));
+        self.micro((x - 1) * Q - 2, y * Q + 1, 8, 1, tint(lamp, c));
     }
     #[allow(clippy::too_many_arguments)]
     fn line(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, width: i32, col: u32) {
+        let (x0, y0, x1, y1) = (x0 * Q - 2, y0 * Q - 2, x1 * Q - 2, y1 * Q - 2);
         let span = (x1 - x0).abs().max((y1 - y0).abs()).max(1);
         for i in 0..=span {
-            self.box_at(
+            self.micro(
                 x0 + (x1 - x0) * i / span,
                 y0 + (y1 - y0) * i / span,
-                width,
-                width,
+                width * Q,
+                width * Q,
                 col,
             );
         }
     }
+}
+fn tint(a: u32, b: u32) -> u32 {
+    ((a & 0xfefefe) >> 1) + ((b & 0xfefefe) >> 1)
 }
 
 #[derive(Clone, Copy)]
@@ -124,7 +168,7 @@ const SPECS: [Spec; 30] = [
 
 fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
     let Spec(form, base, hi, glow) = SPECS[id];
-    let mut s = Stamp([0; (W * H) as usize]);
+    let mut s = Stamp([0; (SW * SH) as usize]);
     s.plate(-2, 1, 6, 6, STEEL, EDGE);
     s.box_at(7, 0, 15, 3, 0x4a4155);
     s.plate(0, -3, 13, 7, base, hi);
@@ -364,6 +408,20 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
             barrel(&mut s, 25, 0, 4, 4);
         }
     }
+    s.micro(0, -5, 23, 8, 0x202838);
+    s.micro(1, -5, 21, 1, tint(hi, BOLT));
+    s.micro(1, 2, 21, 1, tint(base, STEEL));
+    for pin in 0..5 {
+        let x = 2 + pin * 4;
+        if id & (1 << pin) != 0 {
+            s.micro(x, -3, 2, 4, glow);
+        } else {
+            s.micro(x, -1, 2, 2, tint(hi, EDGE));
+        }
+    }
+    let steel_trim = [0x6a8292, 0x577688, 0x92a6ac][id % 3];
+    s.micro(-7, 11, 12, 1, steel_trim);
+    s.micro(-7, 15, 9 + (id % 4) as i32, 1, tint(steel_trim, INK));
     // Same physical parts and positions on every weapon. These don't define weapon identity.
     if relic & 1 != 0 {
         s.plate(2, -8, 5, 5, 0x2e727f, 0xa4f4f9);
@@ -380,7 +438,7 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
     s
 }
 
-/// Blit one original fantasy mechanism into the 384×216 logical RGBA framebuffer.
+/// Blit one original fantasy mechanism at logical coordinates into a 1× or 4× framebuffer.
 /// Each bit of `relic` mounts the same independent applique regardless of weapon ID.
 pub fn draw(
     out: &mut [u8],
@@ -408,22 +466,27 @@ pub fn draw(
         (1., 0.)
     };
     let handed = if u < -0.02 { -1. } else { 1. };
-    let r = (32. * zoom).ceil() as i32;
-    let (ax, ay) = (at.0.round() as i32, at.1.round() as i32);
-    if !(-r..384 + r).contains(&ax) || !(-r..216 + r).contains(&ay) {
+    let scale = if out.len() >= 1536 * 864 * 4 { 4 } else { 1 };
+    let (fw, fh) = (384 * scale, 216 * scale);
+    let factor = scale as f32;
+    let r = (32. * zoom * factor).ceil() as i32;
+    let (ax, ay) = (at.0 * factor, at.1 * factor);
+    if ax < -r as f32 || ax >= (fw + r) as f32 || ay < -r as f32 || ay >= (fh + r) as f32 {
         return;
     }
-    for py in (ay - r).max(0)..=(ay + r).min(215) {
-        for px in (ax - r).max(0)..=(ax + r).min(383) {
-            let (x, y) = ((px - ax) as f32, (py - ay) as f32);
-            let sx = ((x * u + y * v) / zoom).round() as i32 + LEFT;
-            let sy = ((-x * v + y * u) * handed / zoom).round() as i32 + MID;
-            if !(0..W).contains(&sx) || !(0..H).contains(&sy) {
+    let (ix, iy) = (ax.round() as i32, ay.round() as i32);
+    let sample = Q as f32 / (zoom * factor);
+    for py in (iy - r).max(0)..=(iy + r).min(fh - 1) {
+        for px in (ix - r).max(0)..=(ix + r).min(fw - 1) {
+            let (x, y) = (px as f32 - ax, py as f32 - ay);
+            let sx = ((x * u + y * v) * sample).round() as i32 + SX;
+            let sy = ((-x * v + y * u) * handed * sample).round() as i32 + SY;
+            if !(0..SW).contains(&sx) || !(0..SH).contains(&sy) {
                 continue;
             }
-            let col = s.0[(sy * W + sx) as usize];
+            let col = s.0[(sy * SW + sx) as usize];
             if col != 0 {
-                let k = ((py * 384 + px) * 4) as usize;
+                let k = ((py * fw + px) * 4) as usize;
                 out[k..k + 4].copy_from_slice(&[
                     (col >> 16) as u8,
                     (col >> 8) as u8,
@@ -461,7 +524,7 @@ mod tests {
             ] {
                 let bare = shape(id, 0, 0);
                 let covered = shape(id, 0, bit);
-                let k = ((y + MID) * W + x + LEFT) as usize;
+                let k = ((y * Q + SY) * SW + x * Q + SX) as usize;
                 assert_ne!(bare.0[k], covered.0[k]);
                 assert_eq!(covered.0[k], c);
             }
