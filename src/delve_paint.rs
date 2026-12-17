@@ -1057,6 +1057,65 @@ fn world_fixtures(c: &mut Canvas<'_>, r: &Run, reduced: bool) {
     }
 }
 
+fn world_contour(c: &mut Canvas<'_>, r: &Run) {
+    use sparkshaft::delve::side_contour::{Contour, EVENT, PANELS};
+    if r.side_event != EVENT {
+        return;
+    }
+    let order = Contour::order(r.run_seed, r.room);
+    let near = Contour::near(r.px, r.py);
+    let done = r.contour.progress == 3;
+    for (i, (x, y)) in PANELS.into_iter().enumerate() {
+        let live = order[..r.contour.progress.min(3) as usize].contains(&i);
+        let glow = if done {
+            GOLD
+        } else if live {
+            ICE
+        } else {
+            MUTE
+        };
+        c.r(x - 9, y - 9, 18, 16, INK);
+        c.r(x - 8, y - 8, 16, 13, 0x3b414b);
+        c.r(x - 8, y - 8, 16, 1, glow);
+        c.r(x - 6, y + 2, 12, 2, 0x986c4d);
+        c.t(
+            &format!("{}", i + 1),
+            x - 2,
+            y - 6,
+            1,
+            if near == Some(i) { PAPER } else { glow },
+        );
+    }
+    let msg = if done {
+        "КОНТУР НАСТРОЕН".to_owned()
+    } else {
+        format!(
+            "{}{} > {} > {}",
+            if r.contour.fault {
+                "СБРОС: "
+            } else {
+                "F: "
+            },
+            order[0] + 1,
+            order[1] + 1,
+            order[2] + 1
+        )
+    };
+    world_label(
+        c,
+        192,
+        162,
+        &msg,
+        if r.contour.fault {
+            RED
+        } else if done {
+            GOLD
+        } else {
+            ICE
+        },
+    );
+}
+
 fn world_doors(c: &mut Canvas<'_>, r: &Run, reduced: bool) {
     let nearest = r.nearest_door();
     for d in r.room_doors() {
@@ -1437,6 +1496,7 @@ pub fn paint_adjusted(out: &mut [u8], r: &Run, reduced: bool) {
     if matches!(r.mode, Mode::Fork) && r.run_seed != 0 && !r.bench_ui {
         world_doors(&mut c, r, reduced);
         world_fixtures(&mut c, r, reduced);
+        world_contour(&mut c, r);
     }
     for e in &r.enemies {
         if e.hp > 0 && e.windup > 0 {

@@ -22,6 +22,8 @@ mod arena_difficulty;
 mod arena_props;
 #[path = "feedback_flow.rs"]
 mod feedback_flow;
+#[path = "side_contour.rs"]
+pub mod side_contour;
 pub use arena_difficulty::Hazard;
 pub use arena_props::Prop;
 pub use feedback_flow::Door;
@@ -187,6 +189,7 @@ pub struct Run {
     pub run_seed: u64,
     pub special_room: u8,
     pub side_event: u8,
+    pub contour: side_contour::Contour,
     pub exit_menu: bool,
     pub case_taken: bool,
     pub pending_case: Option<CaseReward>,
@@ -279,6 +282,7 @@ impl Run {
             run_seed: 0,
             special_room: 0,
             side_event: 255,
+            contour: Default::default(),
             exit_menu: false,
             case_taken: false,
             pending_case: None,

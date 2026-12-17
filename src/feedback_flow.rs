@@ -109,6 +109,7 @@ impl Run {
             self.special_room = 0;
         }
         self.side_event = 255;
+        self.contour = Default::default();
         if self.special_room == 0 && self.is_campaign() && self.run_seed != 0 && route == 3 {
             self.side_event = (self.room_random(n, 57) % 12) as u8;
             self.special_room = 3;
@@ -138,6 +139,16 @@ impl Run {
             dy * 2.35,
             PLAYER_R,
         );
+        if i.forge
+            && self.side_event == side_contour::EVENT
+            && let Some(panel) = side_contour::Contour::near(self.px, self.py)
+        {
+            self.contour.press(
+                panel,
+                side_contour::Contour::order(self.run_seed, self.room),
+            );
+            return;
+        }
         let near = |p: (f32, f32)| dist2(self.px - p.0, self.py - p.1) < 28. * 28.;
         if i.forge
             && self.forge_available()
@@ -332,5 +343,42 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(r.mode, Mode::Transit);
+    }
+}
+
+#[cfg(test)]
+mod contour_test {
+    use super::*;
+    #[test]
+    fn real_input_calibrates_optional_contour_and_reentry_resets() {
+        let mut r = Run::new();
+        let seed = (1..1000)
+            .find(|&s| {
+                r.resume_seeded(7, 3, 1, s);
+                r.side_event == side_contour::EVENT
+            })
+            .unwrap();
+        let order = side_contour::Contour::order(seed, 7);
+        let exits = r.room_doors();
+        let original_chest = r.chest_roll();
+        let push = |r: &mut Run, n: usize| {
+            let (x, y) = side_contour::PANELS[n];
+            assert!(!inside_cover(&r.layout.cover, x as f32, y as f32, PLAYER_R));
+            (r.px, r.py) = (x as f32, y as f32);
+            r.step(Input {
+                forge: true,
+                ..Default::default()
+            });
+        };
+        push(&mut r, order[1]);
+        assert!(r.contour.fault);
+        for n in order {
+            push(&mut r, n);
+        }
+        assert_eq!(r.contour.progress, 3);
+        assert_eq!(r.chest_roll(), original_chest);
+        assert_eq!(r.room_doors(), exits);
+        r.resume_seeded(7, 3, 1, seed);
+        assert_eq!(r.contour, Default::default());
     }
 }
