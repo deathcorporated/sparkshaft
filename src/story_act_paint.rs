@@ -452,6 +452,7 @@ pub fn battle(
     run: &sparkshaft::delve::Run,
     error: bool,
     fire: &str,
+    mouse: bool,
 ) {
     use sparkshaft::story_expeditions::{Episode, Phase};
     let (x, y) = fight.case.scene_spot();
@@ -505,8 +506,13 @@ pub fn battle(
         }
         font::label(out, "ОБРАТЧИК", gx.saturating_sub(23), gy + 13, 1, PAPER);
     }
-    let sweep = format!("УБЕРИ ДОЗОР. {fire}: ОГОНЬ. ESC: НАЗАД.");
-    let ground = format!("[КАБЕЛЬ ГАСНЕТ.] ЩИТ СНЯТ. {fire}: ОГОНЬ.");
+    let button = if mouse {
+        format!("{fire}/ЛКМ")
+    } else {
+        fire.to_owned()
+    };
+    let sweep = format!("УБЕРИ ДОЗОР. ОГОНЬ: {button}.");
+    let ground = format!("[КАБЕЛЬ ГАСНЕТ.] ЩИТ СНЯТ. ОГОНЬ: {button}.");
     let line: &[&str] = if error {
         &[
             "ЗАПИСЬ НЕ УДАЛАСЬ. ENTER: ПОВТОРИТЬ.",

@@ -246,6 +246,7 @@ fn begin_battle(p: &mut ArenaPlay, case: StoryCase) {
     p.story_return = Some(std::mem::replace(&mut p.run, run));
     p.story_battle = Some(battle);
     p.story_page = None;
+    p.mouse_armed = false;
     p.pulse = Input::default();
     p.lag = 0.;
     p.cues.push("story-signal");
@@ -256,6 +257,7 @@ fn leave_battle(p: &mut ArenaPlay) {
         p.run = run;
     }
     p.story_battle = None;
+    p.mouse_armed = false;
     p.story_save_error = false;
     p.lag = 0.;
     p.pulse = Input::default();
@@ -282,6 +284,7 @@ fn battle_controls(
     keys: &ButtonInput<KeyCode>,
     enter: bool,
     delta: f64,
+    pointer: Option<inventory_pointer::PointerFrame>,
 ) -> bool {
     let Some(battle) = p.story_battle.as_ref() else {
         return false;
@@ -301,6 +304,22 @@ fn battle_controls(
         }
         return true;
     }
+    let pointer = pointer.filter(|m| {
+        m.held
+            && !m.released
+            && m.point.is_some()
+            && matches!(
+                phase,
+                StoryPhase::Sweep | StoryPhase::Shielded | StoryPhase::Grounded
+            )
+    });
+    if let Some(mouse) = pointer {
+        if mouse.pressed {
+            p.mouse_armed = true;
+        }
+    } else {
+        p.mouse_armed = false;
+    }
     let axis = |plus, minus| pressed.axis(plus, minus);
     p.run.auto_aim = p.options.auto_aim;
     p.run.show_target = p.options.target_marker;
@@ -316,12 +335,21 @@ fn battle_controls(
         let hp = p.run.hp;
         let tool = std::mem::take(&mut p.pulse.tool);
         let mech = tool && p.run.mech_interaction_available();
+        let (ax, ay) = (
+            axis(Bind::AimRight, Bind::AimLeft),
+            axis(Bind::AimDown, Bind::AimUp),
+        );
+        let cursor = pointer.filter(|_| p.mouse_armed).and_then(|m| m.point);
+        let pointer_aim = cursor
+            .filter(|_| (ax, ay) == (0, 0))
+            .map(|(x, y)| (x as f32 - p.run.px, y as f32 - p.run.py));
         let input = Input {
             dx: axis(Bind::MoveRight, Bind::MoveLeft),
             dy: axis(Bind::MoveDown, Bind::MoveUp),
-            ax: axis(Bind::AimRight, Bind::AimLeft),
-            ay: axis(Bind::AimDown, Bind::AimUp),
-            fire: pressed.hit(Bind::Fire),
+            ax,
+            ay,
+            fire: pressed.hit(Bind::Fire) || cursor.is_some(),
+            pointer_aim,
             dodge: std::mem::take(&mut p.pulse.dodge),
             tool: tool && !mech,
             mech,
@@ -336,6 +364,12 @@ fn battle_controls(
             p.cues.push("forge-hit");
         }
         if before != after {
+            if !matches!(
+                after,
+                StoryPhase::Sweep | StoryPhase::Shielded | StoryPhase::Grounded
+            ) {
+                p.mouse_armed = false;
+            }
             if after == StoryPhase::Won {
                 complete_battle(p, episode);
                 p.cues.push("town-win");
@@ -1803,11 +1837,17 @@ fn update(
             .is_some_and(|toast| toast.visible(&p.run))
     {
         p.field_guide = Some(crate::field_guide::Guide::default());
+        if p.story_battle.is_some() {
+            p.mouse_armed = false;
+        }
         return;
     }
     let toggle = tap(Bind::Settings);
     if toggle || p.settings_open && keys.just_pressed(Escape) {
         p.settings_open = !p.settings_open;
+        if p.story_battle.is_some() {
+            p.mouse_armed = false;
+        }
         p.lag = 0.;
         p.home_pulse = TownKeys::default();
         p.pulse = Input::default();
@@ -1825,7 +1865,13 @@ fn update(
         settings_update(q, &keys, &mut windows, screen);
         return;
     }
-    if battle_controls(&mut p, &keys, enter, time.delta_secs_f64()) {
+    if battle_controls(
+        &mut p,
+        &keys,
+        enter,
+        time.delta_secs_f64(),
+        mouse_in_fight.then_some(pointer),
+    ) {
         return;
     }
     if let Some(scope) = p.difficulty_open {
@@ -3206,6 +3252,7 @@ fn compose(
                     &p.run,
                     p.story_save_error,
                     story_key(Bind::Fire),
+                    p.options.mouse_combat,
                 );
             } else if let Some(page) = p.story_page {
                 // Keep the speaker and place in view, but mute the old NPC
@@ -3990,7 +4037,7 @@ mod story_input_tests {
             );
             let mut escape = ButtonInput::default();
             escape.press(KeyCode::Escape);
-            assert!(battle_controls(&mut p, &escape, false, 1. / 60.));
+            assert!(battle_controls(&mut p, &escape, false, 1. / 60., None));
             assert_eq!(checkpoint(&p.run), snapshot);
             assert!(!root.join(episode.file()).exists());
 
@@ -4006,14 +4053,16 @@ mod story_input_tests {
                 &mut p,
                 &ButtonInput::default(),
                 false,
-                1. / 60.
+                1. / 60.,
+                None,
             ));
             p.run.enemies.clear();
             assert!(battle_controls(
                 &mut p,
                 &ButtonInput::default(),
                 false,
-                1. / 60.
+                1. / 60.,
+                None,
             ));
             assert_eq!(p.story_battle.as_ref().unwrap().phase, StoryPhase::Won);
             assert!(
@@ -4026,6 +4075,7 @@ mod story_input_tests {
                 &p.run,
                 false,
                 "J",
+                false,
             );
             assert!(
                 frame
@@ -4036,7 +4086,8 @@ mod story_input_tests {
                 &mut p,
                 &ButtonInput::default(),
                 true,
-                1. / 60.
+                1. / 60.,
+                None,
             ));
             assert_eq!(checkpoint(&p.run), snapshot);
             assert_eq!(
