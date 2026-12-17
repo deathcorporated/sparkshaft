@@ -1,0 +1,9 @@
+Sparkshaft / Искрошахта
+
+The original Sparkshaft source and artwork/audio are distributed under the
+GNU General Public License, version 3 only (SPDX: GPL-3.0-only). See LICENSE.
+
+The pixel scenes and bitmap lettering are drawn by src/pixel.rs and src/font.rs.
+The WAV kit under assets/audio is produced by tools/synth.rs.
+Third-party dependencies, fonts, and system libraries retain their own licenses.
+See THIRD_PARTY.txt and the Rust library notices accompanying Linux distributions.

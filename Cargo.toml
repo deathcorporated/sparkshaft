@@ -1,0 +1,24 @@
+[package]
+name = "sparkshaft"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.97.1"
+description = "Искрошахта — retro action platformer"
+license = "GPL-3.0-only"
+
+[features]
+default = ["game", "sound"]
+game = ["dep:bevy"]
+sound = ["game", "bevy/bevy_audio", "bevy/wav"]
+
+[dependencies]
+bevy = { version = "=0.20.1", default-features = false, features = ["std", "multi_threaded", "default_app", "2d_bevy_render", "ui_api", "ui_bevy_render", "bevy_winit", "x11", "default_font"], optional = true }
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[[bin]]
+name = "sparkshaft"
+path = "src/main.rs"
+required-features = ["game"]

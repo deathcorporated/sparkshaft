@@ -1,0 +1,787 @@
+use crate::{
+    font,
+    pixel::{self, Art},
+};
+use sparkshaft::{
+    arsenal::WEAPONS,
+    campaign::{ROUTE_HINTS, ROUTE_NAMES},
+    game::{Game, HP, Mode, Reward},
+    level::{Block, EnemyKind, ROOM_COUNT, SECTOR_LEN},
+};
+const W: i32 = 384;
+const H: i32 = 216;
+const LIGHT: [u8; 3] = [255, 241, 199];
+const DIM: [u8; 3] = [172, 180, 185];
+const GOLD: [u8; 3] = [255, 198, 85];
+const TEAL: [u8; 3] = [106, 232, 218];
+const RED: [u8; 3] = [255, 104, 119];
+const TRACK: [u8; 3] = [65, 69, 92];
+const INK: [u8; 3] = [18, 19, 32];
+const ROUTE_COLORS: [[u8; 3]; 3] = [TEAL, RED, GOLD];
+
+fn route_color(route: usize) -> [u8; 3] {
+    ROUTE_COLORS.get(route).copied().unwrap_or(TEAL)
+}
+
+fn route_name(route: usize) -> &'static str {
+    ROUTE_NAMES.get(route).copied().unwrap_or("МАРШРУТ")
+}
+
+type Texture = (u32, u32, Vec<u8>);
+pub struct ArtCache {
+    stage: [Texture; 4],
+    overlay: [[Texture; 8]; 4],
+    tile: [[Texture; 2]; 4],
+    sprites: Vec<(Art, Vec<Texture>)>,
+}
+impl ArtCache {
+    pub fn new() -> Self {
+        let sprites = [
+            Art::Player,
+            Art::Runner,
+            Art::Hopper,
+            Art::Turret,
+            Art::Wasp,
+            Art::Shield,
+            Art::Boss,
+            Art::Pickup,
+            Art::Door,
+            Art::DoorOpen,
+            Art::Spike,
+        ]
+        .into_iter()
+        .map(|art| {
+            (
+                art,
+                (0..pixel::FRAMES).map(|f| pixel::sprite(art, f)).collect(),
+            )
+        })
+        .collect();
+        Self {
+            stage: std::array::from_fn(pixel::backdrop),
+            overlay: std::array::from_fn(|s| std::array::from_fn(|f| pixel::overlay(s, f))),
+            tile: std::array::from_fn(|s| [pixel::tile(s, false), pixel::tile(s, true)]),
+            sprites,
+        }
+    }
+    fn art(&self, a: Art, f: usize) -> &Texture {
+        &self.sprites.iter().find(|x| x.0 == a).unwrap().1[f % pixel::FRAMES]
+    }
+}
+struct Canvas<'a>(&'a mut [u8]);
+impl Canvas<'_> {
+    fn p(&mut self, x: i32, y: i32, c: [u8; 3]) {
+        if !(0..W).contains(&x) || !(0..H).contains(&y) {
+            return;
+        }
+        let at = ((y * W + x) * 4) as usize;
+        self.0[at..at + 3].copy_from_slice(&c);
+        self.0[at + 3] = 255;
+    }
+    fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, c: [u8; 3]) {
+        for v in y.max(0)..(y + h).min(H) {
+            for u in x.max(0)..(x + w).min(W) {
+                self.p(u, v, c);
+            }
+        }
+    }
+    fn shade(&mut self, f: f32) {
+        for p in self.0.chunks_exact_mut(4) {
+            for i in 0..3 {
+                p[i] = (p[i] as f32 * f) as u8;
+            }
+        }
+    }
+    fn tex(&mut self, t: &Texture, x: i32, y: i32, flip: bool, flash: bool, clip: (i32, i32)) {
+        let (w, h, src) = t;
+        for v in 0..(*h as i32).min(clip.1) {
+            if !(0..H).contains(&(y + v)) {
+                continue;
+            }
+            for u in 0..(*w as i32).min(clip.0) {
+                if !(0..W).contains(&(x + u)) {
+                    continue;
+                }
+                let u0 = if flip { *w as i32 - 1 - u } else { u };
+                let a = ((v * *w as i32 + u0) * 4) as usize;
+                let alpha = src[a + 3];
+                if alpha == 0 {
+                    continue;
+                }
+                if flash {
+                    self.p(x + u, y + v, [255, 246, 196])
+                } else {
+                    if alpha == 255 {
+                        self.p(x + u, y + v, [src[a], src[a + 1], src[a + 2]]);
+                    } else {
+                        let at = (((y + v) * W + x + u) * 4) as usize;
+                        for i in 0..3 {
+                            let blend = |fg, bg| {
+                                let t = alpha as u16;
+                                ((fg as u16 * t + bg as u16 * (255 - t)) / 255) as u8
+                            };
+                            self.0[at + i] = blend(src[a + i], self.0[at + i]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    fn object(&mut self, t: &Texture, x: f32, y: f32, flip: bool, flash: bool) {
+        self.tex(
+            t,
+            x.round() as i32 - t.0 as i32 / 2,
+            (H as f32 - y).round() as i32 - t.1 as i32,
+            flip,
+            flash,
+            (999, 999),
+        );
+    }
+    fn line(&mut self, x: i32, y: i32, x1: i32, y1: i32, col: [u8; 3]) {
+        let dx = x1 - x;
+        let dy = y1 - y;
+        let n = dx.abs().max(dy.abs()).max(1);
+        for i in 0..=n {
+            self.p(x + dx * i / n, y + dy * i / n, col);
+        }
+    }
+    fn text(&mut self, s: &str, x: i32, y: i32, scale: i32, c: [u8; 3]) {
+        let mut u = x;
+        for ch in s.chars().flat_map(|ch| ch.to_uppercase()) {
+            for (j, m) in font::glyph(ch).into_iter().enumerate() {
+                for k in 0..5 {
+                    if m & (16 >> k) != 0 {
+                        self.rect(u + k * scale, y + j as i32 * scale, scale, scale, c);
+                    }
+                }
+            }
+            u += 6 * scale;
+        }
+    }
+    fn center(&mut self, s: &str, y: i32, scale: i32, c: [u8; 3]) {
+        self.text(
+            s,
+            ((W - s.chars().count() as i32 * 6 * scale) / 2).max(0),
+            y,
+            scale,
+            c,
+        );
+    }
+    fn fit(&mut self, s: &str, x: i32, y: i32, width: i32, c: [u8; 3]) {
+        let n = (width / 6).max(0) as usize;
+        if s.chars().count() > n && n >= 3 {
+            let short: String = s.chars().take(n - 3).collect();
+            self.text(&format!("{short}..."), x, y, 1, c);
+        } else {
+            self.text(s, x, y, 1, c);
+        }
+    }
+    fn wrap(&mut self, s: &str, x: i32, y: i32, width: usize, c: [u8; 3]) {
+        let mut buf = String::new();
+        let mut j = 0;
+        for word in s.split_whitespace() {
+            if !buf.is_empty() && buf.chars().count() + 1 + word.chars().count() > width {
+                self.text(&buf, x, y + j * 10, 1, c);
+                buf.clear();
+                j += 1;
+            }
+            if !buf.is_empty() {
+                buf.push(' ');
+            }
+            buf.push_str(word);
+        }
+        if !buf.is_empty() {
+            self.text(&buf, x, y + j * 10, 1, c);
+        }
+    }
+    fn panel(&mut self, x: i32, y: i32, w: i32, h: i32, c: [u8; 3]) {
+        self.rect(x + 3, y + 3, w, h, [14, 15, 26]);
+        self.rect(x, y, w, h, [34, 29, 48]);
+        self.rect(x + 2, y + 2, w - 4, h - 4, [26, 26, 41]);
+        for i in [0, w - 4] {
+            self.rect(x + i, y, 4, 2, c);
+            self.rect(x + i, y + h - 2, 4, 2, c);
+        }
+        self.rect(x + 4, y, w - 8, 1, [105, 83, 74]);
+        self.rect(x + 4, y + h - 1, w - 8, 1, [105, 83, 74]);
+    }
+    fn platform(&mut self, b: &Block, tiles: &[Texture; 2]) {
+        let x = b.x as i32;
+        let y = H - (b.y + b.h) as i32;
+        let w = b.w as i32;
+        let h = b.h as i32;
+        let tw = tiles[0].0 as i32;
+        let th = tiles[0].1 as i32;
+        for row in (0..h).step_by(th as usize) {
+            for col in (0..w).step_by(tw as usize) {
+                self.tex(
+                    &tiles[if row == 0 { 1 } else { 0 }],
+                    x + col,
+                    y + row,
+                    false,
+                    false,
+                    (w - col, h - row),
+                );
+            }
+        }
+    }
+}
+pub fn draw(pixels: &mut [u8], g: &Game, art: &ArtCache) {
+    let s = g.room.sector.min(3);
+    pixels.copy_from_slice(&art.stage[s].2);
+    let mut c = Canvas(pixels);
+    c.tex(
+        &art.overlay[s][(g.total * 8.) as usize % 8],
+        0,
+        0,
+        false,
+        false,
+        (W, H),
+    );
+    for b in &g.room.platforms {
+        c.platform(b, &art.tile[s]);
+    }
+    for b in &g.room.hazards {
+        let t = art.art(Art::Spike, 0);
+        let x = b.x as i32;
+        let w = b.w as i32;
+        let y = H - (b.y + b.h) as i32;
+        for u in (0..w).step_by(t.0 as usize) {
+            c.tex(t, x + u, y, false, false, (w - u, 20));
+        }
+    }
+    let anim = (g.clock * 11.) as usize;
+    let (ex, ey) = g.room.exit;
+    c.object(
+        art.art(if g.gate { Art::DoorOpen } else { Art::Door }, anim),
+        ex,
+        ey,
+        false,
+        false,
+    );
+    if g.mode == Mode::Play {
+        door_tag(&mut c, g, ex, ey);
+    }
+    for e in g.enemies.iter().filter(|e| e.alive) {
+        let t = match e.kind {
+            EnemyKind::Runner => Art::Runner,
+            EnemyKind::Hopper => Art::Hopper,
+            EnemyKind::Turret => Art::Turret,
+            EnemyKind::Wasp => Art::Wasp,
+            EnemyKind::Shield => Art::Shield,
+            EnemyKind::Boss => Art::Boss,
+        };
+        let eframe = if e.tell > 0.62 { 2 + (anim % 2) } else { anim };
+        c.object(art.art(t, eframe), e.x, e.y, e.face < 0., e.flash > 0.06);
+        if e.tell > 0. && e.tell < 1. {
+            let atx = e.x.round() as i32;
+            let aty = H - (e.y + e.height() + 6.) as i32;
+            c.rect(atx - 6, aty, 12, 2, [54, 25, 39]);
+            c.rect(atx - 6, aty, (e.tell * 12.) as i32, 2, [255, 102, 120]);
+        }
+        if e.kind == EnemyKind::Boss {
+            c.rect(112, 34, 160, 4, [53, 30, 45]);
+            c.rect(
+                112,
+                34,
+                (160. * e.hp.max(0) as f32 / e.max_hp as f32) as i32,
+                4,
+                [255, 103, 116],
+            );
+            c.center("СТРАЖ ШАХТЫ", 40, 1, LIGHT);
+        }
+    }
+    for p in &g.drops {
+        c.object(art.art(Art::Pickup, anim), p.x, p.y, false, false);
+    }
+    for b in &g.bullets {
+        let r = b.v.radius.ceil() as i32;
+        let x = b.x.round() as i32;
+        let y = H - b.y.round() as i32;
+        let col = if b.hostile {
+            [255, 75, 137]
+        } else {
+            WEAPONS[b.weapon].color
+        };
+        if !b.v.mine {
+            c.line(
+                b.trail.0.round() as i32,
+                H - b.trail.1.round() as i32,
+                x,
+                y,
+                col,
+            );
+        }
+        c.rect(x - r, y - 1, r * 2 + 1, 3, col);
+        c.rect(x - 1, y - r, 3, r * 2 + 1, col);
+        c.rect(
+            x - 1,
+            y - 1,
+            2,
+            2,
+            if b.hostile {
+                [255, 224, 234]
+            } else {
+                [255, 254, 214]
+            },
+        );
+    }
+    for p in &g.sparks {
+        if p.life > 0.05 {
+            c.rect(
+                p.x as i32,
+                H - p.y as i32,
+                p.size as i32,
+                p.size as i32,
+                p.color,
+            );
+        }
+    }
+    if g.p.inv <= 0. || (g.clock * 22.) as usize % 2 == 0 || g.mode == Mode::Title {
+        let p = &g.p;
+        if p.dash > 0. {
+            for i in 1..5 {
+                c.rect(
+                    (p.x - p.face * (i * 6) as f32) as i32,
+                    H - p.y as i32 - 9,
+                    7 - i,
+                    2,
+                    TEAL,
+                );
+            }
+        }
+        let f = if !p.ground {
+            2
+        } else if p.vx.abs() > 10. {
+            anim
+        } else {
+            0
+        };
+        c.object(art.art(Art::Player, f), p.x, p.y, p.face < 0., false);
+        let x = p.x.round() as i32;
+        let y = H - p.y.round() as i32 - 10;
+        let dir = p.face as i32;
+        let muzzle = [10, 10, 13, 9, 12, 8, 11, 12, 14, 8, 13, 11][g.weapon % 12];
+        let tint = WEAPONS[g.weapon].color;
+        // Deep outline and an unequal front/back silhouette imply a held tool,
+        // not an abstract muzzle particle. Direction follows the player sprite.
+        for u in 3..muzzle {
+            c.rect(x + u * dir, y - 2, 1, 5, [26, 22, 32]);
+            c.p(x + u * dir, y - 1, tint);
+            if u < 8 || matches!(g.weapon, 1 | 4 | 5) {
+                c.p(x + u * dir, y, tint);
+            }
+        }
+        c.p(x + 4 * dir, y + 3, [167, 114, 64]);
+        if p.guard {
+            c.line(
+                p.x as i32 - 8,
+                H - p.y as i32 - 18,
+                p.x as i32 + 8,
+                H - p.y as i32 - 18,
+                TEAL,
+            );
+        }
+    }
+    if g.mode != Mode::Title {
+        hud(&mut c, g);
+    }
+    match g.mode {
+        Mode::Title => {
+            c.shade(0.71);
+            title(&mut c, g)
+        }
+        Mode::Play => {}
+        Mode::Reward => {
+            c.shade(0.60);
+            reward(&mut c, g)
+        }
+        Mode::Fork => {
+            c.shade(0.44);
+            fork(&mut c, g, art);
+        }
+        Mode::Transit => transit(&mut c, g, art),
+        Mode::Armory => {
+            c.shade(0.47);
+            armory(&mut c, g);
+        }
+        Mode::Pause | Mode::Lost | Mode::Won => {
+            c.shade(0.57);
+            c.panel(58, 53, 268, 114, GOLD);
+            let (head, a, b) = match g.mode {
+                Mode::Pause => ("ПАУЗА", "ПРОДОЛЖИТЬ", "В ГЛАВНОЕ МЕНЮ"),
+                Mode::Lost => ("КОРПУС РАЗБИТ", "ПОВТОР КОМНАТЫ", "В ГЛАВНОЕ МЕНЮ"),
+                _ => ("ШАХТА ПРОЙДЕНА", "В ГЛАВНОЕ МЕНЮ", ""),
+            };
+            c.center(head, 65, 2, LIGHT);
+            c.text(a, 91, 99, 1, if g.cursor == 0 { GOLD } else { LIGHT });
+            if !b.is_empty() {
+                c.text(b, 91, 119, 1, if g.cursor == 1 { GOLD } else { LIGHT });
+            }
+            c.text(">", 76, 99 + 20 * g.cursor as i32, 1, GOLD);
+            if g.mode == Mode::Pause {
+                c.center("Q/E ОРУЖИЕ  /  ↑ У ВОРОТ  /  M ЗВУК", 145, 1, TEAL);
+            }
+            if g.mode == Mode::Won {
+                c.center(
+                    &format!("КРУПИЦЫ: {}   ПОПЫТКИ: {}", g.scrap, g.deaths + 1),
+                    143,
+                    1,
+                    TEAL,
+                );
+            }
+        }
+    }
+}
+fn diamond(c: &mut Canvas, x: i32, y: i32, col: [u8; 3]) {
+    c.rect(x + 2, y, 1, 5, col);
+    c.rect(x + 1, y + 1, 3, 3, col);
+    c.rect(x, y + 2, 5, 1, col);
+}
+
+fn door_tag(c: &mut Canvas, g: &Game, x: f32, y: f32) {
+    let (label, col) = if g.gate {
+        if g.ix + 1 == ROOM_COUNT {
+            ("↑ ФИНИШ", GOLD)
+        } else if (g.ix + 1).is_multiple_of(SECTOR_LEN) {
+            ("↑ СЕКТОР", TEAL)
+        } else if (g.ix + 2).is_multiple_of(SECTOR_LEN) {
+            ("↑ К СТРАЖУ", RED)
+        } else {
+            ("↑ РАЗВИЛКА", TEAL)
+        }
+    } else if g.ix + 1 >= ROOM_COUNT || (g.ix + 1).is_multiple_of(SECTOR_LEN) {
+        ("! СТРАЖ", RED)
+    } else {
+        match g.route {
+            1 => ("! ОПАСНО", RED),
+            2 => ("+ ТАЙНИК", GOLD),
+            _ => ("ЗАПЕРТО", DIM),
+        }
+    };
+    let w = label.chars().count() as i32 * 6 + 8;
+    let x = (x.round() as i32 - w / 2).clamp(2, W - w - 3);
+    let y = (H - y.round() as i32 - 40).max(44);
+    c.rect(x, y, w, 12, INK);
+    c.rect(x, y + 11, w, 1, col);
+    c.text(label, x + 4, y + 2, 1, col);
+}
+
+fn hud(c: &mut Canvas, g: &Game) {
+    c.rect(0, 0, W, 31, INK);
+    c.rect(0, 30, W, 1, TRACK);
+    for x in [88, 265] {
+        c.rect(x, 4, 1, 22, TRACK);
+    }
+    c.text("КОРПУС", 8, 5, 1, DIM);
+    let segments = (76 / HP.max(1)).clamp(3, 11);
+    for i in 0..HP {
+        let x = 8 + i * segments;
+        let filled = i < g.p.hp;
+        c.rect(x, 17, segments - 2, 7, if filled { RED } else { TRACK });
+        if filled {
+            c.rect(x + 1, 18, segments - 4, 1, [255, 165, 148]);
+        }
+    }
+    let sector = ["ЛИТЕЙНАЯ", "ШТОЛЬНИ", "СИНЯЯ ШАХТА", "ЯДРО"][g.room.sector.min(3)];
+    let at = g.ix % SECTOR_LEN;
+    c.fit(
+        &format!("{sector} {:02}/{:02}", at + 1, SECTOR_LEN),
+        97,
+        5,
+        164,
+        LIGHT,
+    );
+    c.rect(99, 20, (SECTOR_LEN as i32 - 1) * 8 + 1, 1, TRACK);
+    let tint = route_color(g.route);
+    for i in 0..SECTOR_LEN {
+        let x = 97 + i as i32 * 8;
+        diamond(
+            c,
+            x,
+            18,
+            if i < at {
+                TEAL
+            } else if i == at {
+                tint
+            } else {
+                TRACK
+            },
+        );
+        if i == at {
+            c.p(x + 2, 20, LIGHT);
+        }
+    }
+    c.text(
+        &format!(
+            "{}/{} X{}",
+            g.wave + 1,
+            if g.route == 1 { 2 } else { 1 },
+            g.alive()
+        ),
+        205,
+        17,
+        1,
+        tint,
+    );
+
+    let w = &WEAPONS[g.weapon];
+    c.fit(w.name, 274, 5, 100, w.color);
+    for i in 0..2 {
+        let x = 275 + i as i32 * 10;
+        c.rect(x, 17, 8, 7, TRACK);
+        c.rect(x + 1, 18, 6, 5, INK);
+        if g.mods[g.weapon][i].is_some() {
+            diamond(c, x + 2, 18, w.color);
+        }
+    }
+    diamond(c, 300, 18, GOLD);
+    c.text(&format!("{}", g.relics.count_ones()), 308, 17, 1, LIGHT);
+    if g.muted {
+        c.text("M0", 364, 17, 1, DIM);
+    }
+
+    if g.mode == Mode::Play {
+        if g.wave_pause > 0. {
+            c.panel(105, 47, 174, 33, RED);
+            c.center("ПОДКРЕПЛЕНИЕ", 59, 1, RED);
+        } else if g.notice.1 > 0. {
+            c.panel(103, 47, 178, 35, TEAL);
+            c.center("НОВЫЙ ИНСТРУМЕНТ", 53, 1, TEAL);
+            c.center(g.notice.0, 67, 1, LIGHT);
+        }
+        if g.ix == 0 {
+            c.rect(0, 205, W, 11, INK);
+            c.center(
+                "←→ ХОД  SPACE ПРЫЖОК  J ОГОНЬ  SHIFT РЫВОК  ↑↓ ПРИЦЕЛ",
+                207,
+                1,
+                LIGHT,
+            );
+        }
+    }
+}
+fn title(c: &mut Canvas, g: &Game) {
+    c.panel(42, 19, 300, 177, GOLD);
+    c.center("ИСКРОШАХТА", 31, 3, GOLD);
+    c.center("АРКАДА СМЕННОГО МАСТЕРА", 60, 1, TEAL);
+    c.center(
+        &format!(
+            "4 СЕКТОРА / {ROOM_COUNT} КОМНАТ / {} ИНСТРУМЕНТОВ",
+            WEAPONS.len()
+        ),
+        77,
+        1,
+        DIM,
+    );
+    for (i, label) in ["НОВАЯ СМЕНА", "С ЧЕКПОЙНТА", "МАСТЕРСКАЯ"]
+        .into_iter()
+        .enumerate()
+    {
+        let y = 93 + 23 * i as i32;
+        let active = i == g.cursor;
+        let enabled = i != 1 || g.saved;
+        if active {
+            c.rect(73, y, 238, 20, [48, 47, 65]);
+            c.rect(73, y, 2, 20, GOLD);
+        }
+        let col = if !enabled {
+            DIM
+        } else if active {
+            GOLD
+        } else {
+            LIGHT
+        };
+        c.text(label, 111, y + 3, 2, col);
+        if active {
+            c.text(">", 90, y + 6, 1, GOLD);
+        }
+    }
+    c.center(&format!("ЯДЕР В БАНКЕ: {}", g.bank), 166, 1, GOLD);
+    c.center("↑↓ ВЫБОР / ENTER ПРИНЯТЬ / M ЗВУК", 182, 1, TEAL);
+}
+
+fn armory(c: &mut Canvas, g: &Game) {
+    c.panel(29, 37, 326, 163, GOLD);
+    c.text("МАСТЕРСКАЯ", 42, 46, 2, GOLD);
+    c.fit(&format!("ЯДРА: {}", g.bank), 218, 51, 120, TEAL);
+    let list = g.armory();
+    let first = g.cursor.saturating_sub(1).min(list.len().saturating_sub(3));
+    for (i, &(name, desc, cost, owned)) in list.iter().enumerate().skip(first).take(3) {
+        let y = 66 + 37 * (i - first) as i32;
+        let equipped = i == g.starter;
+        let focused = i == g.cursor;
+        let col = if equipped {
+            TEAL
+        } else if owned || g.bank >= cost {
+            GOLD
+        } else {
+            DIM
+        };
+        option(c, y, i, focused, col);
+        c.fit(name, 78, y + 5, 169, if focused { col } else { LIGHT });
+        let status = if equipped {
+            "ВЫБРАНО".to_owned()
+        } else if owned {
+            "ОТКРЫТО".to_owned()
+        } else {
+            format!("ЯДЕР: {cost}")
+        };
+        c.fit(&status, 251, y + 5, 87, col);
+        c.wrap(desc, 78, y + 15, 43, DIM);
+    }
+    c.center(
+        "↑↓ ВЫБОР / ENTER ОТКРЫТЬ ИЛИ НАДЕТЬ / ESC НАЗАД",
+        185,
+        1,
+        TEAL,
+    );
+}
+fn option(c: &mut Canvas, y: i32, i: usize, focused: bool, accent: [u8; 3]) {
+    c.rect(
+        40,
+        y,
+        304,
+        34,
+        if focused { [48, 47, 65] } else { [31, 32, 49] },
+    );
+    c.rect(40, y, 2, 34, if focused { accent } else { TRACK });
+    c.rect(46, y + 5, 15, 14, INK);
+    c.text(&(i + 1).to_string(), 51, y + 8, 1, accent);
+    if focused {
+        c.text(">", 66, y + 8, 1, accent);
+        c.rect(42, y + 33, 302, 1, accent);
+    }
+}
+fn reward(c: &mut Canvas, g: &Game) {
+    c.panel(29, 37, 326, 163, TEAL);
+    c.text("ВЕРСТАК", 42, 46, 2, GOLD);
+    c.text("ВЫБЕРИ УЛУЧШЕНИЕ", 224, 51, 1, TEAL);
+    for (i, r) in g.reward.iter().take(3).enumerate() {
+        let y = 66 + 37 * i as i32;
+        let focused = g.cursor == i;
+        let (tag, col) = match r {
+            Reward::Chip { .. } => (r.weapon().unwrap_or("МОДУЛЬ"), TEAL),
+            Reward::Core(_) => ("МОДУЛЬ", TEAL),
+            Reward::Relic(_) => ("РЕЛИКВИЯ", GOLD),
+            Reward::Repair => ("КОРПУС", RED),
+        };
+        option(c, y, i, focused, col);
+        let (name, desc) = r.lines();
+        c.fit(name, 78, y + 5, 164, if focused { col } else { LIGHT });
+        c.fit(tag, 247, y + 5, 90, col);
+        c.wrap(desc, 78, y + 15, 43, DIM);
+    }
+    c.center("↑↓ ВЫБОР / ENTER ПРИНЯТЬ / 1-3 СРАЗУ", 185, 1, TEAL);
+}
+
+fn fork(c: &mut Canvas, g: &Game, art: &ArtCache) {
+    c.panel(29, 37, 326, 163, TEAL);
+    c.text("РАЗВИЛКА", 42, 46, 2, GOLD);
+    c.text("СЛЕДУЮЩИЙ ЗАЛ", 244, 51, 1, TEAL);
+    for (i, &route) in g.forks.iter().take(3).enumerate() {
+        let y = 66 + 37 * i as i32;
+        let selected = i == g.cursor;
+        let col = route_color(route);
+        option(c, y, i, selected, col);
+        c.fit(
+            route_name(route),
+            78,
+            y + 5,
+            233,
+            if selected { col } else { LIGHT },
+        );
+        c.wrap(
+            ROUTE_HINTS.get(route).copied().unwrap_or(""),
+            78,
+            y + 15,
+            38,
+            DIM,
+        );
+        let door = art.art(
+            if selected { Art::DoorOpen } else { Art::Door },
+            (g.total * 10.) as usize,
+        );
+        c.tex(door, 313, y + 3, false, false, (24, 28));
+        c.rect(316, y + 31, 17, 1, col);
+    }
+    c.center("↑↓ ВЫБОР / ENTER ВОЙТИ / 1-3 / ESC НАЗАД", 185, 1, TEAL);
+}
+
+fn transit(c: &mut Canvas, g: &Game, art: &ArtCache) {
+    let p = g.transit.clamp(0., 1.);
+    let col = route_color(g.target_route);
+    c.shade(0.45);
+    let lid = ((p * std::f32::consts::PI).sin() * 110.) as i32;
+    c.rect(0, 0, W, lid, INK);
+    c.rect(0, H - lid, W, lid, INK);
+    if lid > 0 {
+        c.rect(0, lid - 1, W, 1, col);
+        c.rect(0, H - lid, W, 1, col);
+    }
+    let travel = (p * 38.) as i32;
+    for i in 0..12 {
+        let x = (i * 34 - travel).rem_euclid(W);
+        c.rect(x, 9, 14, 1, TRACK);
+        c.rect(W - 1 - x, H - 11, 14, 1, TRACK);
+    }
+    c.panel(70, 70, 244, 76, col);
+    c.rect(91, 126, 202, 7, TRACK);
+    c.rect(93, 128, (198. * p) as i32, 3, col);
+    c.center(route_name(g.target_route), 80, 2, LIGHT);
+    c.center("ПЕРЕХОД", 99, 1, col);
+    c.object(
+        art.art(Art::Player, (p * 16.) as usize),
+        94. + 193. * p,
+        (H - 127) as f32,
+        false,
+        false,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn raster_supports_last_room_last_weapon_and_new_menus() {
+        let art = ArtCache::new();
+        let mut g = Game::new(None);
+        let mut pixels = vec![0; (W * H * 4) as usize];
+        g.ix = ROOM_COUNT - 1;
+        g.weapon = WEAPONS.len() - 1;
+        g.forks = vec![0, 1, 2];
+        g.reward = vec![
+            Reward::Chip {
+                weapon: g.weapon,
+                mod_index: 3,
+            },
+            Reward::Relic(4),
+            Reward::Repair,
+        ];
+        for mode in [
+            Mode::Title,
+            Mode::Play,
+            Mode::Reward,
+            Mode::Fork,
+            Mode::Armory,
+        ] {
+            g.mode = mode;
+            draw(&mut pixels, &g, &art);
+            assert!(pixels.chunks_exact(4).all(|p| p[3] == 255));
+        }
+        g.mode = Mode::Transit;
+        g.transit = 0.1;
+        g.target_route = 2;
+        draw(&mut pixels, &g, &art);
+        let start = pixels.clone();
+        let badge_x = 70;
+        let badge_y = 70;
+        let badge_pixel = ((badge_y * W + badge_x) * 4) as usize;
+        assert_eq!(&pixels[badge_pixel..badge_pixel + 3], &GOLD);
+        g.transit = 0.5;
+        draw(&mut pixels, &g, &art);
+        assert!(pixels.chunks_exact(4).all(|p| p[3] == 255));
+        assert_ne!(pixels, start);
+    }
+}
