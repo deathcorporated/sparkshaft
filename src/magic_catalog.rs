@@ -173,11 +173,11 @@ pub static SPELLS: [Spell; 150] = [
         "Стирает пули врагов; помечает врагов.",
         1,
         0,
-        25.,
-        170,
+        20.,
+        145,
         Cleanse,
         Mark,
-        40.,
+        45.,
         1
     ),
     incantation!(
@@ -221,8 +221,8 @@ pub static SPELLS: [Spell; 150] = [
         "Притягивает врагов; замедляет врагов.",
         2,
         0,
-        32.,
-        264,
+        26.,
+        224,
         Pull,
         Chill,
         46.,
@@ -413,8 +413,8 @@ pub static SPELLS: [Spell; 150] = [
         "Лечит героя; помечает врагов.",
         3,
         0,
-        45.,
-        440,
+        36.,
+        340,
         Mend,
         Mark,
         59.,
@@ -642,8 +642,8 @@ pub static SPELLS: [Spell; 150] = [
         "Лечит героя; оставляет горение.",
         2,
         1,
-        33.,
-        361,
+        27.,
+        285,
         Mend,
         Burn,
         51.,
@@ -895,11 +895,11 @@ pub static SPELLS: [Spell; 150] = [
         "Стирает пули врагов; замедляет врагов.",
         1,
         2,
-        22.,
-        192,
+        19.,
+        158,
         Cleanse,
         Chill,
-        35.,
+        41.,
         1
     ),
     incantation!(
@@ -991,8 +991,8 @@ pub static SPELLS: [Spell; 150] = [
         "Защищает от удара; замораживает врагов.",
         2,
         2,
-        39.,
-        355,
+        34.,
+        302,
         Ward,
         Freeze,
         47.,
@@ -1172,11 +1172,11 @@ pub static SPELLS: [Spell; 150] = [
         "Отталкивает врагов; помечает врагов.",
         1,
         3,
-        24.,
-        148,
+        20.,
+        128,
         Push,
         Mark,
-        33.,
+        40.,
         1
     ),
     incantation!(
@@ -1208,11 +1208,11 @@ pub static SPELLS: [Spell; 150] = [
         "Защищает от удара; отталкивает врагов.",
         1,
         3,
-        24.,
-        264,
+        19.,
+        214,
         Ward,
         Push,
-        32.,
+        39.,
         1
     ),
     incantation!(
@@ -1509,8 +1509,8 @@ pub static SPELLS: [Spell; 150] = [
         "Ускоряет движение.",
         1,
         4,
-        20.,
-        189,
+        14.,
+        150,
         Haste,
         None,
         33.,
@@ -1521,11 +1521,11 @@ pub static SPELLS: [Spell; 150] = [
         "Переносит по прицелу.",
         1,
         4,
-        23.,
-        206,
+        16.,
+        162,
         Blink,
         None,
-        40.,
+        49.,
         1
     ),
     incantation!(
@@ -1534,7 +1534,7 @@ pub static SPELLS: [Spell; 150] = [
         1,
         4,
         19.,
-        159,
+        140,
         Dash,
         None,
         36.,
@@ -1876,6 +1876,20 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
+    fn starter_mobility_preserves_stamina_for_defense() {
+        let haste = spell(120).unwrap();
+        let blink = spell(121).unwrap();
+        let dash = spell(122).unwrap();
+        assert!(haste.cost <= 15. && haste.cooldown <= 150);
+        assert!(blink.cost <= 17. && blink.radius >= 48.);
+        assert!(dash.cost >= 19. && dash.cooldown >= 135);
+        assert_eq!(
+            (haste.primary, blink.primary, dash.primary),
+            (Effect::Haste, Effect::Blink, Effect::Dash)
+        );
+    }
+
+    #[test]
     fn schools_tiers_and_signatures_are_explicit() {
         let mut names = HashSet::new();
         let mut behavior = HashSet::new();
@@ -1884,7 +1898,7 @@ mod tests {
             assert_eq!(s.tier as usize, i % SPELLS_PER_SCHOOL / 10 + 1);
             assert!(names.insert(s.name));
             assert!(behavior.insert((s.primary, s.secondary, s.radius as u8, s.cooldown)));
-            assert!((19. ..55.).contains(&s.cost) && (30. ..70.).contains(&s.radius));
+            assert!((14. ..55.).contains(&s.cost) && (30. ..70.).contains(&s.radius));
             assert_ne!(s.primary, Effect::None);
             assert!(!s.desc.is_empty());
             assert_eq!(s.potency, s.tier);
