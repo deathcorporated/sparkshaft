@@ -13,6 +13,7 @@ pub enum Page {
     RelayDevice(Device),
     RosterTown(Recipient),
     RosterEvidence(Witness),
+    BattleOffer(sparkshaft::story_expeditions::Case),
 }
 
 const BRASS: u32 = 0xe6be80;
@@ -396,4 +397,117 @@ pub fn roster_page(out: &mut [u8], page: Page, roster: Roster, save_error: bool)
         _ => return,
     };
     card(out, 83, name, body);
+}
+
+pub fn battle_portal(out: &mut [u8], case: sparkshaft::story_expeditions::Case, near: bool) {
+    let (x, y) = sparkshaft::story_expeditions::PORTAL;
+    rect(out, x - 10, y - 19, 21, 14, 0x233944);
+    font::seam(out, x - 10, y - 19, 21, 14, BRASS, 0x342627);
+    for u in [-6, -1, 4] {
+        rect(out, x + u, y - 14, 2, 5, 0x9fe4df);
+    }
+    card(
+        out,
+        113,
+        case.title(),
+        &[if near {
+            "F: ПОДОЙТИ К ФОРПОСТУ"
+        } else {
+            "СЮЖЕТНЫЙ ЛЮК У ВХОДА / МОЖНО ПРОЙТИ МИМО"
+        }],
+    );
+}
+
+pub fn battle_offer(out: &mut [u8], case: sparkshaft::story_expeditions::Case) {
+    use sparkshaft::story_expeditions::Episode;
+    let body: &[&str] = match (case.episode, case.recipient) {
+        (Episode::Echo, Recipient::Sonya) => &[
+            "СОНЯ ПОВЕСИЛА СИНЮЮ МЕТКУ У ЛОЖНОЙ ЛИНИИ.",
+            "ВНУТРИ ТРИ СТАРЫХ АВТОМАТА. ОТТЕСНИ ИХ.",
+            "ПОСЛЕ БОЯ ПРОВЕРЬ ПРОВОД В ПОДСВЕТКЕ.",
+            "ENTER: ВОЙТИ    ESC: НЕ СЕЙЧАС",
+        ],
+        (Episode::Echo, Recipient::Foma) => &[
+            "ФОМА ОСТАВИЛ ЗАПИСКУ НА ЛОЖНОЙ ЛИНИИ.",
+            "ВНУТРИ ТРИ СТАРЫХ АВТОМАТА. ОТТЕСНИ ИХ.",
+            "ПОСЛЕ БОЯ ПРОВЕРЬ ПРОВОД В ПОДСВЕТКЕ.",
+            "ENTER: ВОЙТИ    ESC: НЕ СЕЙЧАС",
+        ],
+        (Episode::Outpost, _) => &[
+            "ОБРАТЧИК СТОИТ У ВОРОТ.",
+            "ПОКА КАБЕЛЬ ПОД ТОКОМ, ЕГО ЩИТ НЕ ПАДАЕТ.",
+            "ШАГНИ НА ГОЛУБУЮ ПЛИТУ И ВСТУПИ В БОЙ.",
+            "ENTER: ВОЙТИ    ESC: НЕ СЕЙЧАС",
+        ],
+    };
+    card(out, 83, case.title(), body);
+}
+
+pub fn battle(out: &mut [u8], fight: &sparkshaft::story_expeditions::Battle, error: bool) {
+    use sparkshaft::story_expeditions::{Episode, Phase};
+    let (x, y) = fight.case.scene_spot();
+    let portal = matches!(fight.phase, Phase::Shielded | Phase::Grounded);
+    let power = match fight.phase {
+        Phase::Grounded | Phase::Won => 0x82bfab,
+        Phase::Shielded => 0x79dbe2,
+        _ => BRASS,
+    };
+    rect(out, x - 14, y - 7, 29, 15, 0x152932);
+    font::seam(out, x - 14, y - 7, 29, 15, power, 0x4b4339);
+    if portal {
+        for u in [-9, -3, 3, 9] {
+            rect(out, x + u, y - 4, 2, 10, power);
+        }
+    } else {
+        rect(out, x - 35, y - 2, 70, 2, 0x704f38);
+        rect(out, x - 8, y - 3, 16, 4, power);
+    }
+    let line: &[&str] = if error {
+        &[
+            "ЗАПИСЬ НЕ УДАЛАСЬ. ENTER: ПОВТОРИТЬ.",
+            "ESC: ВЕРНУТЬСЯ БЕЗ ЗАЧЁТА",
+        ]
+    } else {
+        match (fight.case.episode, fight.phase) {
+            (_, Phase::Lost) => &[
+                "ПОСТ НЕ ЗАЧИЩЕН. БОЕВАЯ СМЕНА ЦЕЛА.",
+                "ENTER / ESC: ВЕРНУТЬСЯ",
+            ],
+            (Episode::Echo, Phase::Sweep) => &["УБЕРИ ДОЗОР. WASD / J: БОЙ. ESC: НАЗАД"],
+            (Episode::Echo, Phase::Inspect) => &["БОЙ СТИХ. ПОДОЙДИ К ПОДСВЕЧЕННОМУ ПРОВОДУ."],
+            (Episode::Echo, Phase::Won) if fight.case.witness == Witness::Print => &[
+                "[ЗА ЖЕТОНОМ: МЕДНЫЙ МОСТИК МЕЖДУ ЖИЛАМИ.]",
+                "НЕ ЧЕЛОВЕК ОТВЕЧАЛ. МОСТИК ПОВТОРЯЛ СИГНАЛ.",
+                "ENTER: ВЕРНУТЬСЯ К СМЕНЕ",
+            ],
+            (Episode::Echo, Phase::Won) => &[
+                "[ЛАМПА ГАСНЕТ, КОГДА ТЫ СНИМАЕШЬ ПЕРЕМЫЧКУ.]",
+                "ОТВЕТ ПОСЫЛАЛ ЗАМКНУТЫЙ ОБХОД, НЕ ДЕЖУРНЫЙ.",
+                "ENTER: ВЕРНУТЬСЯ К СМЕНЕ",
+            ],
+            (Episode::Outpost, Phase::Shielded) => &["ЩИТ ДЕРЖИТСЯ. ШАГНИ НА ГОЛУБУЮ ПЛИТУ."],
+            (Episode::Outpost, Phase::Grounded) => &["[КАБЕЛЬ ГАСНЕТ.] ЩИТ СНЯТ. J: ОГОНЬ."],
+            (Episode::Outpost, Phase::Won) if fight.case.recipient == Recipient::Sonya => &[
+                "СОНЯ СТАВИТ НА КАРТЕ ЗНАК: ПРОХОД СВОБОДЕН.",
+                "ИМЯ ДЕЖУРНОГО ВОЗВРАЩЕНО В НАРЯД.",
+                "ENTER: ВЕРНУТЬСЯ К СМЕНЕ",
+            ],
+            (Episode::Outpost, Phase::Won) => &[
+                "ФОМА ПРИНОСИТ ДЕЖУРНОМУ ЗАПАСНУЮ ЛАМПУ.",
+                "ПОСТ СНОВА ОТВЕЧАЕТ СВОИМ ГОЛОСОМ.",
+                "ENTER: ВЕРНУТЬСЯ К СМЕНЕ",
+            ],
+            _ => &[],
+        }
+    };
+    card(
+        out,
+        if matches!(fight.phase, Phase::Won | Phase::Lost) {
+            83
+        } else {
+            37
+        },
+        fight.case.title(),
+        line,
+    );
 }

@@ -405,7 +405,9 @@ fn hud(c: &mut Canvas<'_>, r: &Run) {
     let room_text = if r.endless_floor > 0 {
         format!("Э{:04}", r.endless_floor.min(9999))
     } else if let Some(i) = r.trial {
-        if i >= 7 {
+        if i == sparkshaft::story_expeditions::STORY_TRIAL {
+            "СЮЖЕТ".into()
+        } else if i >= 7 {
             format!("УРОК {}", i - 6)
         } else {
             format!("СТРАЖ {}", i + 1)

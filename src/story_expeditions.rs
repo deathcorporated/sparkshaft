@@ -89,6 +89,7 @@ impl Progress {
     }
 }
 
+pub const STORY_TRIAL: usize = usize::MAX;
 pub const PORTAL: (i32, i32) = (192, 180);
 
 impl Case {
@@ -176,7 +177,7 @@ impl Battle {
         let mut run = Run::from_bestiary_test(layout);
         // Stops the production combat state machine at Won instead of issuing
         // campaign rewards. This isolated Run is never passed to reward_after_tick.
-        run.trial = Some(usize::MAX);
+        run.trial = Some(STORY_TRIAL);
         run.spells_unlocked = 0;
         run.props.clear();
         (Self { case, phase }, run)
@@ -224,6 +225,9 @@ impl Battle {
                 }
             }
             Phase::Won | Phase::Lost => {}
+        }
+        if matches!(self.phase, Phase::Inspect | Phase::Won | Phase::Lost) {
+            run.mode = Mode::Fight;
         }
     }
 }

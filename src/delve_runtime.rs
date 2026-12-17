@@ -27,6 +27,10 @@ use sparkshaft::story_act::{
     ACT_THREE_FILE, ACT_TWO_FILE, Act as StoryAct, Choice as StoryChoice, Observation, Recipient,
     Relay, Roster, SAVE_FILE as STORY_FILE,
 };
+use sparkshaft::story_expeditions::{
+    Battle as StoryBattle, Case as StoryCase, Episode, Phase as StoryPhase,
+    Progress as StoryExpeditions,
+};
 use sparkshaft::{
     delve::{CaseReward, Input, Mode, Run},
     delve_build::Build,
@@ -57,6 +61,9 @@ struct ArenaPlay {
     relay: Relay,
     roster: Roster,
     watching: Observation,
+    story_exp: StoryExpeditions,
+    story_battle: Option<StoryBattle>,
+    story_return: Option<Run>,
     story_page: Option<StoryPage>,
     story_save_error: bool,
     home: bool,
@@ -227,6 +234,111 @@ fn observe_roster(p: &mut ArenaPlay, walking: bool) -> bool {
     }
 }
 
+fn available_battle(p: &ArenaPlay) -> Option<StoryCase> {
+    if p.home || p.bag_open || p.run.bench_ui || p.loot_toast.is_some() {
+        return None;
+    }
+    p.story_exp.available(p.roster, &p.run)
+}
+
+fn begin_battle(p: &mut ArenaPlay, case: StoryCase) {
+    let (battle, run) = StoryBattle::start(case);
+    p.story_return = Some(std::mem::replace(&mut p.run, run));
+    p.story_battle = Some(battle);
+    p.story_page = None;
+    p.pulse = Input::default();
+    p.lag = 0.;
+    p.cues.push("story-signal");
+}
+
+fn leave_battle(p: &mut ArenaPlay) {
+    if let Some(run) = p.story_return.take() {
+        p.run = run;
+    }
+    p.story_battle = None;
+    p.story_save_error = false;
+    p.lag = 0.;
+    p.pulse = Input::default();
+}
+
+fn complete_battle(p: &mut ArenaPlay, episode: Episode) -> bool {
+    let done = match episode {
+        Episode::Echo => p.story_exp.echo_done,
+        Episode::Outpost => p.story_exp.outpost_done,
+    };
+    if done {
+        return true;
+    }
+    if write_story_state(p, episode.file(), episode.encode()) {
+        p.story_exp.mark(episode);
+        true
+    } else {
+        false
+    }
+}
+
+fn battle_controls(
+    p: &mut ArenaPlay,
+    keys: &ButtonInput<KeyCode>,
+    enter: bool,
+    delta: f64,
+) -> bool {
+    use KeyCode::*;
+    let Some(battle) = p.story_battle.as_ref() else {
+        return false;
+    };
+    let (phase, episode) = (battle.phase, battle.case.episode);
+    if keys.just_pressed(Escape) || phase == StoryPhase::Lost && enter {
+        leave_battle(p);
+        return true;
+    }
+    if phase == StoryPhase::Won {
+        if enter && complete_battle(p, episode) {
+            leave_battle(p);
+        }
+        return true;
+    }
+    let axis = |plus, minus| keys.pressed(plus) as i8 - keys.pressed(minus) as i8;
+    p.run.auto_aim = p.options.auto_aim;
+    p.run.show_target = p.options.target_marker;
+    p.pulse.dodge |= keys.any_just_pressed([Space, ShiftLeft, ShiftRight]);
+    p.lag += delta.min(0.10);
+    while p.lag >= 1. / 60. {
+        p.lag -= 1. / 60.;
+        let battle = p.story_battle.as_mut().expect("live story battle");
+        let before = battle.phase;
+        let attack = p.run.attack_count;
+        let hp = p.run.hp;
+        let input = Input {
+            dx: axis(KeyD, KeyA),
+            dy: axis(KeyS, KeyW),
+            ax: axis(ArrowRight, ArrowLeft),
+            ay: axis(ArrowDown, ArrowUp),
+            fire: keys.any_pressed([KeyJ, KeyX, ControlLeft]),
+            dodge: std::mem::take(&mut p.pulse.dodge),
+            ..default()
+        };
+        battle.step(&mut p.run, input);
+        let after = battle.phase;
+        if attack != p.run.attack_count {
+            p.cues.push("forge-impulse");
+        }
+        if hp > p.run.hp {
+            p.cues.push("forge-hit");
+        }
+        if before != after {
+            if after == StoryPhase::Won {
+                complete_battle(p, episode);
+                p.cues.push("town-win");
+            } else if after == StoryPhase::Grounded {
+                p.cues.push("forge-shatter");
+            }
+            break;
+        }
+    }
+    true
+}
+
 fn story_controls(p: &mut ArenaPlay, keys: &ButtonInput<KeyCode>, enter: bool) -> bool {
     use KeyCode::*;
     if let Some(page) = p.story_page {
@@ -238,6 +350,10 @@ fn story_controls(p: &mut ArenaPlay, keys: &ButtonInput<KeyCode>, enter: bool) -
         {
             p.story_page = None;
             p.story_save_error = false;
+        } else if let StoryPage::BattleOffer(case) = page {
+            if enter && available_battle(p) == Some(case) {
+                begin_battle(p, case);
+            }
         } else if let StoryPage::RosterTown(at) = page {
             let mut next = p.roster;
             let changed = if enter {
@@ -294,6 +410,8 @@ fn story_controls(p: &mut ArenaPlay, keys: &ButtonInput<KeyCode>, enter: bool) -
         } else {
             StoryPage::Foma
         });
+    } else if let Some(case) = available_battle(p).filter(|c| c.near_portal(&p.run)) {
+        p.story_page = Some(StoryPage::BattleOffer(case));
     } else if !p.home && !p.run.bench_ui && p.loot_toast.is_none() {
         let mut next = p.story;
         if next.take_membrane(&p.run) {
@@ -374,6 +492,9 @@ fn start_full_game(p: &mut ArenaPlay) -> std::io::Result<()> {
     p.story = StoryAct::default();
     p.relay = Relay::default();
     p.roster = Roster::default();
+    p.story_exp = StoryExpeditions::default();
+    p.story_battle = None;
+    p.story_return = None;
     p.watching = Observation::default();
     p.story_page = None;
     p.story_save_error = false;
@@ -1300,6 +1421,16 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         .and_then(|contents| Roster::decode(&contents))
         .unwrap_or_default();
     let melee_depot = melee_depot::Depot::load(file.as_deref());
+    let completed = |episode: Episode| {
+        file.as_ref()
+            .and_then(|p| std::fs::read_to_string(p.with_file_name(episode.file())).ok())
+            .is_some_and(|text| episode.completed(&text))
+    };
+    let echo_done = matches!(roster, Roster::Warned(_, _)) && completed(Episode::Echo);
+    let story_exp = StoryExpeditions {
+        echo_done,
+        outpost_done: echo_done && completed(Episode::Outpost),
+    };
     Ok(ArenaPlay {
         data_root,
         run: Run::new(),
@@ -1309,6 +1440,9 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         relay,
         roster,
         watching: Observation::default(),
+        story_exp,
+        story_battle: None,
+        story_return: None,
         story_page: None,
         story_save_error: false,
         town,
@@ -1680,6 +1814,9 @@ fn update(
             .ok()
             .map(|m| (m.physical_width, m.physical_height));
         settings_update(q, &keys, &mut windows, screen);
+        return;
+    }
+    if battle_controls(&mut p, &keys, enter, time.delta_secs_f64()) {
         return;
     }
     if let Some(scope) = p.difficulty_open {
@@ -3052,7 +3189,9 @@ fn compose(
         } else if !p.settings_open && p.difficulty_open.is_none() {
             field_loadout::paint(out, &p);
             melee_depot::paint(out, &p);
-            if let Some(page) = p.story_page {
+            if let Some(battle) = &p.story_battle {
+                story_act_paint::battle(out, battle, p.story_save_error);
+            } else if let Some(page) = p.story_page {
                 // Keep the speaker and place in view, but mute the old NPC
                 // prompts while the story modal owns keyboard focus.
                 for pixel in out.chunks_exact_mut(4) {
@@ -3060,7 +3199,9 @@ fn compose(
                         *channel /= 3;
                     }
                 }
-                if matches!(
+                if let StoryPage::BattleOffer(case) = page {
+                    story_act_paint::battle_offer(out, case);
+                } else if matches!(
                     page,
                     StoryPage::RosterTown(_) | StoryPage::RosterEvidence(_)
                 ) {
@@ -3105,6 +3246,8 @@ fn compose(
                 && p.roster.visible(&p.run)
             {
                 story_act_paint::roster_markers(out, p.roster.near(&p.run), p.watching.ticks);
+            } else if let Some(case) = available_battle(&p) {
+                story_act_paint::battle_portal(out, case, case.near_portal(&p.run));
             }
         }
     }
