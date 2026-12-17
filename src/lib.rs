@@ -33,3 +33,5 @@ pub mod magic_catalog;
 pub mod options;
 
 pub mod side_rooms;
+
+pub mod story_act;
