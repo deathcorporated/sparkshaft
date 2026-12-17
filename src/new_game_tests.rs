@@ -50,6 +50,10 @@ fn existing(base: &Path) {
     p.town.master_built = 1;
     p.town.academy.claim(0);
     save_town(&mut p);
+    let profile = p.profile_file.as_ref().unwrap();
+    let data = fs::read_to_string(profile).unwrap();
+    let old_body = data.trim_end().rsplit_once('\n').unwrap().0;
+    fs::write(profile, format!("{old_body}\n")).unwrap();
     p.options.adjust(0, 1);
     p.options.adjust(3, 1);
     p.options.adjust(4, 1);
@@ -157,7 +161,7 @@ fn title_new_game_cancel_confirm_relaunch_and_classic_start_clean() {
     assert_eq!(p.options, options);
     assert_eq!(
         (p.run.room, p.run.difficulty, p.run.upgrade_kits),
-        (0, 3, 0)
+        (0, 1, 0)
     );
     assert_eq!(p.run.spare_guns, [None; 4]);
     let slot = crate::save_slots::active(root).unwrap();
@@ -179,7 +183,7 @@ fn title_new_game_cancel_confirm_relaunch_and_classic_start_clean() {
     let p = reloaded.world().resource::<ArenaPlay>();
     fresh(&p.town);
     assert_eq!(p.options, options);
-    assert_eq!((p.run.room, p.run.difficulty), (0, 3));
+    assert_eq!((p.run.room, p.run.difficulty), (0, 1));
     let (_, cl_run, cl_profile) = crate::load_classic(Some(root)).unwrap();
     assert!(cl_run.is_none());
     assert_eq!(
@@ -253,11 +257,11 @@ fn normal_expedition_from_the_town_gate_preserves_metaprogression() {
         app.world().resource::<ArenaPlay>().difficulty_open,
         Some(StartScope::Expedition)
     ));
-    for k in [Digit8, Enter, Enter] {
+    for k in [Digit2, Digit8, Enter, Enter] {
         tap(&mut app, k);
     }
     let p = app.world().resource::<ArenaPlay>();
-    assert_eq!((p.run.room, p.run.difficulty), (0, 8));
+    assert_eq!((p.run.room, p.run.difficulty), (0, 2));
     assert_eq!(p.town.hero.school, Some(1));
     assert!(p.town.descent.unlocked);
     assert_eq!(crate::save_slots::active(root).unwrap(), *root);

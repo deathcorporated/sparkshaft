@@ -21,6 +21,7 @@ use bevy::{
 use sparkshaft::{
     delve::{CaseReward, Input, Mode, Run},
     delve_build::Build,
+    difficulty_progress::DifficultyProgress,
 };
 use sparkshaft::{
     town::{NPCS, Profile as TownProfile},
@@ -46,6 +47,7 @@ struct ArenaPlay {
     home_pulse: TownKeys,
     title_selected: usize,
     title_resumable: bool,
+    difficulty_progress: DifficultyProgress,
     difficulty_choice: u8,
     difficulty_open: Option<StartScope>,
     difficulty_error: bool,
@@ -111,14 +113,15 @@ fn home(p: &mut ArenaPlay, message: Option<&'static str>) {
 }
 fn save_town(p: &mut ArenaPlay) {
     let body = format!(
-        "{}{}\n{}\n{}\n{}\n{}\n{}\n",
+        "{}{}\n{}\n{}\n{}\n{}\n{}\n{}\n",
         p.town.profile.encode(),
         p.town.master.encode(),
         p.town.master_built,
         p.town.descent.encode(),
         p.town.artifacts.encode(),
         p.town.hero.encode(),
-        p.town.academy.encode()
+        p.town.academy.encode(),
+        p.difficulty_progress.encode()
     );
     if let Some(path) = &p.profile_file
         && let Err(err) = super::save_to(path, &body)
@@ -149,11 +152,12 @@ fn start_full_game(p: &mut ArenaPlay) -> std::io::Result<()> {
             "нет каталога пользовательских данных",
         )
     })?;
-    let run = fresh_expedition(p.difficulty_choice);
+    let run = fresh_expedition(1);
     let dir = crate::save_slots::start(base, &checkpoint(&run))?;
     p.file = Some(dir.join(crate::save_slots::ARENA));
     p.profile_file = Some(dir.join(crate::save_slots::TOWN));
     p.town = Town::default();
+    p.difficulty_progress = DifficultyProgress::default();
     p.run = run;
     p.title_selected = 0;
     p.title_resumable = true;
@@ -166,13 +170,21 @@ fn start_full_game(p: &mut ArenaPlay) -> std::io::Result<()> {
     Ok(())
 }
 
+fn selector_progress(p: &ArenaPlay, scope: StartScope) -> DifficultyProgress {
+    if scope == StartScope::FullGame {
+        DifficultyProgress::default()
+    } else {
+        p.difficulty_progress
+    }
+}
+
 fn open_difficulty(p: &mut ArenaPlay, scope: StartScope) {
     p.difficulty_open = Some(scope);
     p.difficulty_confirm = false;
     p.difficulty_error = false;
-    if scope == StartScope::FullGame {
-        p.difficulty_choice = 1;
-    }
+    p.difficulty_choice = p
+        .difficulty_choice
+        .clamp(1, selector_progress(p, scope).highest_unlocked());
 }
 fn apply_town(p: &mut ArenaPlay, act: TownAction) {
     match act {
@@ -197,7 +209,12 @@ fn apply_town(p: &mut ArenaPlay, act: TownAction) {
                 return;
             }
         }
-        TownAction::New => p.run = fresh_expedition(p.difficulty_choice),
+        TownAction::New => {
+            if !p.difficulty_progress.unlocked(p.difficulty_choice) {
+                return;
+            }
+            p.run = fresh_expedition(p.difficulty_choice);
+        }
         TownAction::Contract(index) => {
             if let Some(r) = Run::from_contract(index) {
                 p.run = r;
@@ -331,6 +348,10 @@ fn reward_after_tick(p: &mut ArenaPlay, before: Mode) -> bool {
         .town
         .hero
         .award_campaign(depth, p.run.route == 1, p.run.layout.boss);
+    let difficulty_clear = p.run.mode == Mode::Won
+        && p.run.is_campaign()
+        && depth == sparkshaft::delve_layout::ROOM_COUNT
+        && p.difficulty_progress.record_clear(p.run.difficulty);
     let finale = p.run.mode == Mode::Won && p.town.descent.unlock();
     let catchup = p.town.hero.recognize_completion(
         p.town.descent.unlocked,
@@ -346,7 +367,7 @@ fn reward_after_tick(p: &mut ArenaPlay, before: Mode) -> bool {
     if tokens || relic {
         p.cues.push("town-buy");
     }
-    tokens || relic || finale || artifact || xp || catchup
+    tokens || relic || finale || artifact || xp || catchup || difficulty_clear
 }
 
 fn save_field(p: &ArenaPlay) {
@@ -847,6 +868,7 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         .as_ref()
         .map(|p| p.with_file_name(crate::save_slots::TOWN));
     let mut town = Town::default();
+    let mut difficulty_progress = DifficultyProgress::default();
     if let Some(body) = profile_file
         .as_deref()
         .and_then(|path| std::fs::read_to_string(path).ok())
@@ -900,6 +922,14 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         {
             town.academy = a;
         }
+        difficulty_progress = match lines.next() {
+            Some(line) => DifficultyProgress::decode(line).unwrap_or_default(),
+            None => DifficultyProgress::from_legacy_finale(
+                town.profile.plot_depth() == sparkshaft::delve_layout::ROOM_COUNT
+                    || town.descent.unlocked
+                    || town.descent.best > 0,
+            ),
+        };
     }
     town.hero.recognize_completion(
         town.descent.unlocked,
@@ -933,6 +963,7 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         payout: false,
         title_resumable,
         title_selected: 0,
+        difficulty_progress,
         difficulty_choice: 1,
         difficulty_open: None,
         difficulty_error: false,
@@ -1153,6 +1184,7 @@ fn update(
         return;
     }
     if let Some(scope) = p.difficulty_open {
+        let progress = selector_progress(&p, scope);
         if keys.just_pressed(Escape) {
             p.difficulty_open = None;
             p.difficulty_error = false;
@@ -1162,7 +1194,9 @@ fn update(
         let d = keys.any_just_pressed([ArrowRight, ArrowDown, KeyD, KeyS]) as i16
             - keys.any_just_pressed([ArrowLeft, ArrowUp, KeyA, KeyW]) as i16;
         if d != 0 {
-            p.difficulty_choice = (i16::from(p.difficulty_choice) + d).clamp(1, 9) as u8;
+            p.difficulty_choice = (i16::from(p.difficulty_choice) + d)
+                .clamp(1, i16::from(progress.highest_unlocked()))
+                as u8;
             p.difficulty_confirm = false;
         }
         if let Some(n) = [
@@ -1171,10 +1205,13 @@ fn update(
         .into_iter()
         .position(|k| keys.just_pressed(k))
         {
-            p.difficulty_choice = (n + 1) as u8;
+            let tier = (n + 1) as u8;
+            if progress.unlocked(tier) {
+                p.difficulty_choice = tier;
+            }
             p.difficulty_confirm = false;
         }
-        if enter {
+        if enter && progress.unlocked(p.difficulty_choice) {
             p.difficulty_error = false;
             if !p.difficulty_confirm
                 && (scope == StartScope::FullGame
