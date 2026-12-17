@@ -129,11 +129,19 @@ enum Form {
     Scissor,
     Foundry,
     Crown,
+    Reverser,
+    Elbow,
+    RatchetRail,
+    CandleCup,
+    SlabDriver,
+    SplitCrest,
+    EdgeGuide,
+    CanvasWing,
 }
 
 #[derive(Clone, Copy)]
 struct Spec(Form, u32, u32, u32);
-const SPECS: [Spec; 30] = [
+const SPECS: [Spec; 38] = [
     Spec(Form::Relay, 0xae663a, 0xf2bb72, 0xf9df9e),
     Spec(Form::Fan, 0x885795, 0xd899ce, 0xfcb8dc),
     Spec(Form::Drill, 0x8e744e, 0xe0b778, 0xa9d9cf),
@@ -164,6 +172,14 @@ const SPECS: [Spec; 30] = [
     Spec(Form::Foundry, 0x7d5969, 0xbb8b9b, 0xffcede),
     Spec(Form::Halo, 0xa25548, 0xe48c70, 0xffddaa),
     Spec(Form::Crown, 0x655275, 0xbd91ca, 0xffbde7),
+    Spec(Form::Reverser, 0x754b68, 0xcf9cbb, 0xfae2f6),
+    Spec(Form::Elbow, 0x556a45, 0xb7ca82, 0xe8f8b5),
+    Spec(Form::RatchetRail, 0x866140, 0xce9f61, 0xf4d06f),
+    Spec(Form::CandleCup, 0x66536e, 0xa093ae, 0xffa680),
+    Spec(Form::SlabDriver, 0x77574e, 0xc28666, 0xffd0a3),
+    Spec(Form::SplitCrest, 0x476477, 0x9bc6cb, 0xbff5f2),
+    Spec(Form::EdgeGuide, 0x4d7269, 0x7dbeb0, 0xbef5e2),
+    Spec(Form::CanvasWing, 0x88634d, 0xc49772, 0xe9ddbc),
 ];
 
 fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
@@ -407,6 +423,78 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
             s.spindle(22, 1, 6, base, lamp);
             barrel(&mut s, 25, 0, 4, 4);
         }
+        Reverser => {
+            s.line(4, -5, 23, -5, 4, INK);
+            s.line(5, 5, 22, 5, 4, INK);
+            s.line(7, -4, 22, -4, 1, hi);
+            s.line(7, 6, 22, 6, 1, hi);
+            s.spindle(12, 1, 7, base, lamp);
+            s.disc(24, 1, 5, STEEL);
+            s.disc(24, 1, 3, INK);
+            s.box_at(25, 0, 2, 2, lamp);
+        }
+        Elbow => {
+            s.plate(9, -5, 8, 10, base, hi);
+            s.line(14, -3, 19, -7, 5, INK);
+            s.line(16, -2, 21, -6, 3, hi);
+            s.plate(18, -8, 11, 7, base, hi);
+            s.plate(19, 3, 5, 4, STEEL, EDGE);
+            s.box_at(26, -5, 3, 2, lamp);
+        }
+        RatchetRail => {
+            s.plate(10, -4, 17, 8, base, hi);
+            for (x, height) in [(10, 3), (14, 4), (18, 5), (22, 6)] {
+                s.plate(x, -4 - height, 3, height + 1, STEEL, lamp);
+                s.micro(x * Q + 1, 13, 2, 7, tint(base, INK));
+            }
+            s.line(10, 6, 24, 2, 2, hi);
+        }
+        CandleCup => {
+            s.plate(9, 2, 13, 5, base, hi);
+            s.box_at(10, -7, 12, 8, 0x443442);
+            s.plate(11, -6, 10, 8, 0x8b5250, hi);
+            s.line(16, -1, 17, -5, 2, lamp);
+            s.box_at(12, -9, 8, 2, STEEL);
+            s.plate(23, -1, 5, 4, STEEL, EDGE);
+            s.micro(15 * Q, -31, 9, 3, BOLT);
+        }
+        SlabDriver => {
+            s.plate(9, -6, 11, 12, base, hi);
+            s.plate(18, -9, 10, 18, STEEL, EDGE);
+            s.plate(23, -8, 5, 16, base, hi);
+            s.micro(25 * Q, -24, 3, 47, lamp);
+            for y in [-5, -1, 3] {
+                s.box_at(20, y, 2, 1, INK);
+            }
+        }
+        SplitCrest => {
+            s.spindle(14, 0, 5, base, lamp);
+            s.line(15, -2, 25, -7, 4, INK);
+            s.line(15, 2, 25, 5, 4, INK);
+            s.line(17, -1, 26, -6, 2, hi);
+            s.line(17, 3, 26, 6, 2, hi);
+            s.plate(25, -8, 4, 3, STEEL, lamp);
+            s.plate(25, 5, 4, 3, STEEL, lamp);
+        }
+        EdgeGuide => {
+            s.plate(8, -4, 9, 7, base, hi);
+            s.plate(15, -2, 14, 4, STEEL, EDGE);
+            s.plate(8, 3, 15, 4, base, hi);
+            s.line(19, 6, 27, 4, 2, lamp);
+            s.plate(16, -7, 4, 4, STEEL, EDGE);
+            s.micro(23 * Q, -1, 16, 2, lamp);
+        }
+        CanvasWing => {
+            s.plate(9, -3, 14, 8, base, hi);
+            s.line(9, -3, 24, -9, 5, INK);
+            s.line(11, -3, 24, -8, 3, hi);
+            s.line(9, 3, 24, 8, 4, INK);
+            s.line(12, 4, 24, 8, 2, hi);
+            for (x, y) in [(14, -5), (18, -6), (21, -7)] {
+                s.box_at(x, y, 1, 3, lamp);
+            }
+            s.plate(22, -1, 6, 4, STEEL, EDGE);
+        }
     }
     s.micro(0, -5, 23, 8, 0x202838);
     s.micro(1, -5, 21, 1, tint(hi, BOLT));
@@ -512,7 +600,7 @@ mod tests {
             assert!(alpha.iter().filter(|&&b| b).count() > 150);
             assert!(ids.insert(alpha), "duplicate silhouette #{id}");
         }
-        assert_eq!(ids.len(), 30);
+        assert_eq!(ids.len(), SPECS.len());
     }
     #[test]
     fn native_parts_have_quarter_pixel_detail_and_distinct_silhouettes() {
@@ -539,7 +627,7 @@ mod tests {
 
     #[test]
     fn each_relic_uses_the_same_own_socket_on_every_model() {
-        for id in 0..30 {
+        for id in 0..SPECS.len() {
             for (bit, x, y, c) in [
                 (1, 4, -7, 0xe0fefa),
                 (2, 10, 6, 0xf8caff),

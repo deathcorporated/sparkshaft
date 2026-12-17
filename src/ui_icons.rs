@@ -113,7 +113,7 @@ const ARTIFACTS: [Glyph; 6] = [
         b"..#..#.", b".##.##.", b".#..#..", b".#..#..", b".##.##.", b".##.##.", b".##.##."
     ),
 ];
-const GUNS: [Glyph; 30] = [
+const GUNS: [Glyph; 38] = [
     // 0–2: impulse, fan, drill.
     art!(
         b"..##...", b".###...", b".######", b"#####..", b".##....", b".#.....", b"##....."
@@ -209,6 +209,31 @@ const GUNS: [Glyph; 30] = [
     ),
     art!(
         b"..#.#.#", b"..#####", b"###.#.#", b"#######", b".##.#.#", b"##..###", b"..#.#.#"
+    ),
+    // 30–37: reverser, elbow, ratchet, candle, slab, split crest, guide, sail.
+    art!(
+        b".#####.", b".#..##.", b"###..##", b"###..##", b".#..##.", b".#####.", b"......."
+    ),
+    art!(
+        b"....###", b"...####", b"...##..", b"######.", b"###.#..", b".##.#..", b"......."
+    ),
+    art!(
+        b"...#.#.", b"..#####", b".###.##", b"#######", b"###..##", b".......", b"......."
+    ),
+    art!(
+        b"....#..", b"...###.", b"...#.#.", b"##.#.##", b"#######", b".####..", b"......."
+    ),
+    art!(
+        b".....##", b"....###", b"...####", b"#######", b"...####", b"....###", b".....##"
+    ),
+    art!(
+        b"......#", b"....###", b"..###..", b"####...", b"..###..", b"....###", b"......#"
+    ),
+    art!(
+        b"...##..", b"...#...", b"..#####", b"######.", b"###...#", b".######", b"......."
+    ),
+    art!(
+        b".....##", b"...####", b"..###..", b"#####..", b"..###..", b"...####", b".....##"
     ),
 ];
 const COIN: Glyph = art!(
@@ -393,10 +418,10 @@ fn native(out: &mut [u8], rows: Glyph, hue: [u8; 3], x: i32, y: i32, scale: i32,
 mod tests {
     use super::*;
     #[test]
-    fn fifty_three_icons_have_distinct_monochrome_glyphs() {
+    fn icons_have_distinct_monochrome_glyphs() {
         let all: Vec<_> = (0..5)
             .map(Icon::Spell)
-            .chain((0..30).map(Icon::Gun))
+            .chain((0..GUNS.len()).map(Icon::Gun))
             .chain((0..7).map(Icon::Relic))
             .chain((0..6).map(Icon::Artifact))
             .chain([
@@ -414,7 +439,7 @@ mod tests {
             assert!(old.is_none(), "shape collision: {old:?} and {icon:?}");
             assert!(g.iter().map(|r| r.count_ones()).sum::<u32>() >= 12);
         }
-        assert_eq!(used.len(), 53);
+        assert_eq!(used.len(), 23 + GUNS.len());
     }
 
     #[test]
@@ -498,7 +523,7 @@ mod color_tests {
         let mut seen = BTreeSet::new();
         for icon in [Icon::Blueprint, Icon::UpgradeKit, Icon::Supplies]
             .into_iter()
-            .chain((0..30).map(Icon::Gun))
+            .chain((0..GUNS.len()).map(Icon::Gun))
         {
             out.fill(0);
             draw(&mut out, icon, 10, 10, 4, false);
