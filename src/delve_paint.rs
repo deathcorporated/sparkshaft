@@ -305,38 +305,9 @@ fn cover(c: &mut Canvas<'_>, r: &Rect, zone: usize, n: usize) {
     }
 }
 fn miner(c: &mut Canvas<'_>, x: i32, y: i32, aim: (f32, f32), tick: u32, dash: bool, inv: bool) {
-    c.r(x - 6, y + 5, 12, 3, 0x1b1721);
-    let coat = if inv && tick % 8 < 4 { ICE } else { 0xdb5a57 };
-    let step = ((tick / 7) % 3) as i32 - 1;
-    c.r(x - 6, y - 5, 12, 10, INK);
-    c.r(x - 5, y - 3, 10, 7, coat);
-    c.r(x - 5, y - 3, 2, 6, 0xffad6e);
-    c.r(x + 3, y - 1, 2, 4, 0x833e55);
-    c.r(x - 5, y + 4 - step, 4, 4, INK);
-    c.r(x + 1, y + 4 + step, 4, 4, INK);
-    c.r(x - 4, y + 4 - step, 2, 2, 0xc78665);
-    c.r(x + 2, y + 4 + step, 2, 2, 0xc78665);
-    c.r(x - 5, y - 10, 10, 7, INK);
-    c.r(x - 4, y - 10, 8, 2, 0xffbd72);
-    c.r(x - 4, y - 8, 8, 4, 0x9c6267);
-    c.r(x - 2, y - 8, 5, 2, ICE);
-    c.p(x + 1, y - 9, PAPER);
-    let (a, b) = ((aim.0 * 8.0) as i32, (aim.1 * 8.0) as i32);
-    c.line((x + a / 2, y + b / 2 - 2), (x + a, y + b - 2), INK, false);
-    c.line(
-        (x + a / 2, y + b / 2 - 3),
-        (x + a, y + b - 3),
-        0xaebda8,
-        false,
-    );
-    c.p(x + a, y + b - 3, ICE);
-    if dash {
-        c.circle(x, y, 10, ICE, true);
-        for i in [3, 6, 10] {
-            c.p(x - a * i / 5, y - b * i / 5 + 2, ICE);
-        }
-    }
+    crate::hi_actors::hero(c.0, x, y, aim, tick, dash, inv, false);
 }
+
 fn enemy(
     c: &mut Canvas<'_>,
     x: i32,
@@ -347,64 +318,19 @@ fn enemy(
     marked: bool,
     t: u32,
 ) {
-    let boss = kind >= 4;
-    let w = if boss { 14 } else { 8 };
-    let b = ((t / 8 + kind as u32) % 3 == 1) as i32;
-    let a = match kind {
-        0 => 0xd76365,
-        1 => 0x7d9ecc,
-        2 => 0xc18bbc,
-        3 => 0xa2ad7c,
-        _ => 0xc65b82,
-    };
-    let a = if flash {
-        RED
-    } else if weak {
-        GOLD
-    } else {
-        a
-    };
-    c.r(x - w, y + 4, w * 2, 4, INK);
-    c.r(x - w, y - 5 + b, w * 2, 10, INK);
-    c.r(x - w + 2, y - 7 + b, w * 2 - 4, 12, INK);
-    c.r(x - w + 2, y - 4 + b, w * 2 - 4, 8, a);
-    c.r(x - w + 4, y - 6 + b, w * 2 - 8, 10, a);
-    c.r(x - w + 3, y - 4 + b, w * 2 - 6, 1, mix(a, PAPER, 2, 5));
-    c.r(x - w + 3, y + 2 + b, w * 2 - 6, 2, mix(a, INK, 2, 3));
-    c.r(x - 4, y - 3 + b, 8, 4, 0x3c2334);
-    c.r(x - 3, y - 2 + b, 2, 2, if marked { ICE } else { PAPER });
-    c.r(x + 2, y - 2 + b, 2, 2, if marked { ICE } else { PAPER });
-    match kind {
-        0 => {
-            c.r(x - w + 1, y + 1, 2, 4, a);
-            c.r(x + w - 3, y + 1, 2, 4, a);
-        }
-        1 => {
-            for v in [x - w - 2, x + w - 2] {
-                c.r(v, y - 1, 4, 3, a);
-                c.p(v + 1, y, GOLD);
-            }
-        }
-        2 => {
-            c.r(x - 3, y - 9 + b, 1, 5, a);
-            c.r(x + 3, y - 9 + b, 1, 5, a);
-        }
-        3 => {
-            c.r(x - w - 2, y - 5, 2, 12, a);
-            c.r(x + w, y - 5, 2, 12, a);
-        }
-        _ => {
-            for v in [x - w + 2, x + w - 5] {
-                c.r(v, y - 12, 3, 15, a);
-                c.r(v, y - 12, 2, 3, GOLD);
-            }
-            c.r(x - 4, y - 8, 8, 2, ICE);
-        }
-    }
-    if marked {
-        c.circle(x, y, w + 3, ICE, true);
-    }
+    crate::bestiary_paint::draw(
+        c.0,
+        kind,
+        x,
+        y,
+        t,
+        false,
+        if flash { 5 } else { 0 },
+        if weak { 5 } else { 0 },
+        marked,
+    );
 }
+
 fn hud(c: &mut Canvas<'_>, r: &Run) {
     c.r(0, 0, W, 45, INK);
     c.r(0, 44, W, 1, 0x684958);

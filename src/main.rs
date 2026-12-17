@@ -11,6 +11,7 @@ mod forge_visual;
 mod grimoire_paint;
 mod hi_canvas;
 mod gun_texture;
+mod hi_actors;
 mod options_paint;
 mod paint;
 mod pixel;
