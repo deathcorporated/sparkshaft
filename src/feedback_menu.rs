@@ -91,7 +91,14 @@ pub fn title(out: &mut [u8], selected: usize, resumable: bool) {
     c.label(109, 191, "↑↓: ВЫБОР    ENTER: ОТКРЫТЬ", 1, MUTE);
 }
 
-pub fn difficulty(out: &mut [u8], selected: u8, will_replace: bool, confirm: bool) {
+pub fn difficulty(
+    out: &mut [u8],
+    selected: u8,
+    will_replace: bool,
+    confirm: bool,
+    full: bool,
+    failed: bool,
+) {
     if out.len() < W * H * 4 {
         return;
     }
@@ -130,7 +137,36 @@ pub fn difficulty(out: &mut [u8], selected: u8, will_replace: bool, confirm: boo
     }
     c.rect(35, 154, 314, 1, BRASS);
 
-    if confirm && will_replace {
+    if failed {
+        c.label(35, 162, "НЕ УДАЛОСЬ НАЧАТЬ НОВУЮ ИГРУ", 1, GOLD);
+        c.label(
+            35,
+            174,
+            "ПРОГРЕСС НЕ ИЗМЕНЁН. ПРОВЕРЬ МЕСТО И ДОСТУП",
+            1,
+            PAPER,
+        );
+        c.label(35, 185, "ENTER: ПОВТОРИТЬ   ESC: НАЗАД", 1, ICE);
+    } else if full && confirm {
+        c.label(
+            35,
+            162,
+            "НАЧАТЬ С НУЛЯ? ВЕСЬ ИГРОВОЙ ПРОГРЕСС СБРОСИТСЯ",
+            1,
+            GOLD,
+        );
+        c.label(
+            35,
+            174,
+            "ГЕРОЙ, ПОСЁЛОК И КЛАССИКА. НАСТРОЙКИ ОСТАНУТСЯ.",
+            1,
+            PAPER,
+        );
+        c.label(35, 185, "ENTER: СБРОСИТЬ ПРОГРЕСС   ESC: ОТМЕНА", 1, ICE);
+    } else if full {
+        c.label(35, 163, "НОВАЯ ИГРА: ВСЁ С НУЛЯ", 1, GOLD);
+        c.label(35, 185, "←→: ВЫБОР   ENTER: ДАЛЕЕ   ESC: НАЗАД", 1, ICE);
+    } else if confirm && will_replace {
         c.label(35, 163, "ЗАМЕНИТЬ ТЕКУЩУЮ ВЫЛАЗКУ?", 1, GOLD);
         c.label(35, 174, "ПОСЁЛОК И ПРОГРЕСС ГЕРОЯ СОХРАНЯТСЯ", 1, PAPER);
         c.label(35, 185, "ENTER: ПОДТВЕРДИТЬ   ESC: НАЗАД", 1, ICE);
@@ -161,9 +197,9 @@ mod tests {
         let mut novice = backdrop.clone();
         let mut expert = backdrop.clone();
         let mut warning = backdrop.clone();
-        difficulty(&mut novice, 1, false, false);
-        difficulty(&mut expert, 9, false, false);
-        difficulty(&mut warning, 9, true, true);
+        difficulty(&mut novice, 1, false, false, false, false);
+        difficulty(&mut expert, 9, false, false, false, false);
+        difficulty(&mut warning, 9, true, true, false, false);
         assert_ne!(novice, expert);
         assert_ne!(expert, warning);
         assert_eq!(&warning[..4], &backdrop[..4]);

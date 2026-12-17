@@ -13,6 +13,7 @@ mod gun_texture;
 mod options_paint;
 mod paint;
 mod pixel;
+mod save_slots;
 mod steam_chrome;
 mod town_paint;
 mod town_runtime;
@@ -52,7 +53,7 @@ struct Screen {
     target: Option<Handle<Image>>,
 }
 
-fn save_path() -> Option<PathBuf> {
+fn data_root() -> Option<PathBuf> {
     let dir = std::env::var_os("XDG_DATA_HOME")
         .filter(|p| !p.is_empty())
         .map(PathBuf::from)
@@ -61,7 +62,7 @@ fn save_path() -> Option<PathBuf> {
                 .filter(|p| !p.is_empty())
                 .map(|p| PathBuf::from(p).join(".local/share"))
         })?;
-    Some(dir.join("sparkshaft/checkpoint-v2.txt"))
+    Some(dir.join("sparkshaft"))
 }
 fn save_to(path: &std::path::Path, s: &str) -> std::io::Result<()> {
     use std::{fs, io::Write};
@@ -79,6 +80,31 @@ fn save_to(path: &std::path::Path, s: &str) -> std::io::Result<()> {
         let _ = fs::remove_file(tmp);
     }
     ok
+}
+fn load_classic(
+    base: Option<&std::path::Path>,
+) -> std::io::Result<(Option<PathBuf>, Option<Save>, Profile)> {
+    let path = base
+        .map(save_slots::active)
+        .transpose()?
+        .map(|d| d.join(save_slots::CLASSIC));
+    let save = path.as_ref().and_then(|p| {
+        let src = match std::fs::read_to_string(p) {
+            Ok(raw) => Some(raw),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                std::fs::read_to_string(p.with_file_name("checkpoint-v1.txt")).ok()
+            }
+            _ => None,
+        };
+        src.and_then(|s| Save::decode(&s))
+    });
+    let profile_path = path.as_ref().map(|p| p.with_file_name("profile-v1.txt"));
+    let profile = profile_path
+        .as_ref()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| Profile::decode(&s))
+        .unwrap_or_default();
+    Ok((path, save, profile))
 }
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -102,23 +128,12 @@ fn main() {
     let assets = candidate
         .filter(|p| p.join("audio").is_dir())
         .unwrap_or_else(|| wd.join("assets"));
-    let path = if smoke { None } else { save_path() };
-    let save = path.as_ref().and_then(|p| {
-        let src = match std::fs::read_to_string(p) {
-            Ok(raw) => Some(raw),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                std::fs::read_to_string(p.with_file_name("checkpoint-v1.txt")).ok()
-            }
-            _ => None,
-        };
-        src.and_then(|s| Save::decode(&s))
+    let base = data_root().filter(|_| !smoke);
+    let (path, save, profile) = load_classic(base.as_deref()).unwrap_or_else(|e| {
+        eprintln!("Не удалось прочитать активный профиль: {e}");
+        std::process::exit(1);
     });
     let profile_path = path.as_ref().map(|p| p.with_file_name("profile-v1.txt"));
-    let profile = profile_path
-        .as_ref()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|s| Profile::decode(&s))
-        .unwrap_or_default();
     let mut game = Game::new(save);
     game.import_profile(profile);
     let plugins = DefaultPlugins

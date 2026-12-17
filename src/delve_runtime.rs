@@ -26,8 +26,15 @@ use sparkshaft::{
 use std::path::PathBuf;
 use std::time::Duration;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StartScope {
+    FullGame,
+    Expedition,
+}
+
 #[derive(Resource)]
 struct ArenaPlay {
+    data_root: Option<PathBuf>,
     run: Run,
     file: Option<PathBuf>,
     profile_file: Option<PathBuf>,
@@ -37,7 +44,8 @@ struct ArenaPlay {
     title_selected: usize,
     title_resumable: bool,
     difficulty_choice: u8,
-    difficulty_open: bool,
+    difficulty_open: Option<StartScope>,
+    difficulty_error: bool,
     difficulty_confirm: bool,
     bag_open: bool,
     bag_choice: usize,
@@ -111,6 +119,53 @@ fn save_town(p: &mut ArenaPlay) {
         warn!("Could not save town profile: {err}");
     }
 }
+fn fresh_expedition(difficulty: u8) -> Run {
+    let mut run = Run::new();
+    run.difficulty = difficulty.clamp(1, 9);
+    run.run_seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos() as u64
+        | 1;
+    run.step(Input {
+        confirm: true,
+        ..default()
+    });
+    run
+}
+
+fn start_full_game(p: &mut ArenaPlay) -> std::io::Result<()> {
+    let base = p.data_root.as_ref().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "нет каталога пользовательских данных",
+        )
+    })?;
+    let run = fresh_expedition(p.difficulty_choice);
+    let dir = crate::save_slots::start(base, &checkpoint(&run))?;
+    p.file = Some(dir.join(crate::save_slots::ARENA));
+    p.profile_file = Some(dir.join(crate::save_slots::TOWN));
+    p.town = Town::default();
+    p.run = run;
+    p.title_selected = 0;
+    p.title_resumable = true;
+    p.town.resumable = true;
+    p.home_pulse = TownKeys::default();
+    p.bag_open = false;
+    p.bag_choice = 0;
+    p.bag_notice = None;
+    enter_run(p, TownAction::New, false);
+    Ok(())
+}
+
+fn open_difficulty(p: &mut ArenaPlay, scope: StartScope) {
+    p.difficulty_open = Some(scope);
+    p.difficulty_confirm = false;
+    p.difficulty_error = false;
+    if scope == StartScope::FullGame {
+        p.difficulty_choice = 1;
+    }
+}
 fn apply_town(p: &mut ArenaPlay, act: TownAction) {
     match act {
         TownAction::None => return,
@@ -134,19 +189,7 @@ fn apply_town(p: &mut ArenaPlay, act: TownAction) {
                 return;
             }
         }
-        TownAction::New => {
-            p.run = Run::new();
-            p.run.difficulty = p.difficulty_choice.clamp(1, 9);
-            p.run.run_seed = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos() as u64
-                | 1;
-            p.run.step(Input {
-                confirm: true,
-                ..default()
-            });
-        }
+        TownAction::New => p.run = fresh_expedition(p.difficulty_choice),
         TownAction::Contract(index) => {
             if let Some(r) = Run::from_contract(index) {
                 p.run = r;
@@ -184,6 +227,10 @@ fn apply_town(p: &mut ArenaPlay, act: TownAction) {
             p.run = Run::from_endless();
         }
     }
+    enter_run(p, act, true);
+}
+
+fn enter_run(p: &mut ArenaPlay, act: TownAction, write_checkpoint: bool) {
     p.home = false;
     p.payout = false;
     p.pulse = Input::default();
@@ -197,7 +244,8 @@ fn apply_town(p: &mut ArenaPlay, act: TownAction) {
             p.run.hp = p.run.max_hp();
             p.run.entry_hp = p.run.hp;
         }
-        if act == TownAction::New
+        if write_checkpoint
+            && act == TownAction::New
             && let Some(file) = &p.file
             && let Err(err) = super::save_to(file, &checkpoint(&p.run))
         {
@@ -627,13 +675,7 @@ fn settings_update(
     }
 }
 
-pub fn run(args: &[String]) {
-    if args.iter().any(|a| a == "--help") {
-        println!(
-            "Искрошахта · Подземные узлы\nWASD движение | стрелки прицел | J огонь с автоприцелом | Space рывок | Tab/R оружие | Q E 1 2 3 способности\nEnter в город | F говорить / верстак | V аптечка | H домой из паузы | M звук\n--classic: платформенный режим 0.2 | --arena-render-smoke / --town-render-smoke / --descent-render-smoke: автопрогон"
-        );
-        return;
-    }
+fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<ArenaPlay> {
     let town_smoke = args.iter().any(|a| a == "--town-render-smoke");
     let descent_smoke = args.iter().any(|a| a == "--descent-render-smoke");
     let grimoire_smoke = args.iter().any(|a| a == "--grimoire-render-smoke");
@@ -645,14 +687,15 @@ pub fn run(args: &[String]) {
         || descent_smoke
         || grimoire_smoke
         || args.iter().any(|a| a == "--arena-render-smoke");
-    let file = if smoke {
-        None
-    } else {
-        super::save_path().map(|p| p.with_file_name("arena-checkpoint-v4.txt"))
-    };
+    let data_root = data_root.filter(|_| !smoke);
+    let file = data_root
+        .as_deref()
+        .map(crate::save_slots::active)
+        .transpose()?
+        .map(|dir| dir.join(crate::save_slots::ARENA));
     let profile_file = file
         .as_ref()
-        .map(|p| p.with_file_name("town-profile-v1.txt"));
+        .map(|p| p.with_file_name(crate::save_slots::TOWN));
     let mut town = Town::default();
     if let Some(body) = profile_file
         .as_deref()
@@ -713,12 +756,65 @@ pub fn run(args: &[String]) {
         town.profile.completed.count_ones(),
         false,
     );
-    let settings_file = file.as_ref().map(|p| p.with_file_name("options-v1.txt"));
+    let settings_file = data_root.as_ref().map(|p| p.join("options-v1.txt"));
     let options = settings_file
         .as_ref()
         .and_then(|path| std::fs::read_to_string(path).ok())
         .and_then(|s| sparkshaft::options::Options::decode(s.trim_end_matches(['\r', '\n'])))
         .unwrap_or_default();
+    let title_resumable = file.as_deref().and_then(resume_checkpoint).is_some();
+    Ok(ArenaPlay {
+        data_root,
+        run: Run::new(),
+        file,
+        profile_file,
+        town,
+        home: town_smoke || grimoire_smoke,
+        options,
+        settings_file,
+        settings_open: false,
+        settings_selected: 0,
+        grimoire_smoke,
+        aim_smoke,
+        feedback_smoke,
+        home_pulse: TownKeys::default(),
+        payout: false,
+        title_resumable,
+        title_selected: 0,
+        difficulty_choice: 1,
+        difficulty_open: None,
+        difficulty_error: false,
+        difficulty_confirm: false,
+        bag_open: false,
+        bag_choice: 0,
+        bag_notice: None,
+        town_smoke,
+        descent_smoke,
+        smoke,
+        stage: 0,
+        hold: 0,
+        frame: 0,
+        shot: None,
+        cues: Vec::new(),
+        muted: false,
+        lag: 0.,
+        pulse: Input::default(),
+    })
+}
+
+pub fn run(args: &[String]) {
+    if args.iter().any(|a| a == "--help") {
+        println!(
+            "Искрошахта · Подземные узлы\nWASD движение | стрелки прицел | J огонь с автоприцелом | Space рывок | Tab/R оружие | Q E 1 2 3 способности\nEnter в город | F говорить / верстак | V аптечка | H домой из паузы | M звук\n--classic: платформенный режим 0.2 | --arena-render-smoke / --town-render-smoke / --descent-render-smoke: автопрогон"
+        );
+        return;
+    }
+    let play = load_play(args, super::data_root()).unwrap_or_else(|e| {
+        eprintln!("Не удалось прочитать активный профиль: {e}");
+        std::process::exit(1);
+    });
+    let smoke = play.smoke;
+    let options = play.options;
     let assets = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.join("assets")))
@@ -758,44 +854,9 @@ pub fn run(args: &[String]) {
     } else {
         app.add_plugins(plugins);
     }
-    let title_resumable = file.as_deref().and_then(resume_checkpoint).is_some();
-    app.insert_resource(ArenaPlay {
-        run: Run::new(),
-        file,
-        profile_file,
-        town,
-        home: town_smoke || grimoire_smoke,
-        options,
-        settings_file,
-        settings_open: false,
-        settings_selected: 0,
-        grimoire_smoke,
-        aim_smoke,
-        feedback_smoke,
-        home_pulse: TownKeys::default(),
-        payout: false,
-        title_resumable,
-        title_selected: 0,
-        difficulty_choice: 1,
-        difficulty_open: false,
-        difficulty_confirm: false,
-        bag_open: false,
-        bag_choice: 0,
-        bag_notice: None,
-        town_smoke,
-        descent_smoke,
-        smoke,
-        stage: 0,
-        hold: 0,
-        frame: 0,
-        shot: None,
-        cues: Vec::new(),
-        muted: false,
-        lag: 0.,
-        pulse: Input::default(),
-    })
-    .add_systems(Startup, setup)
-    .add_systems(Update, (update, compose).chain());
+    app.insert_resource(play)
+        .add_systems(Startup, setup)
+        .add_systems(Update, (update, compose).chain());
     #[cfg(feature = "sound")]
     app.add_systems(Update, sound.after(update));
     app.run();
@@ -879,9 +940,10 @@ fn update(
         settings_update(q, &keys, &mut windows);
         return;
     }
-    if p.difficulty_open {
+    if let Some(scope) = p.difficulty_open {
         if keys.just_pressed(Escape) {
-            p.difficulty_open = false;
+            p.difficulty_open = None;
+            p.difficulty_error = false;
             p.difficulty_confirm = false;
             return;
         }
@@ -901,12 +963,25 @@ fn update(
             p.difficulty_confirm = false;
         }
         if enter {
-            if p.file.as_deref().and_then(resume_checkpoint).is_some() && !p.difficulty_confirm {
+            p.difficulty_error = false;
+            if !p.difficulty_confirm
+                && (scope == StartScope::FullGame
+                    || p.file.as_deref().and_then(resume_checkpoint).is_some())
+            {
                 p.difficulty_confirm = true;
             } else {
-                p.difficulty_open = false;
                 p.difficulty_confirm = false;
-                apply_town(&mut p, TownAction::New);
+                if scope == StartScope::FullGame {
+                    if let Err(e) = start_full_game(&mut p) {
+                        warn!("Could not start a fresh profile: {e}");
+                        p.difficulty_error = true;
+                        p.difficulty_confirm = true;
+                        return;
+                    }
+                } else {
+                    apply_town(&mut p, TownAction::New);
+                }
+                p.difficulty_open = None;
             }
         }
         return;
@@ -993,8 +1068,7 @@ fn update(
             k.dy = movement([ArrowDown, KeyS], [ArrowUp, KeyW]);
             let act = p.town.step(k);
             if act == TownAction::New {
-                p.difficulty_open = true;
-                p.difficulty_confirm = false;
+                open_difficulty(&mut p, StartScope::Expedition);
                 return;
             }
             apply_town(&mut p, act);
@@ -1023,7 +1097,7 @@ fn update(
             p.title_selected = (p.title_selected as i16 + nav).rem_euclid(4) as usize;
         }
         if keys.just_pressed(KeyN) {
-            p.difficulty_open = true;
+            open_difficulty(&mut p, StartScope::FullGame);
             return;
         }
         if enter {
@@ -1035,10 +1109,7 @@ fn update(
                         home(&mut p, None);
                     }
                 }
-                1 => {
-                    p.difficulty_open = true;
-                    p.difficulty_confirm = false;
-                }
+                1 => open_difficulty(&mut p, StartScope::FullGame),
                 2 => p.settings_open = true,
                 _ => {
                     exit.write(AppExit::Success);
@@ -1408,12 +1479,12 @@ fn smoke_feedback(p: &mut ArenaPlay, exit: &mut MessageWriter<AppExit>) {
     }
     let shot = match p.stage {
         0 => {
-            p.difficulty_open = true;
+            p.difficulty_open = Some(StartScope::Expedition);
             p.difficulty_choice = 9;
             Some("spark-feedback-nine.png")
         }
         1 => {
-            p.difficulty_open = false;
+            p.difficulty_open = None;
             let seed = (1..1000)
                 .find(|&seed| {
                     let mut r = Run::new();
@@ -1991,12 +2062,14 @@ fn compose(
             Panel::Arena
         };
         if (!p.smoke || p.feedback_smoke) && !p.settings_open {
-            if p.difficulty_open {
+            if let Some(scope) = p.difficulty_open {
                 crate::feedback_menu::difficulty(
                     out,
                     p.difficulty_choice,
                     p.title_resumable,
                     p.difficulty_confirm,
+                    scope == StartScope::FullGame,
+                    p.difficulty_error,
                 );
             } else if p.bag_open {
                 crate::feedback_menu::bag(out, &p.run, p.bag_choice, p.bag_notice);
@@ -2175,3 +2248,7 @@ mod tests {
         assert!(decode_checkpoint("sparkshaft-v2 1 4 legacy").is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "new_game_tests.rs"]
+mod new_game_tests;
