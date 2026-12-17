@@ -1,0 +1,511 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Rebindable game-window keys. No globals or input capture outside Bevy's window.
+//! Esc, Enter and numpad Enter are fixed UI recovery keys.
+use bevy::prelude::{ButtonInput, KeyCode};
+use std::{
+    fmt, fs,
+    io::{self, Write},
+    path::Path,
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+pub const FILE_NAME: &str = "controls-v1.txt";
+const MAX_BYTES: u64 = 8192;
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub enum Context {
+    Global,
+    Fight,
+    Fork,
+    Bench,
+    Town,
+    Grimoire,
+    Artifacts,
+    Menu,
+    Title,
+    RunSummary,
+}
+
+impl Context {
+    fn overlaps(self, other: Self) -> bool {
+        use Context::*;
+        self == other
+            || self == Global
+            || other == Global
+            || matches!(
+                (self, other),
+                (
+                    Menu,
+                    Title | Town | Grimoire | Artifacts | Fork | Bench | RunSummary
+                ) | (
+                    Title | Town | Grimoire | Artifacts | Fork | Bench | RunSummary,
+                    Menu
+                )
+            )
+    }
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub enum Trigger {
+    Press,
+    Hold,
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub struct Binding {
+    pub primary: KeyCode,
+    pub secondary: Option<KeyCode>,
+}
+impl Binding {
+    pub fn label(self) -> String {
+        let primary = key_label(self.primary);
+        self.secondary.map_or_else(
+            || primary.to_owned(),
+            |key| format!("{primary} / {}", key_label(key)),
+        )
+    }
+}
+
+macro_rules! actions {
+    ($( $action:ident, $context:ident, $trigger:ident, $id:literal, $label:literal, $primary:ident, $secondary:expr; )+) => {
+        #[derive(Debug, Clone, Copy, Eq, PartialEq)]
+        #[repr(usize)]
+        pub enum Action { $($action,)+ }
+        impl Action {
+            pub const ALL: &'static [Self] = &[$(Self::$action,)+];
+            pub const fn id(self) -> &'static str { match self { $(Self::$action=>$id,)+ } }
+            pub const fn label(self) -> &'static str { match self { $(Self::$action=>$label,)+ } }
+            pub const fn trigger(self) -> Trigger { match self { $(Self::$action=>Trigger::$trigger,)+ } }
+            pub const fn context(self) -> Context { match self { $(Self::$action=>Context::$context,)+ } }
+            pub const fn default_binding(self) -> Binding {
+                match self { $(Self::$action=>Binding { primary: KeyCode::$primary, secondary:$secondary },)+ }
+            }
+        }
+    };
+}
+actions! {
+    MoveLeft, Fight, Hold, "move-left", "Движение влево", KeyA, None;
+    MoveRight, Fight, Hold, "move-right", "Движение вправо", KeyD, None;
+    MoveUp, Fight, Hold, "move-up", "Движение вверх", KeyW, None;
+    MoveDown, Fight, Hold, "move-down", "Движение вниз", KeyS, None;
+    AimLeft, Fight, Hold, "aim-left", "Прицел влево", ArrowLeft, None;
+    AimRight, Fight, Hold, "aim-right", "Прицел вправо", ArrowRight, None;
+    AimUp, Fight, Hold, "aim-up", "Прицел вверх", ArrowUp, None;
+    AimDown, Fight, Hold, "aim-down", "Прицел вниз", ArrowDown, None;
+    Fire, Fight, Hold, "fire", "Огонь", KeyJ, Some(KeyCode::KeyX);
+    Dodge, Fight, Press, "dodge", "Рывок", Space, Some(KeyCode::ShiftLeft);
+    Interact, Fight, Press, "interact", "Взаимодействие / пропуск награды", KeyF, None;
+    Tool, Fight, Press, "tool", "Инструмент / мех", KeyG, None;
+    Medkit, Fight, Press, "medkit", "Аптечка", KeyV, None;
+    SwitchWeapon, Fight, Press, "weapon-cycle", "Сменить оружие", Tab, Some(KeyCode::KeyR);
+    Spell1, Fight, Press, "spell-1", "Заклинание 1", KeyQ, None;
+    Spell2, Fight, Press, "spell-2", "Заклинание 2", KeyE, None;
+    Spell3, Fight, Press, "spell-3", "Заклинание 3", Digit1, None;
+    Spell4, Fight, Press, "spell-4", "Заклинание 4", Digit2, None;
+    Spell5, Fight, Press, "spell-5", "Заклинание 5", Digit3, None;
+    ForkEnter, Fork, Press, "fork-enter", "Войти в выбранную комнату", Space, None;
+    ForkScrap, Fork, Press, "fork-scrap", "Разобрать награду", KeyX, None;
+    ForkInteract, Fork, Press, "fork-interact", "Открыть тайник / верстак", KeyF, None;
+    BenchSwitch, Bench, Press, "bench-cycle", "Сменить оружие на верстаке", Tab, Some(KeyCode::KeyR);
+    TownTalk, Town, Press, "town-talk", "Говорить", KeyF, None;
+    TownTools, Town, Press, "town-tools", "Инструменты посёлка", KeyG, None;
+    TownMagic, Town, Press, "town-magic", "Гримуар", KeyB, None;
+    TownMagicClear, Grimoire, Press, "town-magic-clear", "Убрать чары со слота", KeyC, None;
+    ArtifactTab, Artifacts, Press, "town-artifact-tab", "Вкладка артефактов", Tab, None;
+    ArtifactRemove, Artifacts, Press, "town-artifact-remove", "Снять артефакт", KeyX, None;
+    ArtifactUpgrade, Artifacts, Press, "town-artifact-upgrade", "Улучшить артефакт", KeyU, None;
+    Bag, Global, Press, "bag", "Инвентарь", KeyI, None;
+    Settings, Global, Press, "settings", "Настройки", KeyO, Some(KeyCode::F10);
+    Guide, Global, Press, "guide", "Справочник", KeyK, None;
+    Hints, Global, Press, "hints", "Подсказки", KeyM, None;
+    MenuLeft, Menu, Press, "menu-left", "Меню: влево", ArrowLeft, Some(KeyCode::KeyA);
+    MenuRight, Menu, Press, "menu-right", "Меню: вправо", ArrowRight, Some(KeyCode::KeyD);
+    MenuUp, Menu, Press, "menu-up", "Меню: вверх", ArrowUp, Some(KeyCode::KeyW);
+    MenuDown, Menu, Press, "menu-down", "Меню: вниз", ArrowDown, Some(KeyCode::KeyS);
+    NewGame, Title, Press, "new-game", "Новая игра", KeyN, None;
+    ReturnTown, RunSummary, Press, "return-town", "Вернуться в посёлок", KeyH, None;
+    StartEndless, RunSummary, Press, "start-endless", "Начать бесконечный спуск", Digit3, None;
+}
+
+macro_rules! key_tokens {
+    ($($key:ident => $tag:literal,)+) => {
+        fn token(key:KeyCode) -> Option<&'static str> {
+            match key { $(KeyCode::$key=>Some($tag),)+ _=>None }
+        }
+        fn from_token(tag:&str) -> Option<KeyCode> {
+            match tag { $($tag=>Some(KeyCode::$key),)+ _=>None }
+        }
+    };
+}
+key_tokens! {
+    KeyA => "A",
+    KeyB => "B",
+    KeyC => "C",
+    KeyD => "D",
+    KeyE => "E",
+    KeyF => "F",
+    KeyG => "G",
+    KeyH => "H",
+    KeyI => "I",
+    KeyJ => "J",
+    KeyK => "K",
+    KeyL => "L",
+    KeyM => "M",
+    KeyN => "N",
+    KeyO => "O",
+    KeyP => "P",
+    KeyQ => "Q",
+    KeyR => "R",
+    KeyS => "S",
+    KeyT => "T",
+    KeyU => "U",
+    KeyV => "V",
+    KeyW => "W",
+    KeyX => "X",
+    KeyY => "Y",
+    KeyZ => "Z",
+    Digit0 => "0",
+    Digit1 => "1",
+    Digit2 => "2",
+    Digit3 => "3",
+    Digit4 => "4",
+    Digit5 => "5",
+    Digit6 => "6",
+    Digit7 => "7",
+    Digit8 => "8",
+    Digit9 => "9",
+    ArrowLeft => "Left",
+    ArrowRight => "Right",
+    ArrowUp => "Up",
+    ArrowDown => "Down",
+    Space => "Space",
+    ShiftLeft => "Shift",
+    ControlLeft => "Ctrl",
+    Tab => "Tab",
+    Backspace => "Backspace",
+    F1 => "F1",
+    F2 => "F2",
+    F3 => "F3",
+    F4 => "F4",
+    F5 => "F5",
+    F6 => "F6",
+    F7 => "F7",
+    F8 => "F8",
+    F9 => "F9",
+    F10 => "F10",
+    F11 => "F11",
+    F12 => "F12",
+}
+fn normalized(key: KeyCode) -> KeyCode {
+    match key {
+        KeyCode::ShiftRight => KeyCode::ShiftLeft,
+        KeyCode::ControlRight => KeyCode::ControlLeft,
+        other => other,
+    }
+}
+pub fn key_label(key: KeyCode) -> &'static str {
+    match normalized(key) {
+        KeyCode::ArrowUp => "↑",
+        KeyCode::ArrowDown => "↓",
+        KeyCode::ArrowLeft => "←",
+        KeyCode::ArrowRight => "→",
+        KeyCode::Enter | KeyCode::NumpadEnter => "Enter",
+        KeyCode::Escape => "Esc",
+        KeyCode::Space => "Пробел",
+        other => token(other).unwrap_or("—"),
+    }
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub enum ChangeError {
+    Reserved,
+    Unsupported,
+    Duplicate,
+    LastKey,
+    Conflict(Action),
+}
+impl fmt::Display for ChangeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Reserved => f.write_str("Esc и Enter всегда доступны в меню"),
+            Self::Unsupported => f.write_str("Эта клавиша не поддерживается"),
+            Self::Duplicate => f.write_str("Эта клавиша уже назначена действию"),
+            Self::LastKey => f.write_str("Действию нужна хотя бы одна клавиша"),
+            Self::Conflict(action) => write!(f, "Клавиша уже занята: {}", action.label()),
+        }
+    }
+}
+
+pub struct Controls {
+    bindings: [Binding; Action::ALL.len()],
+}
+impl Clone for Controls {
+    fn clone(&self) -> Self {
+        Self {
+            bindings: self.bindings,
+        }
+    }
+}
+impl Default for Controls {
+    fn default() -> Self {
+        Self {
+            bindings: std::array::from_fn(|i| Action::ALL[i].default_binding()),
+        }
+    }
+}
+impl Controls {
+    pub fn binding(&self, action: Action) -> Binding {
+        self.bindings[action as usize]
+    }
+
+    /// Call only for actions active in the current game UI state.
+    pub fn just(&self, keys: &ButtonInput<KeyCode>, action: Action) -> bool {
+        action.trigger() == Trigger::Press && self.check(action, |key| keys.just_pressed(key))
+    }
+    /// Call only for actions active in the current game UI state.
+    pub fn held(&self, keys: &ButtonInput<KeyCode>, action: Action) -> bool {
+        action.trigger() == Trigger::Hold && self.check(action, |key| keys.pressed(key))
+    }
+    fn check(&self, action: Action, mut query: impl FnMut(KeyCode) -> bool) -> bool {
+        self.keys(action).into_iter().flatten().any(|key| {
+            query(key)
+                || (key == KeyCode::ShiftLeft && query(KeyCode::ShiftRight))
+                || (key == KeyCode::ControlLeft && query(KeyCode::ControlRight))
+        })
+    }
+    pub fn confirm(keys: &ButtonInput<KeyCode>) -> bool {
+        keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter])
+    }
+    pub fn cancel(keys: &ButtonInput<KeyCode>) -> bool {
+        keys.just_pressed(KeyCode::Escape)
+    }
+
+    fn keys(&self, action: Action) -> [Option<KeyCode>; 3] {
+        let binding = self.binding(action);
+        let legacy_ctrl = (action == Action::Fire && binding == action.default_binding())
+            .then_some(KeyCode::ControlLeft);
+        [Some(binding.primary), binding.secondary, legacy_ctrl]
+    }
+    pub fn set(
+        &mut self,
+        action: Action,
+        primary: Option<KeyCode>,
+        secondary: Option<KeyCode>,
+    ) -> Result<(), ChangeError> {
+        let primary = primary.map(validate_key).transpose()?;
+        let secondary = secondary.map(validate_key).transpose()?;
+        let binding = match (primary, secondary) {
+            (None, None) => return Err(ChangeError::LastKey),
+            (Some(a), Some(b)) if a == b => return Err(ChangeError::Duplicate),
+            (Some(a), b) => Binding {
+                primary: a,
+                secondary: b,
+            },
+            (None, Some(b)) => Binding {
+                primary: b,
+                secondary: None,
+            },
+        };
+        let previous = std::mem::replace(&mut self.bindings[action as usize], binding);
+        if let Some(other) = self.conflict(action) {
+            self.bindings[action as usize] = previous;
+            return Err(ChangeError::Conflict(other));
+        }
+        Ok(())
+    }
+    fn conflict(&self, action: Action) -> Option<Action> {
+        Action::ALL.iter().copied().find(|&other| {
+            action != other
+                && action.context().overlaps(other.context())
+                && self.keys(action).iter().flatten().any(|key| {
+                    self.keys(other)
+                        .iter()
+                        .flatten()
+                        .any(|other_key| key == other_key)
+                })
+        })
+    }
+    pub fn encode(&self) -> String {
+        let mut out = String::from("controls-v1\n");
+        for &action in Action::ALL {
+            let binding = self.binding(action);
+            out.push_str(action.id());
+            out.push(':');
+            out.push_str(token(binding.primary).unwrap());
+            if let Some(key) = binding.secondary {
+                out.push(',');
+                out.push_str(token(key).unwrap());
+            }
+            out.push('\n');
+        }
+        out
+    }
+    /// Canonical, all-or-nothing decode: unknown versions/keys, missing/duplicate
+    /// actions and conflicts cannot silently override defaults or lock a menu.
+    pub fn decode(raw: &str) -> Option<Self> {
+        if raw.len() as u64 > MAX_BYTES || !raw.ends_with('\n') {
+            return None;
+        }
+        let mut rows = raw.lines();
+        if rows.next()? != "controls-v1" {
+            return None;
+        }
+        let mut result = Self::default();
+        for &action in Action::ALL {
+            let (id, values) = rows.next()?.split_once(':')?;
+            if id != action.id() {
+                return None;
+            }
+            let mut values = values.split(',');
+            let primary = from_token(values.next()?)?;
+            let secondary = match values.next() {
+                Some(tag) => Some(from_token(tag)?),
+                None => None,
+            };
+            if secondary == Some(primary) || values.next().is_some() {
+                return None;
+            }
+            result.bindings[action as usize] = Binding { primary, secondary };
+        }
+        if rows.next().is_some()
+            || Action::ALL.iter().any(|&a| result.conflict(a).is_some())
+            || result.encode() != raw
+        {
+            return None;
+        }
+        Some(result)
+    }
+    /// Supply the same profile-independent directory used for graphics/audio preferences.
+    /// Err preserves the original bad file for diagnosis; missing file simply uses defaults.
+    pub fn load(options_directory: &Path) -> io::Result<Self> {
+        use io::Read;
+        let file = match fs::File::open(options_directory.join(FILE_NAME)) {
+            Ok(file) => file,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(err) => return Err(err),
+        };
+        let mut raw = String::new();
+        file.take(MAX_BYTES + 1).read_to_string(&mut raw)?;
+        Self::decode(&raw)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid control settings"))
+    }
+    pub fn load_or_default(options_directory: &Path) -> Self {
+        Self::load(options_directory).unwrap_or_default()
+    }
+    /// Write/flush before atomic replacement; errors never truncate the previous file.
+    pub fn save(&self, options_directory: &Path) -> io::Result<()> {
+        static SERIAL: AtomicU64 = AtomicU64::new(0);
+        fs::create_dir_all(options_directory)?;
+        let temp = options_directory.join(format!(
+            ".controls-{}-{}.tmp",
+            std::process::id(),
+            SERIAL.fetch_add(1, Ordering::Relaxed)
+        ));
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)?;
+        let written = (|| {
+            file.write_all(self.encode().as_bytes())?;
+            file.sync_all()?;
+            drop(file);
+            fs::rename(&temp, options_directory.join(FILE_NAME))
+        })();
+        if written.is_err() {
+            let _ = fs::remove_file(&temp);
+        }
+        written
+    }
+}
+fn validate_key(key: KeyCode) -> Result<KeyCode, ChangeError> {
+    if matches!(key, KeyCode::Escape | KeyCode::Enter | KeyCode::NumpadEnter) {
+        return Err(ChangeError::Reserved);
+    }
+    let key = normalized(key);
+    token(key).map(|_| key).ok_or(ChangeError::Unsupported)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use KeyCode::*;
+    #[test]
+    fn defaults_are_valid_and_keep_legacy_paths() {
+        let defaults = Controls::default();
+        let raw = defaults.encode();
+        assert_eq!(Controls::decode(&raw).unwrap().encode(), raw);
+        let mut keys = ButtonInput::default();
+        keys.press(ControlLeft);
+        keys.press(ShiftRight);
+        keys.press(KeyW);
+        assert!(defaults.held(&keys, Action::Fire));
+        assert!(defaults.just(&keys, Action::Dodge));
+        assert!(defaults.held(&keys, Action::MoveUp));
+        assert!(defaults.just(&keys, Action::MenuUp));
+        assert!(!defaults.just(&keys, Action::Fire));
+    }
+    #[test]
+    fn edits_are_transactional_and_allow_contextual_reuse() {
+        let mut controls = Controls::default();
+        assert_eq!(
+            controls.set(Action::Tool, Some(KeyW), None),
+            Err(ChangeError::Conflict(Action::MoveUp))
+        );
+        assert_eq!(
+            controls.set(Action::Settings, Some(KeyW), None),
+            Err(ChangeError::Conflict(Action::MoveUp))
+        );
+        assert_eq!(
+            controls.set(Action::Bag, Some(Escape), None),
+            Err(ChangeError::Reserved)
+        );
+        assert_eq!(
+            controls.set(Action::Bag, Some(NumpadEnter), None),
+            Err(ChangeError::Reserved)
+        );
+        assert_eq!(
+            controls.set(Action::Bag, None, None),
+            Err(ChangeError::LastKey)
+        );
+        assert_eq!(
+            controls.set(Action::Dodge, Some(ShiftRight), Some(ShiftLeft)),
+            Err(ChangeError::Duplicate)
+        );
+        assert!(controls.set(Action::TownTalk, Some(KeyJ), None).is_ok());
+        assert!(controls.set(Action::Fire, Some(KeyZ), Some(KeyX)).is_ok());
+        let mut keys = ButtonInput::default();
+        keys.press(ControlLeft);
+        assert!(!controls.held(&keys, Action::Fire));
+        keys.press(KeyZ);
+        keys.press(Escape);
+        keys.press(NumpadEnter);
+        assert!(controls.held(&keys, Action::Fire));
+        assert!(Controls::cancel(&keys) && Controls::confirm(&keys));
+        assert_eq!(controls.binding(Action::Bag), Action::Bag.default_binding());
+    }
+    #[test]
+    fn strict_disk_codec_preserves_bad_files_and_roundtrips_custom_bindings() {
+        let dir = std::env::temp_dir().join(format!("spark-control-codec-{}", std::process::id()));
+        let mut controls = Controls::load(&dir).unwrap();
+        controls.set(Action::Fire, Some(KeyZ), Some(KeyX)).unwrap();
+        controls.save(&dir).unwrap();
+        let raw = controls.encode();
+        assert_eq!(Controls::load(&dir).unwrap().encode(), raw);
+        for bad in [
+            raw.replace("controls-v1", "controls-v2"),
+            raw.replace("fire:Z,X", "fire:A,X"),
+            raw.replace("fire:Z,X", "fire:Escape"),
+            raw.replace("fire:Z,X\n", ""),
+            raw.replace("fire:Z,X", "fire:Z,Z"),
+        ] {
+            fs::write(dir.join(FILE_NAME), &bad).unwrap();
+            assert!(Controls::load(&dir).is_err());
+            assert_eq!(
+                Controls::load_or_default(&dir).binding(Action::Fire),
+                Action::Fire.default_binding()
+            );
+            assert_eq!(fs::read_to_string(dir.join(FILE_NAME)).unwrap(), bad);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
