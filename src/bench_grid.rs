@@ -87,7 +87,7 @@ impl Run {
             BenchSource::Spare(i) => self.spare_gun_meta[i].map_or([0, 1, 2], |g| g.model_ids),
             _ => [0, 1, 2],
         };
-        models[gun.weapon.index()] = id as u8;
+        models[gun.weapon.index()] = crate::gun_catalog::GunId::try_from(id).ok()?;
         Some((gun, id, models))
     }
 
