@@ -36,6 +36,7 @@ struct ArenaPlay {
     home_pulse: TownKeys,
     payout: bool,
     town_smoke: bool,
+    descent_smoke: bool,
     smoke: bool,
     stage: u8,
     hold: u8,
@@ -74,10 +75,12 @@ fn home(p: &mut ArenaPlay, message: Option<&'static str>) {
 }
 fn save_town(p: &mut ArenaPlay) {
     let body = format!(
-        "{}{}\n{}\n",
+        "{}{}\n{}\n{}\n{}\n",
         p.town.profile.encode(),
         p.town.master.encode(),
-        p.town.master_built
+        p.town.master_built,
+        p.town.descent.encode(),
+        p.town.artifacts.encode()
     );
     if let Some(path) = &p.profile_file
         && let Err(err) = super::save_to(path, &body)
@@ -117,15 +120,36 @@ fn apply_town(p: &mut ArenaPlay, act: TownAction) {
                 return;
             }
         }
+        TownAction::Trial(n) => {
+            if !p.town.descent.unlocked {
+                return;
+            }
+            if let Some(r) = Run::from_trial(n) {
+                p.run = r;
+            } else {
+                return;
+            }
+        }
+        TownAction::Endless => {
+            if !p.town.descent.unlocked {
+                return;
+            }
+            p.run = Run::from_endless();
+        }
     }
     p.home = false;
     p.payout = false;
     p.pulse = Input::default();
     p.lag = 0.;
-    if p.run.contract.is_none() {
+    if p.run.is_campaign() || p.run.endless_floor > 0 {
         [p.run.hub_dodge, p.run.hub_medic] = p.town.profile.ranks;
         p.run.master_stock = p.town.master.clone();
         p.run.master_built = p.town.master_built;
+        p.run.equip_hero(p.town.artifacts.clone());
+        if matches!(act, TownAction::New | TownAction::Endless) {
+            p.run.hp = p.run.max_hp();
+            p.run.entry_hp = p.run.hp;
+        }
         if act == TownAction::New
             && let Some(file) = &p.file
             && let Err(err) = super::save_to(file, &checkpoint(&p.run))
@@ -144,14 +168,27 @@ fn reward_after_tick(p: &mut ArenaPlay, before: Mode) -> bool {
         if p.run.mode == Mode::Won {
             p.payout = p.town.profile.claim_contract(id, CONTRACTS[id].reward);
             let relic = p.town.master.grant_contract(id);
-            if p.payout || relic {
+            let artifact = p.town.artifacts.grant_contract(id);
+            if p.payout || relic || artifact {
                 p.cues.push("town-win");
                 return true;
             }
         }
         return false;
     }
+    if p.run.trial.is_some() {
+        return false;
+    }
+    if p.run.endless_floor > 0 {
+        if p.town.descent.record(p.run.endless_floor) {
+            p.cues.push("town-buy");
+            return true;
+        }
+        return false;
+    }
     let depth = p.run.room + 1;
+    let finale = p.run.mode == Mode::Won && p.town.descent.unlock();
+    let artifact = p.town.artifacts.grant_depth(depth);
     let tokens = p.town.profile.claim_depth(depth);
     let relic = p.run.layout.boss && p.town.master.grant_boss(depth);
     if relic {
@@ -160,7 +197,7 @@ fn reward_after_tick(p: &mut ArenaPlay, before: Mode) -> bool {
     if tokens || relic {
         p.cues.push("town-buy");
     }
-    tokens || relic
+    tokens || relic || finale || artifact
 }
 
 fn decode_checkpoint(src: &str) -> Option<Run> {
@@ -294,12 +331,13 @@ fn checkpoint(run: &Run) -> String {
 pub fn run(args: &[String]) {
     if args.iter().any(|a| a == "--help") {
         println!(
-            "Искрошахта · Подземные узлы\nWASD движение | стрелки прицел | J огонь | Space рывок | Tab/R оружие | Q E 1 2 3 способности\nEnter в город | F говорить / верстак | V аптечка | H домой из паузы | M звук\n--classic: платформенный режим 0.2 | --arena-render-smoke / --town-render-smoke: автопрогон"
+            "Искрошахта · Подземные узлы\nWASD движение | стрелки прицел | J огонь | Space рывок | Tab/R оружие | Q E 1 2 3 способности\nEnter в город | F говорить / верстак | V аптечка | H домой из паузы | M звук\n--classic: платформенный режим 0.2 | --arena-render-smoke / --town-render-smoke / --descent-render-smoke: автопрогон"
         );
         return;
     }
     let town_smoke = args.iter().any(|a| a == "--town-render-smoke");
-    let smoke = town_smoke || args.iter().any(|a| a == "--arena-render-smoke");
+    let descent_smoke = args.iter().any(|a| a == "--descent-render-smoke");
+    let smoke = town_smoke || descent_smoke || args.iter().any(|a| a == "--arena-render-smoke");
     let file = if smoke {
         None
     } else {
@@ -325,6 +363,18 @@ pub fn run(args: &[String]) {
         }
         town.master_built =
             lines.next().and_then(|s| s.parse::<u8>().ok()).unwrap_or(0) & town.master.recipes;
+        if let Some(p) = lines
+            .next()
+            .and_then(sparkshaft::endless::EndlessProfile::decode)
+        {
+            town.descent = p;
+        }
+        if let Some(inv) = lines
+            .next()
+            .and_then(sparkshaft::artifacts::Inventory::decode)
+        {
+            town.artifacts = inv;
+        }
     }
     let assets = std::env::current_exe()
         .ok()
@@ -373,6 +423,7 @@ pub fn run(args: &[String]) {
         home_pulse: TownKeys::default(),
         payout: false,
         town_smoke,
+        descent_smoke,
         smoke,
         stage: 0,
         hold: 0,
@@ -439,6 +490,8 @@ fn update(
     if p.smoke {
         if p.town_smoke {
             smoke_town(&mut p, &mut exit);
+        } else if p.descent_smoke {
+            smoke_descent(&mut p, &mut exit);
         } else {
             smoke(&mut p, &mut exit);
         }
@@ -453,9 +506,14 @@ fn update(
         let before = p.town.profile.clone();
         let before_dialog = p.town.dialog;
         let before_master = p.town.master.clone();
+        let before_artifacts = p.town.artifacts.clone();
         p.home_pulse.enter |= enter;
         p.home_pulse.talk |= keys.just_pressed(KeyF);
         p.home_pulse.blueprints |= keys.just_pressed(KeyG);
+        p.home_pulse.inventory |= keys.just_pressed(KeyI);
+        p.home_pulse.artifact_tab |= keys.just_pressed(Tab);
+        p.home_pulse.artifact_remove |= keys.just_pressed(KeyX);
+        p.home_pulse.artifact_upgrade |= keys.just_pressed(KeyU);
         p.home_pulse.back |= keys.just_pressed(Escape);
         if let Some(i) = [Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7]
             .into_iter()
@@ -481,7 +539,10 @@ fn update(
         if p.town.dialog != before_dialog && p.town.dialog.is_some() {
             p.cues.push("town-talk");
         }
-        if p.town.profile != before || p.town.master != before_master {
+        if p.town.profile != before
+            || p.town.master != before_master
+            || p.town.artifacts != before_artifacts
+        {
             p.cues.push("town-buy");
             save_town(&mut p);
         }
@@ -497,11 +558,25 @@ fn update(
         }
         return;
     }
+    if p.run.mode == Mode::Won
+        && p.run.is_campaign()
+        && p.town.descent.unlocked
+        && keys.just_pressed(Digit3)
+    {
+        p.run.start_endless();
+        p.pulse = Input::default();
+        p.lag = 0.;
+        return;
+    }
     if (matches!(p.run.mode, Mode::Pause | Mode::Dead | Mode::Won) && keys.just_pressed(KeyH))
         || (p.run.mode == Mode::Won && (enter || keys.just_pressed(Escape)))
         || (p.run.mode == Mode::Dead && keys.just_pressed(Escape))
     {
-        let message = if p.run.contract.is_some() && p.run.mode == Mode::Won {
+        let message = if p.run.trial.is_some() && p.run.mode == Mode::Won {
+            Some("СТРАЖ ПОВЕРЖЕН")
+        } else if p.run.is_campaign() && p.run.mode == Mode::Won {
+            Some("СВЕТ ВЕРНУЛСЯ. БЕСКОНЕЧНЫЙ СПУСК ОТКРЫТ.")
+        } else if p.run.contract.is_some() && p.run.mode == Mode::Won {
             Some(if p.payout {
                 "КОНТРАКТ ЗАКРЫТ. НАГРАДА В КОШЕЛЬКЕ."
             } else {
@@ -515,11 +590,11 @@ fn update(
     }
     if keys.just_pressed(KeyV)
         && p.run.mode == Mode::Fight
-        && p.run.contract.is_none()
-        && p.run.hp < sparkshaft::delve::HP
+        && p.run.is_campaign()
+        && p.run.hp < p.run.max_hp()
         && p.town.profile.consume_medkit()
     {
-        p.run.hp = (p.run.hp + 2).min(sparkshaft::delve::HP);
+        p.run.hp = (p.run.hp + 2).min(p.run.max_hp());
         p.run.entry_hp = p.run.hp;
         p.cues.push("town-buy");
         save_town(&mut p);
@@ -621,7 +696,7 @@ fn update(
             p.cues.push("upgrade");
         }
     }
-    if p.run.contract.is_none()
+    if p.run.is_campaign()
         && (p.run.master_stock != p.town.master || p.run.master_built != p.town.master_built)
     {
         p.town.master = p.run.master_stock.clone();
@@ -631,7 +706,7 @@ fn update(
     if town_dirty {
         save_town(&mut p);
     }
-    if p.run.contract.is_none()
+    if p.run.is_campaign()
         && (p.run.room != previous_room
             || p.run.route != previous_route
             || matches!(previous_mode, Mode::Title))
@@ -644,7 +719,7 @@ fn update(
             warn!("Could not save arena checkpoint: {err}");
         }
     }
-    if p.run.contract.is_none()
+    if p.run.is_campaign()
         && p.run.mode == Mode::Fork
         && p.run.bench_ui
         && (p.run.craft_count, p.run.fusion.reserve()) != previous_forge
@@ -653,7 +728,7 @@ fn update(
     {
         warn!("Could not save forged equipment: {err}");
     }
-    if p.run.contract.is_none()
+    if p.run.is_campaign()
         && p.run.mode == Mode::Won
         && previous_mode != Mode::Won
         && let Some(file) = &p.file
@@ -705,7 +780,8 @@ fn smoke_town(p: &mut ArenaPlay, exit: &mut MessageWriter<AppExit>) {
             7 if p.town.arsenal_menu => Some("spark-town-arsenal.png"),
             8 if p.town.master_shop => Some("spark-town-blueprints.png"),
             9 if p.town.master.bought(0) => Some("spark-town-blueprint-purchase.png"),
-            10 => {
+            10 if p.town.artifact_menu => Some("spark-town-artifacts.png"),
+            11 => {
                 let mut reloaded = TownProfile::decode(&p.town.profile.encode()).unwrap();
                 assert_eq!(reloaded.tokens, 1);
                 assert_eq!(reloaded.medkits, 1);
@@ -788,10 +864,81 @@ fn smoke_town(p: &mut ArenaPlay, exit: &mut MessageWriter<AppExit>) {
                 enter: true,
                 ..default()
             },
+            10 => TownKeys {
+                inventory: true,
+                ..default()
+            },
             _ => TownKeys::default(),
         };
         let act = p.town.step(tk);
         apply_town(p, act);
+    }
+}
+
+fn smoke_descent(p: &mut ArenaPlay, exit: &mut MessageWriter<AppExit>) {
+    if p.hold > 0 {
+        p.hold -= 1;
+        return;
+    }
+    if p.frame == 0 {
+        // Begin at a supplied campaign checkpoint, then finish the actual fight.
+        // No victory or relic state is injected.
+        let mut b = Build::default();
+        for n in 1..=34 {
+            if let Some(chip) = b.offers(n, 0)[0] {
+                b.take(chip, n);
+            }
+        }
+        let mut run = Run::from_checkpoint(47, 0, b, 6).unwrap();
+        run.spells_unlocked = 31;
+        p.run = run;
+    }
+    for _ in 0..15 {
+        p.frame += 1;
+        assert!(
+            p.frame < 16000,
+            "Descent smoke stalled at {} / {:?}",
+            p.run.endless_floor,
+            p.run.mode
+        );
+        let shot = match p.stage {
+            0 if p.run.mode == Mode::Won && p.town.descent.unlocked => {
+                Some("spark-descent-finale.png")
+            }
+            1 if p.run.endless_floor == 1 && p.run.mode == Mode::Fight => {
+                Some("spark-descent-floor.png")
+            }
+            2 if p.run.endless_floor == 6
+                && p.run.enemies.iter().any(|e| e.kind == 55 && e.windup > 0) =>
+            {
+                Some("spark-descent-boss.png")
+            }
+            3 if p.run.endless_floor >= 7 => {
+                let mut restored =
+                    sparkshaft::endless::EndlessProfile::decode(&p.town.descent.encode()).unwrap();
+                assert!(restored.unlocked && restored.best >= 6);
+                assert!(!restored.record(2));
+                println!(
+                    "Descent render: actual final fight, postgame unlock, six replayed floors plus first guardian, preserved high score."
+                );
+                exit.write(AppExit::Success);
+                return;
+            }
+            _ => None,
+        };
+        if let Some(f) = shot {
+            p.stage += 1;
+            p.hold = 12;
+            p.shot = Some(f);
+            return;
+        }
+        if p.stage == 1 && p.run.mode == Mode::Won {
+            p.run.start_endless();
+        } else {
+            let prev = p.run.mode;
+            p.run.step(crate::delve_bot::autopilot(&p.run, p.frame));
+            reward_after_tick(p, prev);
+        }
     }
 }
 

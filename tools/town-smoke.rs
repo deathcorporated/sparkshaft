@@ -179,3 +179,18 @@ fn main() {
         CONTRACTS.len()
     );
 }
+
+#[path="../src/bestiary.rs"]
+mod bestiary;
+
+#[path="../src/bestiary_boss.rs"]
+mod bestiary_boss;
+
+#[path="../src/bestiary_waves.rs"]
+mod bestiary_waves;
+
+#[path="../src/endless.rs"]
+mod endless;
+
+#[path="../src/artifacts.rs"]
+mod artifacts;

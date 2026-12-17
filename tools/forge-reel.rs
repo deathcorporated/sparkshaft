@@ -130,3 +130,24 @@ fn main() -> io::Result<()> {
     assert!(r.spell_cooldown[0] > 0);
     out.flush()
 }
+
+#[path="../src/bestiary.rs"]
+mod bestiary;
+
+#[path="../src/bestiary_boss.rs"]
+mod bestiary_boss;
+
+#[path="../src/bestiary_waves.rs"]
+mod bestiary_waves;
+
+#[path="../src/endless.rs"]
+mod endless;
+
+#[path="../src/bestiary_paint.rs"]
+mod bestiary_paint;
+
+#[path="../src/artifacts.rs"]
+mod artifacts;
+
+#[path="../src/ui_icons.rs"]
+mod ui_icons;

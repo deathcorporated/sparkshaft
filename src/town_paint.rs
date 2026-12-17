@@ -31,6 +31,9 @@ impl Canvas<'_> {
             }
         }
     }
+    fn icon(&mut self, kind: crate::ui_icons::Icon, x: i32, y: i32) {
+        crate::ui_icons::draw(self.0, kind, x, y, 1, false);
+    }
     fn p(&mut self, x: i32, y: i32, col: C) {
         self.r(x, y, 1, 1, col)
     }
@@ -450,6 +453,10 @@ fn station_screen(c: &mut Canvas<'_>, h: &Town) {
     c.r(0, 27, W, 1, RUST);
     c.t("МЕДНЫЙ ПОСЁЛОК", 12, 5, 2, GOLD);
     c.t("ПОСЛЕДНЯЯ СТАНЦИЯ ПЕРЕД ШАХТОЙ", 13, 19, 1, MUTE);
+    c.icon(crate::ui_icons::Icon::Artifact(0), 207, 8);
+    c.t("I АРТЕФАКТЫ", 217, 8, 1, ICE);
+    c.icon(crate::ui_icons::Icon::Coin, 286, 7);
+    c.icon(crate::ui_icons::Icon::Contract, 284, 19);
     c.t(&format!("ЖЕТОНЫ {:03}", h.profile.tokens), 295, 7, 1, GOLD);
     c.t(
         &format!(
@@ -514,6 +521,14 @@ fn conversation(c: &mut Canvas<'_>, h: &Town, i: usize) {
         );
     } else if (1..=3).contains(&i) {
         let item = i - 1;
+        let icon = if i == 2 {
+            crate::ui_icons::Icon::Stamina
+        } else if i == 3 {
+            crate::ui_icons::Icon::Artifact(3)
+        } else {
+            crate::ui_icons::Icon::Medkit
+        };
+        c.icon(icon, 345, 58);
         let qty = if item == 0 {
             h.profile.medkits
         } else {
@@ -529,10 +544,24 @@ fn conversation(c: &mut Canvas<'_>, h: &Town, i: usize) {
         c.wrap(SHOP_DESC[item], 34, 132, 52, 2, MUTE);
         c.t("ENTER КУПИТЬ", 34, 151, 1, ICE);
         if i == 2 {
+            c.icon(crate::ui_icons::Icon::Blueprint, 183, 151);
             c.t("G ЧЕРТЕЖИ", 193, 151, 1, GOLD);
         }
     } else if i == 4 || i == 5 {
         c.t("ENTER ОТКРЫТЬ КОНТРАКТЫ", 34, 135, 1, ICE);
+        if i == 5 {
+            c.t("G ЗАЛ СЕМИ СТРАЖЕЙ", 34, 149, 1, GOLD);
+        }
+    } else if i == 6 {
+        c.r(28, 92, 328, 58, INK);
+        c.wrap(
+            sparkshaft::endless::story_at(h.profile.plot_depth()),
+            34,
+            101,
+            49,
+            4,
+            PAPER,
+        );
     } else if i == 7 {
         c.t(
             &format!(
@@ -546,16 +575,55 @@ fn conversation(c: &mut Canvas<'_>, h: &Town, i: usize) {
             ICE,
         );
     }
+    if i == 0 && h.descent.unlocked {
+        c.fit(
+            &format!("3 БЕСКОНЕЧНЫЙ СПУСК / РЕКОРД {}", h.descent.best),
+            34,
+            149,
+            53,
+            ICE,
+        );
+    }
     if let Some(msg) = h.message {
         c.fit(msg, 34, 161, 53, GOLD);
     }
     c.fit("F СЛЕДУЮЩАЯ РЕПЛИКА       ESC НАЗАД", 34, 173, 53, PAPER);
 }
 
+fn trials(c: &mut Canvas<'_>, h: &Town) {
+    use sparkshaft::bestiary_boss::BOSSES;
+    c.dim();
+    c.plate(17, 35, 350, 160, GOLD);
+    c.center("ЗАЛ СЕМИ СТРАЖЕЙ", 192, 45, 2, GOLD);
+    for (i, b) in BOSSES.iter().enumerate() {
+        let y = 68 + i as i32 * 12;
+        if i == h.trial_selected {
+            c.r(30, y - 2, 323, 11, 0x4e3b3e);
+        }
+        c.t(
+            &format!("{} {}", i + 1, b.name),
+            35,
+            y,
+            1,
+            if i == h.trial_selected { GOLD } else { PAPER },
+        );
+    }
+    let b = &BOSSES[h.trial_selected];
+    c.wrap(b.desc, 35, 154, 49, 2, ICE);
+    c.center(
+        "1-7 ИЛИ СТРЕЛКИ · ENTER ВОЙТИ · ESC НАЗАД",
+        192,
+        180,
+        1,
+        PAPER,
+    );
+}
+
 fn contracts(c: &mut Canvas<'_>, h: &Town) {
     c.dim();
     c.plate(16, 35, 352, 157, GOLD);
     c.t("ДОСКА КОНТРАКТОВ", 28, 45, 2, GOLD);
+    c.icon(crate::ui_icons::Icon::Contract, 310, 49);
     c.t(
         &format!("{}/{}", h.profile.completed.count_ones(), CONTRACTS.len()),
         320,
@@ -726,11 +794,11 @@ fn arsenal(c: &mut Canvas<'_>, h: &Town) {
 
 fn master_store(c: &mut Canvas<'_>, h: &Town) {
     use sparkshaft::supercraft::{MASTERWORKS, RELIC_NAMES};
-    const TONES: [C; 4] = [0x97e2e8, 0xc0a1e7, 0xf5c985, 0xa9d59b];
 
     c.dim();
     c.plate(15, 35, 354, 157, GOLD);
     c.t("ЧЕРТЕЖИ ГРИГА", 29, 45, 2, GOLD);
+    c.icon(crate::ui_icons::Icon::Coin, 261, 50);
     c.t(&format!("ЖЕТОНЫ {}", h.profile.tokens), 271, 50, 1, ICE);
     c.r(28, 64, 328, 1, RUST);
 
@@ -785,13 +853,10 @@ fn master_store(c: &mut Canvas<'_>, h: &Town) {
     for (i, n) in RELIC_NAMES.iter().enumerate() {
         let x = 31 + (i % 2) as i32 * 163;
         let y = 151 + (i / 2) as i32 * 9;
-        let col = TONES[i];
-        c.r(x, y + 1, 4, 5, col);
-        c.r(x + 1, y, 2, 7, col);
-        c.p(x + 1, y + 2, PAPER);
+        c.icon(crate::ui_icons::Icon::Relic(i), x, y);
         c.fit(
             &format!("{} Х{}", n, h.master.relics[i]),
-            x + 8,
+            x + 10,
             y,
             25,
             MUTE,
@@ -817,13 +882,186 @@ fn master_store(c: &mut Canvas<'_>, h: &Town) {
     );
 }
 
+fn artifact_bag(c: &mut Canvas<'_>, h: &Town) {
+    use crate::ui_icons::{Icon, draw};
+    use sparkshaft::artifacts::ARTIFACTS;
+
+    c.dim();
+    c.plate(13, 30, 358, 174, ICE);
+    const ROMAN: [&str; 6] = ["-", "I", "II", "III", "IV", "V"];
+    c.t("АРТЕФАКТЫ ГЕРОЯ", 28, 40, 2, ICE);
+    c.fit(
+        &format!(
+            "НАЙДЕНО {}/{}",
+            h.artifacts.owned.count_ones(),
+            ARTIFACTS.len()
+        ),
+        268,
+        46,
+        15,
+        GOLD,
+    );
+    c.r(28, 57, 326, 1, RUST);
+
+    for (slot, active) in h.artifacts.worn.iter().enumerate() {
+        let x = 28 + slot as i32 * 165;
+        let focus = slot == h.artifact_slot;
+        let accent = if focus { GOLD } else { 0x746361 };
+        c.r(x, 62, 161, 29, if focus { 0x494044 } else { 0x342d39 });
+        c.border(x, 62, 161, 29, accent);
+        c.r(x + 4, 67, 20, 19, 0x263440);
+        c.border(x + 4, 67, 20, 19, RUST);
+        c.t(&format!("TAB СЛОТ {}", slot + 1), x + 30, 66, 1, accent);
+        if let Some(i) = active.filter(|&i| i < ARTIFACTS.len()) {
+            draw(c.0, Icon::Artifact(i), x + 7, 69, 2, false);
+            c.fit(ARTIFACTS[i].name, x + 30, 77, 17, PAPER);
+            let ri = h.artifacts.rank(i).min(5) as usize;
+            c.t(ROMAN[ri], x + 135, 66, 1, if ri == 5 { GOLD } else { ICE });
+        } else {
+            c.r(x + 10, 76, 8, 1, 0x6a6774);
+            c.t("ПУСТО", x + 30, 77, 1, MUTE);
+        }
+    }
+
+    let selected = h.artifact_selected.min(ARTIFACTS.len().saturating_sub(1));
+    for (i, p) in ARTIFACTS.iter().enumerate() {
+        let x = 28 + (i / 3) as i32 * 165;
+        let y = 96 + (i % 3) as i32 * 14;
+        let focus = i == selected;
+        let owned = h.artifacts.owned & (1 << i) != 0;
+        let worn = h.artifacts.worn.contains(&Some(i));
+        let rank = h.artifacts.rank(i).min(5);
+        c.r(x, y, 161, 12, if focus { 0x3c4651 } else { 0x2d2736 });
+        c.r(x, y, 2, 12, if focus { ICE } else { 0x6a4c4a });
+        draw(c.0, Icon::Artifact(i), x + 7, y + 2, 1, !owned);
+        c.fit(p.name, x + 19, y + 2, 17, if owned { PAPER } else { MUTE });
+        c.t(
+            if worn {
+                "НАДЕТ"
+            } else if owned {
+                "ЕСТЬ"
+            } else {
+                "ЗАКР."
+            },
+            x + 122,
+            y + 2,
+            1,
+            if worn {
+                ICE
+            } else if owned {
+                GOLD
+            } else {
+                MUTE
+            },
+        );
+        for tier in 1..=5 {
+            c.r(
+                x + 122 + tier * 6,
+                y + 10,
+                5,
+                1,
+                if tier as u8 <= rank {
+                    if rank == 5 { GOLD } else { ICE }
+                } else {
+                    0x5c4c58
+                },
+            );
+        }
+    }
+
+    c.r(28, 139, 326, 1, RUST);
+    let rank = h.artifacts.rank(selected).min(5) as usize;
+    if let Some(p) = ARTIFACTS.get(selected) {
+        c.fit(p.name, 28, 143, 30, GOLD);
+        let tag = if rank == 5 && h.artifacts.active(selected) {
+            "РАНГ V: УНИК. ВКЛ.".into()
+        } else if rank == 5 {
+            "РАНГ V: УНИК. ОТКРЫТ".into()
+        } else if rank == 0 {
+            "НЕ НАЙДЕН".into()
+        } else {
+            format!("РАНГ {} / V", ROMAN[rank])
+        };
+        c.fit(&tag, 225, 143, 21, if rank == 5 { GOLD } else { ICE });
+        let basics = match selected {
+            0 | 3 => "I-IV: +1 HP НА II/IV, ВОССТ. +0.03 ЗА РАНГ",
+            1 => "I-IV: ВОССТАНОВЛЕНИЕ +0.10 ЗА РАНГ",
+            2 => "I-IV: СКОРОСТЬ ХОДА +0.10 ЗА РАНГ",
+            4 => "I-IV: ВОССТАНОВЛЕНИЕ +0.12 ЗА РАНГ",
+            _ => "I-IV: СКОРОСТЬ ХОДА +0.12 ЗА РАНГ",
+        };
+        c.fit(basics, 28, 152, 54, MUTE);
+        c.wrap(
+            &format!("V: {}", p.desc),
+            28,
+            161,
+            53,
+            2,
+            if rank == 5 { PAPER } else { MUTE },
+        );
+    }
+    if let Some(msg) = h.message {
+        c.fit(msg, 28, 180, 54, GOLD);
+    } else if !h.artifacts.owns(selected) {
+        let source = match selected {
+            1 => "НАГРАДА ЗА КОНТРАКТ 1",
+            2 => "НАГРАДА ЗА КОНТРАКТ 2",
+            3 => "НАГРАДА ЗА КОНТРАКТ 3",
+            4 => "КОНТРАКТ 4 ИЛИ РУБЕЖ 24",
+            5 => "НАГРАДА ЗА РУБЕЖ 48",
+            _ => "СТАРТОВЫЙ АРТЕФАКТ",
+        };
+        c.fit(source, 28, 180, 54, GOLD);
+    } else if let Some(price) = h.artifacts.price(selected) {
+        c.icon(Icon::Coin, 28, 180);
+        let can = h.artifacts.can_upgrade(
+            selected,
+            h.profile.plot_depth(),
+            h.profile.completed.count_ones(),
+        );
+        let next = if !can {
+            let (depth, contracts) = h.artifacts.requirement(selected).unwrap_or_default();
+            format!("U: {} Ж / РУБЕЖ {} ИЛИ ДЕЛА {}", price, depth, contracts)
+        } else {
+            format!(
+                "U УЛУЧШИТЬ: {} ЖЕТОНОВ / У ТЕБЯ {}",
+                price, h.profile.tokens
+            )
+        };
+        c.fit(
+            &next,
+            39,
+            180,
+            51,
+            if can && h.profile.tokens >= price {
+                GOLD
+            } else {
+                RED
+            },
+        );
+    } else {
+        c.t("УНИКАЛЬНЫЙ ЭФФЕКТ АКТИВЕН, ЕСЛИ НАДЕТ", 28, 180, 1, GOLD);
+    }
+    c.t(
+        "1-6 / ENTER НАДЕТЬ / X СНЯТЬ / ESC НАЗАД",
+        28,
+        192,
+        1,
+        PAPER,
+    );
+}
+
 pub fn paint(out: &mut [u8], h: &Town) {
     if out.len() < (W * H * 4) as usize {
         return;
     }
     let mut c = Canvas(out);
     station_screen(&mut c, h);
-    if h.master_shop {
+    if h.artifact_menu {
+        artifact_bag(&mut c, h);
+    } else if h.trial_menu {
+        trials(&mut c, h);
+    } else if h.master_shop {
         master_store(&mut c, h);
     } else if h.arsenal_menu {
         arsenal(&mut c, h);
@@ -900,5 +1138,27 @@ mod tests {
         h.master.recipes |= 1 << 2;
         paint(&mut raster, &h);
         assert_ne!(unpaid, raster);
+    }
+    #[test]
+    fn hero_inventory_raster_distinguishes_locked_owned_and_equipped() {
+        let mut h = Town::default();
+        h.artifact_menu = true;
+        h.artifacts.owned = 0;
+        h.artifacts.worn = [None; 2];
+        let mut raster = vec![0; (W * H * 4) as usize];
+        paint(&mut raster, &h);
+        let locked = raster.clone();
+        h.artifacts.owned |= 1;
+        paint(&mut raster, &h);
+        assert_ne!(raster, locked);
+        let owned = raster.clone();
+        h.artifacts.worn[0] = Some(0);
+        h.artifact_slot = 1;
+        paint(&mut raster, &h);
+        assert_ne!(raster, owned);
+        let worn = raster.clone();
+        h.artifacts.tiers[0] = 5;
+        paint(&mut raster, &h);
+        assert_ne!(raster, worn);
     }
 }

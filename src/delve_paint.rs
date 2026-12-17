@@ -412,9 +412,9 @@ fn hud(c: &mut Canvas<'_>, r: &Run) {
         1,
         ROUTE[r.route.min(2) as usize],
     );
-    for i in 0..6 {
+    for i in 0..r.max_hp() as i32 {
         let col = if i < r.hp as i32 { RED } else { 0x482733 };
-        let x = 170 + i * 11;
+        let x = 170 + i * 8;
         c.r(x, 8, 7, 5, col);
         c.r(x + 1, 7, 5, 7, col);
         if i < r.hp as i32 {
@@ -425,12 +425,29 @@ fn hud(c: &mut Canvas<'_>, r: &Run) {
     c.r(206, 19, 37, 7, 0x343042);
     let st = (r.stamina.clamp(0.0, 100.0) * 0.35) as i32;
     c.r(207, 20, st, 5, if r.stamina < 35.0 { GOLD } else { ICE });
-    c.t(&format!("{:02}/48", r.room + 1), 254, 7, 1, PAPER);
-    c.t(
+    let room_text = if r.endless_floor > 0 {
+        format!("Э{:04}", r.endless_floor.min(9999))
+    } else if let Some(i) = r.trial {
+        format!("СТРАЖ {}", i + 1)
+    } else if r.contract.is_some() {
+        "КОНТР.".into()
+    } else {
+        format!("{:02}/48", r.room + 1)
+    };
+    c.t(&room_text, 254, 7, 1, PAPER);
+    crate::ui_icons::draw(
+        c.0,
+        crate::ui_icons::Icon::Gun(r.active_gun_id()),
+        315,
+        7,
+        1,
+        false,
+    );
+    c.fit(
         sparkshaft::gun_catalog::GUNS[r.active_gun_id()].name,
         326,
         7,
-        1,
+        9,
         GOLD,
     );
     c.t(
@@ -441,6 +458,18 @@ fn hud(c: &mut Canvas<'_>, r: &Run) {
         ICE,
     );
     c.t("TAB", 350, 19, 1, MUTE);
+    for (slot, active) in r.hero.worn.iter().enumerate() {
+        if let Some(i) = active {
+            crate::ui_icons::draw(
+                c.0,
+                crate::ui_icons::Icon::Artifact(*i),
+                326 + slot as i32 * 10,
+                19,
+                1,
+                false,
+            );
+        }
+    }
 
     for i in 0..48 {
         let x = 72 + i * 6 + i / 12 * 3;
@@ -807,7 +836,11 @@ fn forks(c: &mut Canvas<'_>, r: &Run) {
     }
     c.dim();
     c.plate(21, 43, 342, 153, GOLD);
-    let next = delve_layout::room(r.room + 1, 0);
+    let next = if r.endless_floor > 0 {
+        sparkshaft::endless::floor(r.endless_floor.saturating_add(1), 0)
+    } else {
+        delve_layout::room(r.room + 1, 0)
+    };
     if next.boss || next.rest {
         let title = if next.boss {
             "ШЛЮЗ СТРАЖА"
@@ -913,8 +946,16 @@ fn contract(c: &mut Canvas<'_>, r: &Run, mode: &Mode) {
         Mode::Dead => ("СМЕНА ПРЕРВАНА", "ШАХТА ЖДЁТ СНОВА", "ENTER / ПОВТОРИТЬ"),
         _ => (
             "ШАХТА ПРОЙДЕНА",
-            "ПОСЛЕДНИЙ СТРАЖ ПОВЕРЖЕН",
-            "ENTER В ГОРОД",
+            if r.trial.is_some() {
+                "СТРАЖ ПОВЕРЖЕН"
+            } else {
+                "ПОСЛЕДНИЙ СТРАЖ ПОВЕРЖЕН"
+            },
+            if r.is_campaign() {
+                "ENTER ГОРОД / 3 БЕСКОНЕЧНЫЙ СПУСК"
+            } else {
+                "ENTER В ГОРОД"
+            },
         ),
     };
     c.center(a, 192, 66, 2, GOLD);
@@ -927,6 +968,9 @@ fn contract(c: &mut Canvas<'_>, r: &Run, mode: &Mode) {
         ICE,
     );
     c.center(f, 192, 149, 1, PAPER);
+    if *mode == Mode::Won && r.is_campaign() {
+        c.wrap(sparkshaft::endless::story_at(48), 50, 121, 47, 3, ICE);
+    }
 }
 fn title(c: &mut Canvas<'_>, r: &Run) {
     terrain(c, 0, 9, r.tick, true);
@@ -967,7 +1011,7 @@ fn telegraph(c: &mut Canvas<'_>, kind: u8, p: (i32, i32), dir: (f32, f32), left:
         (p.0 + (dir.0 * length) as i32).clamp(16, 367),
         (p.1 + (dir.1 * length) as i32).clamp(57, 202),
     );
-    if kind >= 4 {
+    if sparkshaft::delve::guardian(kind) {
         c.circle(p.0, p.1, 24, col, !bright);
     }
     let perp = ((-dir.1 * 3.0) as i32, (dir.0 * 3.0) as i32);
@@ -1003,17 +1047,19 @@ fn spells(c: &mut Canvas<'_>, r: &Run) {
         c.r(x, 205, 72, 10, if unlocked { 0x242431 } else { DARK });
         c.r(x, 205, 9, 10, if unlocked { 0x42565a } else { 0x322d3e });
         c.t(key, x + 2, 207, 1, col);
+        crate::ui_icons::draw(
+            c.0,
+            crate::ui_icons::Icon::Spell(i),
+            x + 11,
+            206,
+            1,
+            !unlocked,
+        );
         if cd > 0 && unlocked {
-            c.fit(SPELL_HUD[i], x + 12, 207, 7, col);
+            c.fit(SPELL_HUD[i], x + 21, 207, 6, col);
             c.t(&format!("{}", cd.div_ceil(60)), x + 60, 207, 1, PAPER);
         } else {
-            c.fit(
-                SPELL_HUD[i],
-                x + 12,
-                207,
-                if unlocked { 10 } else { 8 },
-                col,
-            );
+            c.fit(SPELL_HUD[i], x + 21, 207, if unlocked { 8 } else { 7 }, col);
             if !unlocked {
                 c.border(x + 65, 207, 5, 6, col);
                 c.r(x + 65, 209, 5, 4, col);
@@ -1044,7 +1090,11 @@ pub fn paint(out: &mut [u8], r: &Run) {
                 &mut c,
                 e.kind,
                 (e.x as i32, e.y as i32),
-                e.attack_dir,
+                {
+                    let (dx, dy) = e.attack_dir;
+                    let len = dx.hypot(dy).max(1.);
+                    (dx / len, dy / len)
+                },
                 e.windup,
             );
         }
@@ -1070,19 +1120,41 @@ pub fn paint(out: &mut [u8], r: &Run) {
             continue;
         }
         let (x, y) = (e.x as i32, e.y as i32);
-        enemy(
-            &mut c,
-            x,
-            y,
-            e.kind,
-            e.windup > 0 && e.windup < 11,
-            e.recovery > 0,
-            e.marked > 0,
-            r.tick,
-        );
-        if e.hp < e.max_hp || e.kind >= 4 {
-            let width = if e.kind >= 4 { 32 } else { 14 };
-            let y = y - if e.kind >= 4 { 17 } else { 15 };
+        if e.kind >= 5 {
+            crate::bestiary_paint::draw(
+                c.0,
+                e.kind,
+                x,
+                y,
+                r.tick,
+                e.hp * 2 <= e.max_hp,
+                e.windup,
+                e.recovery,
+                e.marked > 0,
+            );
+        } else {
+            enemy(
+                &mut c,
+                x,
+                y,
+                e.kind,
+                e.windup > 0 && e.windup < 11,
+                e.recovery > 0,
+                e.marked > 0,
+                r.tick,
+            );
+        }
+        if e.hp < e.max_hp || sparkshaft::delve::guardian(e.kind) {
+            let width = if sparkshaft::delve::guardian(e.kind) {
+                32
+            } else {
+                14
+            };
+            let y = y - if sparkshaft::delve::guardian(e.kind) {
+                17
+            } else {
+                15
+            };
             c.r(x - width / 2, y, width, 2, INK);
             c.r(
                 x - width / 2,
@@ -1168,7 +1240,11 @@ pub fn paint(out: &mut [u8], r: &Run) {
                 c.r(x + blade - 2, 0, 2, H, 0x824950);
             }
             if blades > 7 {
-                let next = delve_layout::room(r.room + 1, r.next_route);
+                let next = if r.endless_floor > 0 {
+                    sparkshaft::endless::floor(r.endless_floor.saturating_add(1), r.next_route)
+                } else {
+                    delve_layout::room(r.room + 1, r.next_route)
+                };
                 c.center("ШЛЮЗ", 192, 95, 2, GOLD);
                 c.center(next.title, 192, 114, 1, PAPER);
             }

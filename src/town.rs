@@ -147,6 +147,15 @@ impl Default for Profile {
 
 impl Profile {
     /// Returns the next price or None at the purchase cap.
+    pub fn plot_depth(&self) -> usize {
+        DEPTHS
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| self.depth_receipts & (1 << i) != 0)
+            .map(|(_, (n, _))| *n)
+            .max()
+            .unwrap_or(0)
+    }
     pub fn price(&self, item: usize) -> Option<u16> {
         match item {
             0 if self.medkits < MAX_MEDKITS => Some(MEDKIT_PRICE),

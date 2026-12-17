@@ -1,4 +1,4 @@
-SPARKSHAFT 0.5.0 — THIRD-PARTY NOTICES (LINUX X86_64)
+SPARKSHAFT 0.6.0 — THIRD-PARTY NOTICES (LINUX X86_64)
 
 The original project is GPL-3.0-only. This file records third-party notices
 for the default-feature, locked Cargo dependency graph filtered to x86_64 Linux.

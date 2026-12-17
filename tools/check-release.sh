@@ -22,6 +22,8 @@ rustc --edition 2024 -O tools/gun-smoke.rs -o "$tmp/gun-smoke"
 "$tmp/gun-smoke"
 rustc --edition 2024 -Awarnings -O --test tools/town-save-audit.rs -o "$tmp/town-save"
 "$tmp/town-save"
+rustc --edition 2024 -Awarnings -O tools/bestiary-smoke.rs -o "$tmp/bestiary-smoke"
+"$tmp/bestiary-smoke"
 bash -n play.sh
 bash -n package.sh
 bash -n tools/cloud-env.sh

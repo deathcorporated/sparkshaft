@@ -1,4 +1,5 @@
 use sparkshaft::delve;
+mod bestiary_paint;
 #[path = "../tools/delve-bot.rs"]
 mod delve_bot;
 mod delve_paint;
@@ -11,6 +12,7 @@ mod paint;
 mod pixel;
 mod town_paint;
 mod town_runtime;
+mod ui_icons;
 use bevy::{
     app::ScheduleRunnerPlugin,
     asset::{AssetPlugin, RenderAssetUsages},

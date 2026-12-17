@@ -136,3 +136,18 @@ fn purchasing_and_consuming_is_single_use_across_profile_reload() {
         assert!(Profile::decode(invalid).is_none(), "{invalid}");
     }
 }
+
+#[path="../src/bestiary.rs"]
+mod bestiary;
+
+#[path="../src/bestiary_boss.rs"]
+mod bestiary_boss;
+
+#[path="../src/bestiary_waves.rs"]
+mod bestiary_waves;
+
+#[path="../src/endless.rs"]
+mod endless;
+
+#[path="../src/artifacts.rs"]
+mod artifacts;

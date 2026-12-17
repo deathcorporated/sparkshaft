@@ -11,6 +11,8 @@ pub enum Action {
     Resume,
     New,
     Contract(usize),
+    Trial(usize),
+    Endless,
 }
 
 #[derive(Default, Debug, Clone, Copy)]
@@ -23,6 +25,10 @@ pub struct Keys {
     pub select: Option<usize>,
     pub nav: i8,
     pub blueprints: bool,
+    pub inventory: bool,
+    pub artifact_tab: bool,
+    pub artifact_remove: bool,
+    pub artifact_upgrade: bool,
 }
 
 pub struct Town {
@@ -39,6 +45,13 @@ pub struct Town {
     pub profile: Profile,
     pub master: sparkshaft::supercraft::MasterStock,
     pub master_built: u8,
+    pub artifacts: sparkshaft::artifacts::Inventory,
+    pub artifact_menu: bool,
+    pub artifact_selected: usize,
+    pub artifact_slot: usize,
+    pub descent: sparkshaft::endless::EndlessProfile,
+    pub trial_menu: bool,
+    pub trial_selected: usize,
     pub master_shop: bool,
     pub master_selected: usize,
     pub message: Option<&'static str>,
@@ -61,6 +74,13 @@ impl Default for Town {
             profile: Profile::default(),
             master: sparkshaft::supercraft::MasterStock::default(),
             master_built: 0,
+            artifacts: Default::default(),
+            artifact_menu: false,
+            artifact_selected: 0,
+            artifact_slot: 0,
+            descent: Default::default(),
+            trial_menu: false,
+            trial_selected: 0,
             master_shop: false,
             master_selected: 0,
             message: None,
@@ -75,12 +95,88 @@ impl Town {
         self.contract_menu = false;
         self.arsenal_menu = false;
         self.master_shop = false;
+        self.trial_menu = false;
+        self.artifact_menu = false;
         self.message = message;
         self.confirm_new = false;
     }
 
     pub fn step(&mut self, k: Keys) -> Action {
         self.tick = self.tick.wrapping_add(1);
+        if k.inventory {
+            self.artifact_menu = !self.artifact_menu;
+            self.message = None;
+            return Action::None;
+        }
+        if self.artifact_menu {
+            if k.back {
+                self.artifact_menu = false;
+                self.message = None;
+                return Action::None;
+            }
+            if k.artifact_tab {
+                self.artifact_slot = 1 - self.artifact_slot;
+            }
+            if let Some(i) = k
+                .select
+                .filter(|i| *i < sparkshaft::artifacts::ARTIFACTS.len())
+            {
+                self.artifact_selected = i;
+            } else if k.nav != 0 {
+                self.artifact_selected = (self.artifact_selected as i32 + k.nav.signum() as i32)
+                    .rem_euclid(sparkshaft::artifacts::ARTIFACTS.len() as i32)
+                    as usize;
+            }
+            if k.artifact_remove {
+                self.artifacts.unequip(self.artifact_slot);
+            }
+            if k.artifact_upgrade {
+                let depth = self.profile.plot_depth();
+                let quests = self.profile.completed.count_ones();
+                self.message = Some(
+                    if self.artifacts.upgrade(
+                        self.artifact_selected,
+                        &mut self.profile.tokens,
+                        depth,
+                        quests,
+                    ) {
+                        "РАНГ ПОВЫШЕН"
+                    } else {
+                        "НЕ ХВАТАЕТ ЖЕТОНОВ ИЛИ ПРОГРЕССА"
+                    },
+                );
+            }
+            if k.enter {
+                self.message = Some(
+                    if self
+                        .artifacts
+                        .equip(self.artifact_selected, self.artifact_slot)
+                    {
+                        "АРТЕФАКТ НАДЕТ"
+                    } else {
+                        "ЗАКРЫТ ИЛИ УЖЕ НАДЕТ В ДРУГОМ СЛОТЕ"
+                    },
+                );
+            }
+            return Action::None;
+        }
+        if self.trial_menu {
+            if k.back {
+                self.trial_menu = false;
+                self.message = None;
+                return Action::None;
+            }
+            if let Some(i) = k.select.filter(|i| *i < 7) {
+                self.trial_selected = i;
+            } else if k.nav != 0 {
+                self.trial_selected =
+                    (self.trial_selected as i32 + k.nav.signum() as i32).rem_euclid(7) as usize;
+            }
+            if k.enter {
+                return Action::Trial(self.trial_selected);
+            }
+            return Action::None;
+        }
         if self.master_shop {
             if k.back {
                 self.master_shop = false;
@@ -150,6 +246,15 @@ impl Town {
             return Action::None;
         }
         if let Some(n) = self.dialog {
+            if n == 5 && k.blueprints {
+                if self.descent.unlocked {
+                    self.trial_menu = true;
+                    self.trial_selected = 0;
+                } else {
+                    self.message = Some("ЗАЛ СТРАЖЕЙ ОТКРОЕТСЯ ПОСЛЕ ФИНАЛА");
+                }
+                return Action::None;
+            }
             if n == 2 && k.blueprints {
                 self.master_shop = true;
                 self.master_selected = 0;
@@ -166,6 +271,8 @@ impl Town {
             }
             if n == 0 {
                 match (k.select, k.enter, self.resumable) {
+                    (Some(2), _, _) if self.descent.unlocked => return Action::Endless,
+                    (Some(2), _, _) => self.message = Some("СНАЧАЛА ВЕРНИ СВЕТ ПОСЁЛКУ"),
                     (Some(0), _, true) | (None, true, true) => return Action::Resume,
                     (Some(1), _, false) | (None, true, false) => return Action::New,
                     (Some(1), _, true) if self.confirm_new => return Action::New,
@@ -289,5 +396,22 @@ mod tests {
             }),
             Action::Contract(0)
         );
+    }
+    #[test]
+    fn upgrade_from_hero_inventory_spends_wallet_once() {
+        let mut h = Town::default();
+        h.step(Keys {
+            inventory: true,
+            ..Default::default()
+        });
+        let before = h.profile.tokens;
+        assert!(h.artifact_menu);
+        h.step(Keys {
+            artifact_upgrade: true,
+            ..Default::default()
+        });
+        assert_eq!(h.artifacts.rank(0), 2);
+        assert!(h.profile.tokens < before);
+        assert!(!h.artifacts.signature(0));
     }
 }

@@ -6,7 +6,15 @@ use crate::{
     gun_catalog::{GUNS, Motion, Ray},
 };
 
+#[path = "bestiary_fight.rs"]
+mod bestiary_fight;
+
+pub fn guardian(kind: u8) -> bool {
+    kind == 4 || crate::bestiary_boss::boss(kind).is_some()
+}
+
 pub const HP: u8 = 6;
+pub const MAX_SAVED_HP: u8 = 10;
 pub const WEAPON_NAMES: [&str; 3] = ["Импульс", "Веер", "Бур"];
 pub const SPELL_NAMES: [&str; 5] = ["Отбой", "Маяк", "Призма", "Стяжка", "Перезапуск"];
 pub const SPELL_COOLDOWNS: [u16; 5] = [165, 225, 270, 330, 420];
@@ -70,7 +78,7 @@ pub struct Enemy {
 }
 impl Enemy {
     fn radius(&self) -> f32 {
-        if self.kind >= 4 { 12. } else { 7. }
+        if guardian(self.kind) { 12. } else { 7. }
     }
 }
 
@@ -153,6 +161,9 @@ pub struct Run {
     pub shots: Vec<Shot>,
     pub effects: Vec<Effect>,
     pub build: Build,
+    pub hero: crate::artifacts::Inventory,
+    pub hero_guard_ready: bool,
+    hero_switch_echo: bool,
     pub offers: [Option<usize>; 3],
     pub selected: usize,
     pub transit: u16,
@@ -182,6 +193,8 @@ pub struct Run {
     pub synergies: u32,
     pub entry_hp: u8,
     pub contract: Option<usize>,
+    pub trial: Option<usize>,
+    pub endless_floor: usize,
     pub hub_dodge: u8,
     pub hub_medic: u8,
     pub next_route: u8,
@@ -219,6 +232,13 @@ impl Run {
             shots: vec![],
             effects: vec![],
             build: Build::default(),
+            hero: crate::artifacts::Inventory {
+                owned: 0,
+                worn: [None; 2],
+                tiers: [0; 6],
+            },
+            hero_guard_ready: false,
+            hero_switch_echo: false,
             offers: [None; 3],
             selected: 0,
             transit: 0,
@@ -248,6 +268,8 @@ impl Run {
             synergies: 0,
             entry_hp: HP,
             contract: None,
+            trial: None,
+            endless_floor: 0,
             hub_dodge: 0,
             hub_medic: 0,
             next_route: 0,
@@ -264,7 +286,7 @@ impl Run {
     }
 
     pub fn from_checkpoint(room: usize, route: u8, build: Build, hp: u8) -> Option<Self> {
-        if room >= ROOM_COUNT || route > 2 || !(1..=HP).contains(&hp) {
+        if room >= ROOM_COUNT || route > 2 || !(1..=MAX_SAVED_HP).contains(&hp) {
             return None;
         }
         let mut run = Self::new();
@@ -284,8 +306,56 @@ impl Run {
         Some(r)
     }
 
+    pub fn from_bestiary_test(layout: Layout) -> Self {
+        let mut r = Self::new();
+        r.enter_layout(0, 0, layout);
+        r
+    }
+
+    pub fn from_trial(index: usize) -> Option<Self> {
+        let mut r = Self::from_bestiary_test(crate::bestiary_boss::arena(index)?);
+        r.trial = Some(index);
+        Some(r)
+    }
+
+    pub fn from_endless() -> Self {
+        let mut r = Self::new();
+        for n in 1..=4 {
+            if let Some(chip) = r.build.offers(n, 0)[0] {
+                r.build.take(chip, n);
+            }
+        }
+        r.spells_unlocked = 3;
+        r.start_endless();
+        r
+    }
+
+    pub fn start_endless(&mut self) {
+        self.endless_floor = 1;
+        self.contract = None;
+        self.trial = None;
+        self.hp = self.max_hp();
+        self.kills = 0;
+        self.spell_cooldown = [0; 5];
+        self.enter_layout(0, 0, crate::endless::floor(1, 0));
+    }
+
+    pub fn is_campaign(&self) -> bool {
+        self.contract.is_none() && self.trial.is_none() && self.endless_floor == 0
+    }
+
+    pub fn earned_depth(&self) -> usize {
+        if self.endless_floor > 0 {
+            self.endless_floor.saturating_add(ROOM_COUNT)
+        } else {
+            self.room + 1
+        }
+    }
+
     fn enter(&mut self, n: usize, route: u8) {
-        self.enter_layout(n, route, room(n, route));
+        let mut layout = room(n, route);
+        crate::bestiary_waves::spice(&mut layout, n, route);
+        self.enter_layout(n, route, layout);
     }
 
     fn enter_layout(&mut self, n: usize, route: u8, layout: Layout) {
@@ -327,12 +397,17 @@ impl Run {
             .enumerate()
             .map(|(i, &(x, y, kind))| {
                 let zone = self.layout.zone.min(3) as i16;
-                let hp = match kind {
-                    0 => 2 + zone,
-                    1 => 2 + zone,
-                    2 => 3 + zone,
-                    3 => 4 + zone,
-                    _ => 18 + zone * 8,
+                let hp = if let Some(spec) = crate::bestiary::mob(kind) {
+                    spec.hp + zone
+                } else if let Some(spec) = crate::bestiary_boss::boss(kind) {
+                    spec.hp
+                } else {
+                    match kind {
+                        0 | 1 => 2 + zone,
+                        2 => 3 + zone,
+                        3 => 4 + zone,
+                        _ => 18 + zone * 8,
+                    }
                 };
                 Enemy {
                     x: x as f32,
@@ -352,7 +427,7 @@ impl Run {
         self.shots.clear();
         self.effects.clear();
         if self.layout.rest {
-            self.hp = HP;
+            self.hp = self.max_hp();
             self.spell_cooldown = [0; 5];
             self.mode = Mode::Fork;
             self.selected = 0;
@@ -360,6 +435,44 @@ impl Run {
             self.mode = Mode::Fight;
         }
         self.entry_hp = self.hp;
+        self.arm_hero_room();
+    }
+
+    pub fn max_hp(&self) -> u8 {
+        HP.saturating_add(self.hero.bonuses().hp).min(MAX_SAVED_HP)
+    }
+
+    pub fn equip_hero(&mut self, inventory: crate::artifacts::Inventory) {
+        self.hero = inventory;
+        let cap = self.max_hp();
+        if self.mode == Mode::Title || self.layout.rest {
+            self.hp = cap;
+            self.entry_hp = cap;
+        } else {
+            // Gate resumes keep injuries instead of healing on each launch.
+            self.hp = self.hp.min(cap);
+            self.entry_hp = self.entry_hp.min(cap);
+        }
+        self.arm_hero_room();
+    }
+
+    fn arm_hero_room(&mut self) {
+        self.hero_guard_ready = self.hero.signature(0);
+        self.hero_switch_echo = false;
+        if !self.hero.signature(2) {
+            return;
+        }
+        let (x, y) = (self.px, self.py);
+        let closest = self
+            .enemies
+            .iter_mut()
+            .filter(|e| e.hp > 0)
+            .min_by(|a, b| dist2(a.x - x, a.y - y).total_cmp(&dist2(b.x - x, b.y - y)));
+        if let Some(e) = closest {
+            e.marked = e.marked.max(300);
+            let (x, y) = (e.x, e.y);
+            self.effect(x, y, 12., 23, 2);
+        }
     }
 
     pub fn step(&mut self, i: Input) {
@@ -383,23 +496,30 @@ impl Run {
                     self.shots.clear();
                     self.echo = None;
                     self.queued_rays.clear();
-                    if self.contract.is_some() {
+                    if self.route == 1 && self.hero.signature(3) && self.hp < self.max_hp() {
+                        self.hp += 1;
+                        self.effect(self.px, self.py, 17., 22, 2);
+                    }
+                    if self.contract.is_some() || self.trial.is_some() {
                         self.mode = Mode::Won;
                         return;
                     }
                     let depth = self.room + 1;
                     let battles = depth - (depth + 6) / 12;
                     if self.hub_medic > 0 && battles % (7 - self.hub_medic.min(3) as usize) == 0 {
-                        self.hp = (self.hp + 1).min(HP);
+                        self.hp = (self.hp + 1).min(self.max_hp());
                     }
                     self.grant_spell();
                     self.grant_forge_relic();
-                    if self.room + 1 == ROOM_COUNT {
+                    if self.endless_floor > 0 && self.layout.boss {
+                        self.hp = (self.hp + 2).min(self.max_hp());
+                    }
+                    if self.endless_floor == 0 && self.room + 1 == ROOM_COUNT {
                         self.mode = Mode::Won;
                     } else {
                         // Early on decisions come quickly, then rooms without a module
                         // teach the player to use the current build under different pressure.
-                        let cleared = self.room + 1;
+                        let cleared = self.earned_depth();
                         self.offers = if cleared <= 2
                             || cleared % 3 != 0
                             || self.route == 2
@@ -427,7 +547,7 @@ impl Run {
                 self.cycle(i, true);
                 if i.confirm
                     && let Some(chip) = self.offers[self.selected]
-                    && self.build.take(chip, self.room + 1)
+                    && self.build.take(chip, self.earned_depth())
                 {
                     self.mode = Mode::Fork;
                     self.offers = [None; 3];
@@ -440,6 +560,7 @@ impl Run {
                     return;
                 }
                 if i.forge
+                    && self.forge_available()
                     && self
                         .fusion
                         .open(self.room + 1, self.route == 1, self.layout.boss)
@@ -464,7 +585,17 @@ impl Run {
             Mode::Transit => {
                 self.transit = self.transit.saturating_sub(1);
                 if self.transit == 0 {
-                    self.enter(self.room + 1, self.next_route);
+                    if self.endless_floor > 0 {
+                        self.endless_floor = self.endless_floor.saturating_add(1);
+                        let next = self.endless_floor;
+                        self.enter_layout(
+                            (next - 1) % ROOM_COUNT,
+                            self.next_route,
+                            crate::endless::floor(next, self.next_route),
+                        );
+                    } else {
+                        self.enter(self.room + 1, self.next_route);
+                    }
                 }
             }
             Mode::Pause => {
@@ -478,8 +609,20 @@ impl Run {
                     && let Some(r) = Self::from_contract(index)
                 {
                     *self = r;
+                } else if i.confirm
+                    && let Some(n) = self.trial
+                    && let Some(r) = Self::from_trial(n)
+                {
+                    *self = r;
+                } else if i.confirm && self.endless_floor > 0 {
+                    self.hp = self.entry_hp.clamp(3, self.max_hp());
+                    self.enter_layout(
+                        self.room,
+                        self.route,
+                        crate::endless::floor(self.endless_floor, self.route),
+                    );
                 } else if i.confirm {
-                    self.hp = self.entry_hp.max(3);
+                    self.hp = self.entry_hp.clamp(3, self.max_hp());
                     self.enter(self.room, self.route);
                 } else if i.escape {
                     self.restart();
@@ -500,7 +643,9 @@ impl Run {
     }
 
     fn restart(&mut self) {
+        let hero = std::mem::take(&mut self.hero);
         *self = Self::new();
+        self.equip_hero(hero);
     }
 
     fn cycle(&mut self, i: Input, reward: bool) {
@@ -521,7 +666,7 @@ impl Run {
     }
 
     pub fn forge_available(&self) -> bool {
-        Fusion::qualifies(self.room + 1, self.route == 1, self.layout.boss)
+        self.is_campaign() && Fusion::qualifies(self.room + 1, self.route == 1, self.layout.boss)
     }
 
     pub fn active_gun_id(&self) -> usize {
@@ -779,7 +924,7 @@ impl Run {
                 }
             }
             _ => {
-                self.hp = (self.hp + 1).min(HP);
+                self.hp = (self.hp + 1).min(self.max_hp());
                 self.invuln = self.invuln.max(28);
                 for p in &mut self.shots {
                     if p.hostile {
@@ -908,7 +1053,7 @@ impl Run {
             }
             let delta = unit(g.x - e.x, g.y - e.y);
             let r = e.radius();
-            let speed = if e.kind >= 4 { 0.30 } else { 1.10 };
+            let speed = if guardian(e.kind) { 0.30 } else { 1.10 };
             if dist2(e.x - g.x, e.y - g.y) > speed * speed {
                 move_body(
                     &self.layout.cover,
@@ -948,7 +1093,11 @@ impl Run {
     fn fight(&mut self, i: Input) {
         use crate::delve_build::Effect as Mod;
         if i.weapon_shift != 0 {
+            let from = self.weapon;
             self.shift_weapon();
+            if self.weapon != from && self.hero.signature(5) {
+                self.hero_switch_echo = true;
+            }
         }
         self.recoil = self.recoil.saturating_sub(1);
         for c in &mut self.master_cd {
@@ -957,6 +1106,7 @@ impl Run {
         self.trail.rotate_right(1);
         self.trail[0] = (self.px, self.py);
         let mut s = self.build.stats();
+        let passive = self.hero.bonuses();
         let gun = self.active_gun();
         let relics = gun.map_or(0, |g| g.relics);
         if relics & 1 != 0 {
@@ -1003,20 +1153,34 @@ impl Run {
                     None,
                 );
             }
+            if self.hero.signature(1) {
+                let origin = (self.px, self.py);
+                let before = self.shots.len();
+                self.shots.retain(|p| {
+                    !p.hostile
+                        || dist2(p.x - origin.0, p.y - origin.1) > 42. * 42.
+                        || !line_clear(&self.layout.cover, origin, (p.x, p.y))
+                });
+                if self.shots.len() < before {
+                    self.effect(origin.0, origin.1, 42., 16, 5);
+                }
+            }
             if s.phase && s.pulse {
                 self.shots
                     .retain(|p| !p.hostile || dist2(p.x - self.px, p.y - self.py) > 40. * 40.);
                 self.synergies += 1;
             }
         } else if self.stamina_delay == 0 {
-            self.stamina = (self.stamina + 0.9 + self.hub_dodge.min(3) as f32 * 0.15).min(STAMINA);
+            self.stamina =
+                (self.stamina + 0.9 + self.hub_dodge.min(3) as f32 * 0.15 + passive.regen)
+                    .min(STAMINA);
         }
         let (direction, speed) = if self.dodge > 0 {
             (self.dodge_dir, 4.65)
         } else if i.fire {
-            (movement, 1.48)
+            (movement, 1.48 + passive.speed)
         } else {
-            (movement, 1.95)
+            (movement, 1.95 + passive.speed)
         };
         move_body(
             &self.layout.cover,
@@ -1037,17 +1201,34 @@ impl Run {
         if let Some(slot) = i.spell {
             let old = self.spell_cooldown.get(slot).copied();
             self.cast(slot, s);
-            if relics & 4 != 0
-                && old == Some(0)
-                && self.spell_cooldown.get(slot).is_some_and(|c| *c > 0)
-            {
-                self.relic_spell_spark = true;
+            if old == Some(0) && self.spell_cooldown.get(slot).is_some_and(|c| *c > 0) {
+                if relics & 4 != 0 {
+                    self.relic_spell_spark = true;
+                }
+                if self.hero.signature(4) {
+                    self.stamina = (self.stamina + 12.).min(STAMINA);
+                    self.effect(self.px, self.py, 13., 15, 2);
+                }
             }
         }
         if i.fire && self.shot_cd == 0 && self.dodge == 0 {
             self.attack_count = self.attack_count.saturating_add(1);
             let gun_id = self.active_gun_id();
             self.shoot(self.aim, s, false, gun_id);
+            if std::mem::take(&mut self.hero_switch_echo) && self.hero.signature(5) {
+                // Add one side ray, without replacing the newly selected gun's
+                // real volley or recursively triggering another echo.
+                self.friendly(
+                    self.px,
+                    self.py,
+                    rotate(self.aim, 0.36),
+                    s,
+                    true,
+                    true,
+                    self.weapon,
+                );
+                self.effect(self.px, self.py, 11., 17, 6);
+            }
             self.mastergot(s);
             self.recoil = 7;
             let donors = gun.map_or(0, |g| g.patterns & !(1 << self.weapon));
@@ -1155,6 +1336,12 @@ impl Run {
     fn damage(&mut self, n: usize, dmg: i16) {
         let e = &mut self.enemies[n];
         if e.hp <= 0 {
+            return;
+        }
+        if e.windup > 0
+            && crate::bestiary::mob(e.kind).is_some_and(|m| m.trick == 2)
+            && self.tick % 2 == 0
+        {
             return;
         }
         e.hp = (e.hp - dmg).max(0);
@@ -1325,17 +1512,28 @@ impl Run {
         if self.dodge > 0 || self.invuln > 0 {
             return;
         }
+        if std::mem::take(&mut self.hero_guard_ready) {
+            self.invuln = 24;
+            self.effect(self.px, self.py, 18., 23, 5);
+            return;
+        }
         self.hp = self.hp.saturating_sub(1);
         self.invuln = 60;
         self.effect(self.px, self.py, 13., 15, 0);
     }
 
     fn think(&mut self) {
+        for n in 0..self.enemies.len() {
+            if self.enemies[n].kind >= 5 && self.enemies[n].hp > 0 {
+                self.think_bestiary(n);
+            }
+        }
+
         let near = (self.px, self.py);
         let mut fires = Vec::new();
         let mut hurt = false;
         for e in &mut self.enemies {
-            if e.hp <= 0 {
+            if e.hp <= 0 || e.kind >= 5 {
                 continue;
             }
             e.marked = e.marked.saturating_sub(1);
@@ -1925,5 +2123,165 @@ mod tests {
         assert!(r.shots.iter().filter(|p| p.bounce >= 2).count() >= 6); // Prism
         assert!(r.enemies[0].recovery >= 32); // Bind
         assert_eq!(r.hp, 5); // Restart
+    }
+}
+
+#[cfg(test)]
+mod hero_artifact_tests {
+    use super::*;
+    use crate::artifacts::Inventory;
+
+    fn inv_at_rank(ids: [Option<usize>; 2], rank: u8) -> Inventory {
+        let mut tiers = [0; 6];
+        for &idx in ids.iter().flatten() {
+            tiers[idx] = rank;
+        }
+        Inventory {
+            owned: ids.iter().flatten().fold(0, |mask, &i| mask | (1 << i)),
+            worn: ids,
+            tiers,
+        }
+    }
+    fn inv(ids: [Option<usize>; 2]) -> Inventory {
+        inv_at_rank(ids, 5)
+    }
+    #[test]
+    fn early_ranks_supply_stats_but_not_signature_and_resume_does_not_heal() {
+        for rank in 1..=4 {
+            let mut r = Run::new();
+            r.enter(0, 0);
+            r.layout.cover.clear();
+            r.hp = 3;
+            r.equip_hero(inv_at_rank([Some(0), Some(2)], rank));
+            assert_eq!(r.max_hp(), HP + rank / 2);
+            assert_eq!(r.hp, 3);
+            assert!(!r.hero_guard_ready);
+            assert!(!r.enemies.iter().any(|e| e.marked > 0));
+            let x = r.px;
+            r.stamina = 80.;
+            r.step(Input {
+                dx: 1,
+                ..Input::default()
+            });
+            assert!(r.px - x > 2.);
+            assert!(r.stamina > 80.9);
+            let x = r.px;
+            hostile_near(&mut r, x, 174.);
+            r.step(Input::default());
+            assert_eq!(r.hp, 2);
+        }
+        let mut fresh = Run::new();
+        fresh.equip_hero(inv_at_rank([Some(0), Some(3)], 4));
+        assert_eq!(fresh.max_hp(), 10);
+        assert_eq!(fresh.hp, 10);
+        let mut resumed = Run::from_checkpoint(3, 0, Build::default(), 9).unwrap();
+        resumed.equip_hero(inv_at_rank([Some(0), Some(3)], 4));
+        assert_eq!(resumed.hp, 9);
+        resumed.equip_hero(Inventory::default());
+        assert_eq!(resumed.hp, 6);
+        assert_eq!(resumed.entry_hp, 6);
+    }
+    fn hostile_near(r: &mut Run, x: f32, y: f32) {
+        r.friendly(x, y, (0., 1.), r.build.stats(), false, false, 0);
+        r.shots.last_mut().unwrap().hostile = true;
+    }
+    #[test]
+    fn safety_guard_only_first_harm_and_rearms_on_next_room() {
+        let mut r = Run::new();
+        r.enter(0, 0);
+        r.layout.cover.clear();
+        hostile_near(&mut r, 192., 174.);
+        r.step(Input::default());
+        assert_eq!(r.hp, HP - 1); // title/contract fixtures have no wearable effects
+        r.equip_hero(inv([Some(0), None]));
+        r.invuln = 0;
+        hostile_near(&mut r, 192., 174.);
+        r.step(Input::default());
+        assert_eq!(r.hp, HP - 1);
+        assert!(!r.hero_guard_ready);
+        r.invuln = 0;
+        hostile_near(&mut r, 192., 174.);
+        r.step(Input::default());
+        assert_eq!(r.hp, HP - 2);
+        r.enter(1, 0);
+        assert!(r.hero_guard_ready);
+    }
+    #[test]
+    fn dodge_cleans_local_pellets_and_entry_marks_only_nearest() {
+        let mut r = Run::new();
+        r.enter(0, 0);
+        r.layout.cover.clear();
+        r.equip_hero(inv([Some(1), Some(2)]));
+        assert_eq!(r.enemies.iter().filter(|e| e.marked == 300).count(), 1);
+        assert_eq!(
+            r.enemies.iter().find(|e| e.marked > 0).map(|e| e.x),
+            Some(192.)
+        );
+        hostile_near(&mut r, 190., 162.);
+        hostile_near(&mut r, 270., 110.);
+        r.step(Input {
+            dodge: true,
+            dx: 1,
+            ..Input::default()
+        });
+        assert_eq!(r.shots.iter().filter(|p| p.hostile).count(), 1);
+        assert!(r.effects.iter().any(|e| e.kind == 5 && e.radius == 42.));
+    }
+    #[test]
+    fn elite_heals_once_and_spell_returns_stamina_only_if_accepted() {
+        let mut r = Run::new();
+        r.enter(1, 1);
+        r.equip_hero(inv([Some(3), Some(4)]));
+        r.stamina = 80.;
+        r.stamina_delay = 30;
+        r.step(Input {
+            spell: Some(0),
+            ..Input::default()
+        });
+        assert_eq!(r.stamina, 80.);
+        r.spells_unlocked = 1;
+        r.step(Input {
+            spell: Some(0),
+            ..Input::default()
+        });
+        assert_eq!(r.stamina, 80. - SPELL_COST[0] + 12.);
+        let after = r.stamina;
+        r.step(Input {
+            spell: Some(0),
+            ..Input::default()
+        });
+        assert_eq!(r.stamina, after);
+        r.hp = 3;
+        for e in &mut r.enemies {
+            e.hp = 0;
+        }
+        r.step(Input::default());
+        assert_eq!(r.hp, 4);
+        r.step(Input::default());
+        assert_eq!(r.hp, 4);
+    }
+    #[test]
+    fn weapon_switch_echo_is_consumed_once() {
+        let mut r = Run::new();
+        r.enter(0, 0);
+        r.layout.cover.clear();
+        r.equip_hero(inv([Some(5), None]));
+        r.step(Input {
+            fire: true,
+            weapon_shift: 1,
+            ..Input::default()
+        });
+        assert_eq!(r.weapon, 1);
+        assert_eq!(r.shots.iter().filter(|p| !p.hostile).count(), 4); // base fan of three + echo
+        assert_eq!(r.shots.iter().filter(|p| p.ghost).count(), 1);
+        assert!(!r.hero_switch_echo);
+        r.shots.clear();
+        r.shot_cd = 0;
+        r.step(Input {
+            fire: true,
+            ..Input::default()
+        });
+        assert_eq!(r.shots.iter().filter(|p| !p.hostile).count(), 3);
+        assert!(!r.shots.iter().any(|p| p.ghost));
     }
 }

@@ -16,3 +16,10 @@ mod delve_atelier;
 pub mod gun_catalog;
 
 pub mod supercraft;
+
+pub mod bestiary;
+pub mod bestiary_boss;
+pub mod bestiary_waves;
+pub mod endless;
+
+pub mod artifacts;
