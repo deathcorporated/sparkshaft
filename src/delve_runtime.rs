@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+use crate::story_act_paint::{self, Page as StoryPage};
 use crate::{
     delve_paint, hi_canvas, town_paint,
     town_runtime::{Action as TownAction, Keys as TownKeys, Town, TownSlot},
@@ -18,6 +19,7 @@ use bevy::{
     },
     winit::WinitPlugin,
 };
+use sparkshaft::story_act::{Act as StoryAct, Choice as StoryChoice, SAVE_FILE as STORY_FILE};
 use sparkshaft::{
     delve::{CaseReward, Input, Mode, Run},
     delve_build::Build,
@@ -44,6 +46,9 @@ struct ArenaPlay {
     file: Option<PathBuf>,
     profile_file: Option<PathBuf>,
     town: Town,
+    story: StoryAct,
+    story_page: Option<StoryPage>,
+    story_save_error: bool,
     home: bool,
     home_pulse: TownKeys,
     title_selected: usize,
@@ -117,6 +122,8 @@ fn resume_checkpoint(path: &std::path::Path) -> Option<Run> {
 }
 fn home(p: &mut ArenaPlay, message: Option<&'static str>) {
     p.home = true;
+    p.story_page = None;
+    p.story_save_error = false;
     p.loadout_menu = None;
     p.bag_open = false;
     p.bag_drag = None;
@@ -130,6 +137,65 @@ fn home(p: &mut ArenaPlay, message: Option<&'static str>) {
     p.pulse = Input::default();
     p.lag = 0.;
 }
+fn set_story(p: &mut ArenaPlay, next: StoryAct) -> bool {
+    if let Some(path) = &p.file
+        && let Err(err) = super::save_to(&path.with_file_name(STORY_FILE), &next.encode())
+    {
+        warn!("Could not save Second Whistle: {err}");
+        p.story_save_error = true;
+        return false;
+    }
+    p.story_save_error = false;
+    p.story = next;
+    true
+}
+
+fn story_controls(p: &mut ArenaPlay, keys: &ButtonInput<KeyCode>, enter: bool) -> bool {
+    use KeyCode::*;
+    if let Some(page) = p.story_page {
+        if keys.just_pressed(Escape) || page == StoryPage::Signal && enter {
+            p.story_page = None;
+            p.story_save_error = false;
+        } else if page == StoryPage::Foma {
+            let mut next = p.story;
+            let changed = if enter {
+                next.accept()
+            } else if keys.just_pressed(Digit1) {
+                next.resolve(StoryChoice::SoundIt)
+            } else if keys.just_pressed(Digit2) {
+                next.resolve(StoryChoice::KeepIt)
+            } else {
+                false
+            };
+            if changed && set_story(p, next) && next == StoryAct::Resolved(StoryChoice::SoundIt) {
+                p.cues.push("story-signal");
+            }
+        }
+        return true;
+    }
+    if !keys.just_pressed(KeyF) {
+        return false;
+    }
+    if p.home && p.town.dialog == Some(0) && !p.town.whistle_page {
+        p.story_page = Some(StoryPage::Foma);
+    } else if !p.home && !p.run.bench_ui && p.loot_toast.is_none() {
+        let mut next = p.story;
+        if !next.take_membrane(&p.run) {
+            return false;
+        }
+        p.story_page = Some(StoryPage::Signal);
+        if set_story(p, next) {
+            p.cues.push("story-signal");
+        }
+    } else {
+        return false;
+    }
+    p.pulse = Input::default();
+    p.home_pulse = TownKeys::default();
+    p.lag = 0.;
+    true
+}
+
 fn save_town(p: &mut ArenaPlay) {
     let body = format!(
         "{}{}\n{}\n{}\n{}\n{}\n{}\n{}\ngear1 {}\n",
@@ -177,6 +243,9 @@ fn start_full_game(p: &mut ArenaPlay) -> std::io::Result<()> {
     p.file = Some(dir.join(crate::save_slots::ARENA));
     p.profile_file = Some(dir.join(crate::save_slots::TOWN));
     p.town = Town::default();
+    p.story = StoryAct::default();
+    p.story_page = None;
+    p.story_save_error = false;
     p.loadout = 0;
     p.loadout_menu = None;
     p.last_permit = None;
@@ -1053,11 +1122,19 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         .and_then(|s| sparkshaft::options::Options::decode(s.trim_end_matches(['\r', '\n'])))
         .unwrap_or_default();
     let title_resumable = file.as_deref().and_then(resume_checkpoint).is_some();
+    let story = file
+        .as_ref()
+        .and_then(|p| std::fs::read_to_string(p.with_file_name(STORY_FILE)).ok())
+        .and_then(|contents| StoryAct::decode(&contents))
+        .unwrap_or_default();
     Ok(ArenaPlay {
         data_root,
         run: Run::new(),
         file,
         profile_file,
+        story,
+        story_page: None,
+        story_save_error: false,
         town,
         home: town_smoke || grimoire_smoke,
         options,
@@ -1456,6 +1533,9 @@ fn update(
     p.run.show_target = p.options.target_marker;
     p.run.ui_hints = p.options.hints;
     if p.home && field_loadout::controls(&mut p, &keys, enter) {
+        return;
+    }
+    if story_controls(&mut p, &keys, enter) {
         return;
     }
     if p.home {
@@ -2639,6 +2719,22 @@ fn compose(
             crate::field_guide::paint(out, guide);
         } else if !p.settings_open && p.difficulty_open.is_none() {
             field_loadout::paint(out, &p);
+            if let Some(page) = p.story_page {
+                story_act_paint::paint(out, page, p.story, p.story_save_error);
+            } else if p.home && p.town.dialog == Some(0) && !p.town.whistle_page {
+                story_act_paint::prompt(out);
+            } else if !p.home
+                && !p.bag_open
+                && !p.run.bench_ui
+                && p.loot_toast.is_none()
+                && p.story.station_visible(&p.run)
+            {
+                story_act_paint::marker(
+                    out,
+                    p.story.can_listen(&p.run),
+                    p.run.mode == Mode::Reward,
+                );
+            }
         }
     }
     if let Some(started) = started {
@@ -3129,3 +3225,49 @@ mod inventory_pointer;
 
 #[path = "inventory_smoke.rs"]
 mod inventory_smoke;
+
+#[cfg(test)]
+mod story_input_tests {
+    use super::*;
+
+    fn tap(p: &mut ArenaPlay, key: KeyCode) -> bool {
+        let mut input = ButtonInput::default();
+        input.press(key);
+        story_controls(p, &input, key == KeyCode::Enter)
+    }
+
+    #[test]
+    fn foma_can_be_skipped_then_completed_by_keyboard() {
+        let no_path_args = ["sparkshaft".to_string()];
+        let mut p = load_play(&no_path_args, None).unwrap();
+        p.home = true;
+        p.town.dialog = Some(0);
+        assert!(tap(&mut p, KeyCode::KeyF));
+        assert!(tap(&mut p, KeyCode::Escape));
+        assert_eq!(p.story, StoryAct::Unheard);
+        assert!(tap(&mut p, KeyCode::KeyF));
+        assert!(tap(&mut p, KeyCode::Enter));
+        assert_eq!(p.story, StoryAct::Searching);
+        assert!(tap(&mut p, KeyCode::Escape));
+
+        p.home = false;
+        p.run.resume_seeded(0, 0, 1, 23);
+        assert!(!tap(&mut p, KeyCode::KeyF));
+        for enemy in &mut p.run.enemies {
+            enemy.hp = 0;
+        }
+        p.run.step(Input::default());
+        (p.run.px, p.run.py) = (192.0, 180.0);
+        assert!(tap(&mut p, KeyCode::KeyF));
+        assert_eq!(p.story, StoryAct::HasMembrane);
+        assert_eq!(p.story_page, Some(StoryPage::Signal));
+        assert!(tap(&mut p, KeyCode::Enter));
+
+        p.home = true;
+        p.town.dialog = Some(0);
+        assert!(tap(&mut p, KeyCode::KeyF));
+        assert!(tap(&mut p, KeyCode::Digit2));
+        assert_eq!(p.story, StoryAct::Resolved(StoryChoice::KeepIt));
+        assert!(tap(&mut p, KeyCode::Escape));
+    }
+}
