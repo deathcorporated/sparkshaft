@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Timing-based mining tools with fixed commitment, reach, and recovery.
 use super::*;
+#[path = "melee_wave_b.rs"]
+mod melee_wave_b;
+pub use melee_wave_b::WaveCue;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u16)]
@@ -13,6 +16,14 @@ pub enum MeleeId {
     Quencher,
     Ram,
     FanTooth,
+    GroundAnchor,
+    EaveSpear,
+    RetreatStake,
+    TwinVice,
+    MirrorStamp,
+    EchoAnvil,
+    CounterLever,
+    RatchetLoop,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -36,7 +47,7 @@ pub struct MeleeSpec {
     pub cone: f32,
 }
 
-pub const MELEE: [MeleeSpec; 8] = [
+pub const MELEE: [MeleeSpec; 16] = [
     MeleeSpec {
         name: "РЫВКОВЫЙ БУР",
         hint: "ВВИНЧИВАЕТСЯ ВПЕРЁД. НЕ БЬЁТ СБОКУ.",
@@ -125,10 +136,98 @@ pub const MELEE: [MeleeSpec; 8] = [
         outer: 27.,
         cone: 0.6,
     },
+    MeleeSpec {
+        name: "ЯКОРЬ ШВА",
+        hint: "ОТ БЛИЖНЕГО КАМНЯ ИДЁТ БОКОВОЙ РАЗРЯД",
+        windup: 12,
+        active: 3,
+        recovery: 16,
+        stamina: 16.,
+        inner: 0.,
+        outer: 25.,
+        cone: -1.,
+    },
+    MeleeSpec {
+        name: "КАРНИЗНАЯ ОГЛОБЛЯ",
+        hint: "ДЛИННЫЙ УДАР ТОЛЬКО ВДОЛЬ БЛИЖНЕЙ СТЕНЫ",
+        windup: 9,
+        active: 3,
+        recovery: 17,
+        stamina: 14.,
+        inner: 9.,
+        outer: 45.,
+        cone: 0.98,
+    },
+    MeleeSpec {
+        name: "ОТСТУПНОЙ КОЛ",
+        hint: "ЗАБЕЙ КОЛ, ОТОЙДИ НАЗАД ДО УДАРА",
+        windup: 13,
+        active: 3,
+        recovery: 18,
+        stamina: 16.,
+        inner: 0.,
+        outer: 23.,
+        cone: -1.,
+    },
+    MeleeSpec {
+        name: "ДВОЙНАЯ КЛЕММА",
+        hint: "ЛОВИТ ДВЕ ВИДИМЫЕ ЦЕЛИ ПО РАЗНЫЕ СТОРОНЫ",
+        windup: 10,
+        active: 4,
+        recovery: 18,
+        stamina: 18.,
+        inner: 8.,
+        outer: 46.,
+        cone: 0.55,
+    },
+    MeleeSpec {
+        name: "ЗЕРКАЛЬНЫЙ ШТАМП",
+        hint: "РАЗВОРАЧИВАЕТ ОДИН ВХОДЯЩИЙ СНАРЯД",
+        windup: 5,
+        active: 9,
+        recovery: 17,
+        stamina: 17.,
+        inner: 8.,
+        outer: 30.,
+        cone: 0.78,
+    },
+    MeleeSpec {
+        name: "ПОЗДНЯЯ НАКОВАЛЬНЯ",
+        hint: "УДАРИТ ПО ПРЕЖНЕЙ ТОЧКЕ, ДАЖЕ ЕСЛИ УЙТИ",
+        windup: 10,
+        active: 9,
+        recovery: 20,
+        stamina: 18.,
+        inner: 0.,
+        outer: 19.,
+        cone: -1.,
+    },
+    MeleeSpec {
+        name: "ИЗНАНОЧНЫЙ РЫЧАГ",
+        hint: "ЗАЦЕПЛЯЕТ СЗАДИ И СДВИГАЕТ ПО КАСАТЕЛЬНОЙ",
+        windup: 8,
+        active: 4,
+        recovery: 18,
+        stamina: 15.,
+        inner: 0.,
+        outer: 24.,
+        cone: 0.61,
+    },
+    MeleeSpec {
+        name: "ХРАПОВАЯ ПЕТЛЯ",
+        hint: "ШАГНИ ВБОК И ЗАТЯНИ УДАР В ОБРАТНУЮ СТОРОНУ",
+        windup: 14,
+        active: 3,
+        recovery: 15,
+        stamina: 16.,
+        inner: 0.,
+        outer: 37.,
+        cone: 0.9,
+    },
 ];
 
 impl MeleeId {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 16] = [
         Self::RushDrill,
         Self::Damper,
         Self::ChainHook,
@@ -137,8 +236,15 @@ impl MeleeId {
         Self::Quencher,
         Self::Ram,
         Self::FanTooth,
+        Self::GroundAnchor,
+        Self::EaveSpear,
+        Self::RetreatStake,
+        Self::TwinVice,
+        Self::MirrorStamp,
+        Self::EchoAnvil,
+        Self::CounterLever,
+        Self::RatchetLoop,
     ];
-
     pub fn from_index(index: u16) -> Option<Self> {
         Self::ALL.get(index as usize).copied()
     }
@@ -163,6 +269,7 @@ struct Swing {
     bank: u8,
     took_target: bool,
     pair: Option<super::weapon_profiles::Stamp>,
+    wave_b: melee_wave_b::Windup,
 }
 
 #[derive(Default, Debug)]
@@ -192,6 +299,9 @@ impl MeleeState {
 }
 
 impl Run {
+    pub fn melee_wave_b_cue(&self) -> Option<WaveCue> {
+        melee_wave_b::cue(self, self.melee.swing.as_ref()?)
+    }
     /// Call exactly once per fixed Fight tick after manual/assisted aim and
     /// walking. Returns true when equipped: J is then not a gun-fire input.
     /// Pass None on a non-melee selection; the old swing aborts but its timing
@@ -232,6 +342,7 @@ impl Run {
                 bank: 0,
                 took_target: false,
                 pair: self.pair_stamp(super::weapon_profiles::WeaponUnit::Melee(id)),
+                wave_b: melee_wave_b::Windup::at(self, id, aim),
             });
             return true;
         }
@@ -252,6 +363,9 @@ impl Run {
         use MeleeId::*;
         let spec = s.id.spec();
         let elapsed = s.time - spec.windup;
+        if melee_wave_b::active(self, s, elapsed) {
+            return;
+        }
         let dir = s.aim;
         // Lock facing through a swing: lateral movement doesn't redirect a
         // committed windup. Drill strides use normal solid-cover collision.
@@ -357,6 +471,7 @@ impl Run {
                     }
                 }
                 Ram => 3,
+                _ => unreachable!("wave B has an independent controller"),
             };
             let before = e.hp;
             self.damage(n, damage);
