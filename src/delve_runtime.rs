@@ -2879,3 +2879,6 @@ mod permits_smoke;
 
 #[path = "inventory_pointer.rs"]
 mod inventory_pointer;
+#[cfg(test)]
+#[path = "inventory_controls_qa.rs"]
+mod inventory_controls_qa;
