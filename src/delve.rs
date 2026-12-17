@@ -20,6 +20,8 @@ pub fn guardian(kind: u8) -> bool {
 mod arena_difficulty;
 #[path = "arena_props.rs"]
 mod arena_props;
+#[path = "bench_grid.rs"]
+pub mod bench_grid;
 #[path = "expedition_tools.rs"]
 pub mod expedition_tools;
 #[path = "feedback_flow.rs"]
@@ -30,8 +32,6 @@ pub mod inventory_arena;
 pub mod mech;
 #[path = "side_contour.rs"]
 pub mod side_contour;
-#[path = "bench_grid.rs"]
-pub mod bench_grid;
 pub use arena_difficulty::Hazard;
 pub use arena_props::{Prop, VENT, VENT_ACTIVE, VENT_HALF};
 pub use feedback_flow::Door;
