@@ -258,7 +258,8 @@ pub(super) fn paint_bound(
     }
     c.label(221, 124, "БОЕВЫЕ ЧАРЫ", 1, GOLD);
     let spells = Grid::new(218, 135, 5, 1, 22, 4);
-    for (i, key) in ["Q", "E", "1", "2", "3"].iter().enumerate() {
+    for (i, action) in crate::controls::SPELL_ACTIONS.into_iter().enumerate() {
+        let key = crate::controls::quick_key(controls, action);
         let id = r.spellbook.and_then(|book| book[i]);
         let unlocked = r.spell_cost(i).is_some();
         crate::slot_grid::draw(
@@ -288,7 +289,7 @@ pub(super) fn paint_bound(
             );
         }
         c.label(
-            (q.x + 2) as usize,
+            (q.x + if key.chars().count() == 1 { 2 } else { (q.w - 18) / 2 + 1 }) as usize,
             (q.y + 14) as usize,
             key,
             1,

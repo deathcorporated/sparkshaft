@@ -244,6 +244,22 @@ pub fn key_label(key: KeyCode) -> &'static str {
     }
 }
 
+/// Primary shortcut for tight action cues; the controls menu shows full names
+/// and secondary shortcuts. Key caps need at most three monospaced cells.
+pub fn quick_key(controls: Option<&Controls>, action: Action) -> &'static str {
+    let key = controls.map_or_else(|| action.default_binding(), |c| c.binding(action)).primary;
+    match normalized(key) {
+        KeyCode::Space => "SPC",
+        KeyCode::ShiftLeft => "SHF",
+        KeyCode::ControlLeft => "CTL",
+        KeyCode::Backspace => "BSP",
+        KeyCode::Tab => "TAB",
+        _ => key_label(key),
+    }
+}
+pub(crate) const SPELL_ACTIONS: [Action;5] =
+    [Action::Spell1,Action::Spell2,Action::Spell3,Action::Spell4,Action::Spell5];
+
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum ChangeError {
     Reserved,

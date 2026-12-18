@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! A room-local visual receipt for the outcome of interacting with a cache.
 use crate::{
+    controls::{Action, Controls, quick_key},
     font,
     ui_icons::{self, Icon},
 };
@@ -159,17 +160,20 @@ impl Item {
     }
 }
 
-fn caption(item: Item, outcome: Outcome) -> String {
+fn caption(item: Item, outcome: Outcome, controls: Option<&Controls>) -> String {
+    let bag = quick_key(controls, Action::Bag);
+    let scrap = quick_key(controls, Action::ForkScrap);
     match (item, outcome) {
-        (Item::Spell(_), Outcome::Full) => "ГРИМУАР ПОЛОН: X РАЗОБРАТЬ".into(),
+        (Item::Spell(_), Outcome::Full) => format!("ГРИМУАР ПОЛОН: {scrap} РАЗОБРАТЬ"),
+        (Item::Gun(_) | Item::Coupler, Outcome::Full) => format!("ИНВ. ПОЛОН · {bag} ОТКРЫТЬ"),
         (_, Outcome::Full) => "НЕ ВЗЯТО: ИНВЕНТАРЬ ПОЛОН".into(),
         (_, Outcome::Scrapped(xp)) => format!("РАЗОБРАНО: +{xp} XP"),
         (_, Outcome::Exchanged(n)) => format!("ОБМЕНЯНО: +{n} ЖЕТОНОВ"),
-        (Item::Spell(_), Outcome::Known) => "УЖЕ ИЗУЧЕНО: X РАЗОБРАТЬ".into(),
-        (Item::Blueprint(_), Outcome::Known) => "УЖЕ ЕСТЬ: X ОБМЕНЯТЬ".into(),
+        (Item::Spell(_), Outcome::Known) => format!("УЖЕ ИЗУЧЕНО: {scrap} РАЗОБРАТЬ"),
+        (Item::Blueprint(_), Outcome::Known) => format!("УЖЕ ЕСТЬ: {scrap} ОБМЕНЯТЬ"),
         (_, Outcome::Known) => "НЕ ВЗЯТО: УЖЕ ЕСТЬ".into(),
-        (Item::Gun(_), Outcome::Received) => "ВЗЯТО · I ИНВЕНТАРЬ".into(),
-        (Item::Coupler, Outcome::Received) => "ВЗЯТО · I ПРИМЕНИТЬ".into(),
+        (Item::Gun(_), Outcome::Received) => format!("ВЗЯТО · {bag} ИНВЕНТАРЬ"),
+        (Item::Coupler, Outcome::Received) => format!("ВЗЯТО · {bag} ПРИМЕНИТЬ"),
         (Item::Spell(_), Outcome::Received) => "ПОЛУЧЕНО · В ГРИМУАРЕ".into(),
         (Item::Blueprint(_), Outcome::Received) => "ЧЕРТЁЖ ДОБАВЛЕН".into(),
         (Item::Health(_), Outcome::NoEffect) => "ЗДОРОВЬЕ УЖЕ ПОЛНОЕ".into(),
@@ -199,7 +203,7 @@ fn reel_left(center: i32, tile: i32, elapsed: Duration) -> i32 {
     center - 16 + tile * REEL_STEP - shifted
 }
 
-fn reel(out: &mut [u8], x: i32, y: i32, toast: &Toast) {
+fn reel(out: &mut [u8], x: i32, y: i32, toast: &Toast, skip: &str) {
     let elapsed = toast.created.elapsed();
     let center = x + CARD_W / 2;
     let sample = [
@@ -231,13 +235,18 @@ fn reel(out: &mut [u8], x: i32, y: i32, toast: &Toast) {
             font::rect(out, left + 2, y + 34, 28, 1, PAPER);
         }
     }
-    font::rect(out, x + CARD_W - 82, y - 10, 82, 10, 0x182634);
-    font::label(out, "F ПРОПУСТИТЬ", x + CARD_W - 78, y - 9, 1, PAPER);
+    let hint = format!("{skip} ПРОПУСТИТЬ");
+    let width = (hint.chars().count() as i32 * 6 + 10).max(82);
+    font::rect(out, x + CARD_W - width, y - 10, width, 10, 0x182634);
+    font::label(out, &hint, x + CARD_W - width + 4, y - 9, 1, PAPER);
     font::rect(out, center - 1, y + 1, 3, 4, PAPER);
     font::rect(out, center - 1, y + CARD_H - 5, 3, 4, PAPER);
 }
 
 pub fn paint(out: &mut [u8], run: &Run, toast: &Toast, reduced: bool) {
+    paint_bound(out, run, toast, reduced, None);
+}
+pub fn paint_bound(out: &mut [u8], run: &Run, toast: &Toast, reduced: bool, controls: Option<&Controls>) {
     if !toast.visible(run) || out.len() < 384 * 216 * 4 {
         return;
     }
@@ -258,7 +267,10 @@ pub fn paint(out: &mut [u8], run: &Run, toast: &Toast, reduced: bool) {
     font::brushed_face(out, x + 3, y + 3, CARD_W - 6, CARD_H - 6, 0x202c3b);
     font::seam(out, x, y, CARD_W, CARD_H, 0xe7b286, 0x6a483d);
     if !reduced && !toast.revealed && toast.created.elapsed() < REEL_TIME + REEL_HOLD {
-        reel(out, x, y, toast);
+        let action = if run.bench_ui { Action::BenchInteract } else if run.mode == Mode::Fork {
+            Action::ForkInteract
+        } else { Action::Interact };
+        reel(out, x, y, toast, quick_key(controls, action));
         return;
     }
     font::rect(out, x + 5, y + 4, 32, 31, icon_bg);
@@ -276,7 +288,7 @@ pub fn paint(out: &mut [u8], run: &Run, toast: &Toast, reduced: bool) {
     font::label(out, &name, x + 41, y + 16, 1, PAPER);
     font::label(
         out,
-        &caption(toast.item, toast.outcome),
+        &caption(toast.item, toast.outcome, controls),
         x + 41,
         y + 27,
         1,
@@ -323,7 +335,7 @@ mod tests {
                 .all(|&v| v == 0)
         );
         assert!(out[(201 * 4) * stride..].iter().all(|&v| v == 0));
-        assert!(caption(receipt.item, receipt.outcome).contains("ПОЛОН"));
+        assert!(caption(receipt.item, receipt.outcome, None).contains("ПОЛОН"));
         r.room += 1;
         assert!(!receipt.visible(&r));
         r.room -= 1;

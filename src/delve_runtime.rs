@@ -3506,7 +3506,7 @@ fn compose(
             } else if !p.home
                 && let Some(toast) = &p.loot_toast
             {
-                crate::case_toast::paint(out, &p.run, toast, p.options.reduced);
+                crate::case_toast::paint_bound(out, &p.run, toast, p.options.reduced, Some(&p.controls));
             }
         }
         let story_key = |action| crate::controls::key_label(p.controls.binding(action).primary);
@@ -4032,6 +4032,103 @@ mod cache_receipt_tests {
         });
         resolve_case(p);
     }
+    #[test]
+    fn remapped_case_and_spell_keys_drive_production_visuals_and_preserve_blocked_loot() {
+        const W: usize = 1536;
+        const H: usize = 864;
+        use KeyCode::*;
+        let mut p = seeded_case(1);
+        p.home = false;
+        p.options.reduced = false;
+        p.run.spare_guns = [Some(1); 4];
+        let reward = choose_cache_reward(&p);
+        assert!(matches!(reward, CaseReward::Gun(_)));
+        for (act, key) in [
+            (Bind::Bag, KeyZ),
+            (Bind::ForkInteract, F12),
+            (Bind::Interact, F1),
+            (Bind::Spell1, Backspace),
+            (Bind::SwitchWeapon, F9),
+        ] {
+            p.controls.set(act, Some(key), None).unwrap();
+        }
+        let mut images = Assets::<Image>::default();
+        let texture = images.add(Image::new_fill(
+            Extent3d { width: W as u32, height: H as u32, depth_or_array_layers: 1 },
+            TextureDimension::D2, &[0,0,0,255], TextureFormat::Rgba8UnormSrgb,
+            RenderAssetUsages::default(),
+        ));
+        let mut a = App::new();
+        a.init_resource::<Time>()
+            .insert_resource(ButtonInput::<KeyCode>::default())
+            .insert_resource(images)
+            .insert_resource(Display { texture: texture.clone(), target: None })
+            .insert_resource(p)
+            .add_systems(Update, (update, compose).chain());
+        let press = |a: &mut App, key| {
+            let mut keys = ButtonInput::default();
+            keys.press(key);
+            a.world_mut().insert_resource(keys);
+            a.world_mut().resource_mut::<Time>().advance_by(Duration::from_micros(16667));
+            a.update();
+        };
+        let frame = |a: &App| a.world().resource::<Assets<Image>>()
+            .get(&texture).unwrap().data.as_ref().unwrap().clone();
+        let expect_glyph = |frame: &[u8], message: &str, (x,y), colors: &[u32]| {
+            let seen = colors.iter().any(|&color| {
+                let mut expected = vec![0; W*H*4];
+                crate::font::label(&mut expected, message, x, y, 1, color);
+                let mut count = 0;
+                for (want, got) in expected.chunks_exact(4).zip(frame.chunks_exact(4)) {
+                    if want[3] != 0 {
+                        count += 1;
+                        if want != got { return false; }
+                    }
+                }
+                count > 0
+            });
+            assert!(seen, "missing visual key cue {message:?} at {x},{y}");
+        };
+        press(&mut a, F1); // Fight's interact is not the fork's interact.
+        assert!(a.world().resource::<ArenaPlay>().loot_toast.is_none());
+        press(&mut a, F12);
+        let p = a.world().resource::<ArenaPlay>();
+        assert_eq!(p.run.pending_case,Some(reward));
+        assert!(!p.run.case_taken);
+        let card_x = if p.run.py >= 147. && p.run.px > 192. { 10 } else { 154 };
+        expect_glyph(&frame(&a),"F12 ПРОПУСТИТЬ",(card_x+220-94+4,148),&[0xffeed3]);
+        press(&mut a, F12);
+        expect_glyph(&frame(&a),"ИНВ. ПОЛОН · Z ОТКРЫТЬ",(card_x+41,184),&[0xff9484]);
+        press(&mut a, KeyI);
+        assert!(!a.world().resource::<ArenaPlay>().bag_open);
+        press(&mut a, KeyZ);
+        assert!(a.world().resource::<ArenaPlay>().bag_open);
+        expect_glyph(&frame(&a),"BSP",(221,149),&[0xf2deb7,0xb6b8bf]);
+        press(&mut a, KeyZ);
+        {
+            let mut p = a.world_mut().resource_mut::<ArenaPlay>();
+            p.run.spare_guns[2] = None;
+        }
+        press(&mut a, F12);
+        let p = a.world().resource::<ArenaPlay>();
+        assert!(p.run.case_taken && p.run.pending_case.is_none());
+        let CaseReward::Gun(id) = reward else { unreachable!() };
+        assert_eq!(p.run.spare_guns[2],Some(id));
+
+        {
+            let mut p = a.world_mut().resource_mut::<ArenaPlay>();
+            p.run.resume_seeded(0, 0, 1, 23);
+            p.run.spells_unlocked = 1;
+            p.run.spellbook = None;
+            p.loot_toast = None;
+        }
+        press(&mut a, KeyQ);
+        assert_eq!(a.world().resource::<ArenaPlay>().run.spell_cooldown[0],0);
+        expect_glyph(&frame(&a),"BSP",(8,207),&[0x8be0dc,0x8ce9e7,0x8e849a]);
+        press(&mut a, Backspace);
+        assert!(a.world().resource::<ArenaPlay>().run.spell_cooldown[0]>0);
+    }
+
     #[test]
     fn same_coupler_after_capacity_clears_and_skip_never_duplicates() {
         let mut p = seeded_case(3);

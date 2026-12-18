@@ -33,7 +33,7 @@ const ICE: C = 0x8ce9e7;
 const RED: C = 0xff7468;
 const VIOLET: C = 0xd4a5ff;
 const ROUTE: [C; 3] = [ICE, RED, GOLD];
-const SPELL_KEYS: [&str; 5] = ["Q", "E", "1", "2", "3"];
+use crate::controls::{Action as BindingAction, Controls, quick_key, SPELL_ACTIONS};
 const SPELL_HUD: [&str; 5] = ["ОТБОЙ", "МАЯК", "ПРИЗМА", "СТЯЖКА", "РЕСТАРТ"];
 const MODULE_TONES: [C; 10] = [
     ICE, GOLD, VIOLET, 0x82b9ff, 0x6cbda3, 0xe29dc5, RED, 0xffd49a, 0xff9a64, 0xa9a2ff,
@@ -370,7 +370,7 @@ fn enemy(
     );
 }
 
-fn hud(c: &mut Canvas<'_>, r: &Run) {
+fn hud(c: &mut Canvas<'_>, r: &Run, controls: Option<&Controls>) {
     let dispatcher = r.guardian_trial.is_some()
         || r.guardian_wave_b_trial.is_some()
         || r.guardian_wave_c_trial.is_some()
@@ -466,7 +466,7 @@ fn hud(c: &mut Canvas<'_>, r: &Run) {
         if r.selected_melee().is_some() {
             "БЛИЖ."
         } else {
-            "TAB"
+            quick_key(controls, BindingAction::SwitchWeapon)
         },
         350,
         19,
@@ -847,7 +847,7 @@ fn smith(c: &mut Canvas<'_>, r: &Run, reduced: bool) {
     );
 }
 
-fn draft(c: &mut Canvas<'_>, r: &Run) {
+fn draft(c: &mut Canvas<'_>, r: &Run, controls: Option<&Controls>) {
     c.dim();
     c.plate(21, 43, 342, 153, ICE);
     heading(
@@ -861,7 +861,7 @@ fn draft(c: &mut Canvas<'_>, r: &Run) {
         c.center(
             &format!(
                 "{} {} / {}",
-                SPELL_KEYS[spell], SPELL_NAMES[spell], SPELL_DESC[spell]
+                quick_key(controls, SPELL_ACTIONS[spell]), SPELL_NAMES[spell], SPELL_DESC[spell]
             ),
             192,
             70,
@@ -1917,7 +1917,7 @@ fn world_route(c: &mut Canvas<'_>, r: &Run) {
     }
 }
 
-fn forks(c: &mut Canvas<'_>, r: &Run, reduced: bool) {
+fn forks(c: &mut Canvas<'_>, r: &Run, reduced: bool, controls: Option<&Controls>) {
     if r.bench_ui {
         smith(c, r, reduced);
         return;
@@ -1955,7 +1955,7 @@ fn forks(c: &mut Canvas<'_>, r: &Run, reduced: bool) {
         );
         if let Some(spell) = r.last_spell_reward.filter(|&i| i < SPELL_NAMES.len()) {
             c.center(
-                &format!("{} {}", SPELL_KEYS[spell], SPELL_NAMES[spell]),
+                &format!("{} {}", quick_key(controls, SPELL_ACTIONS[spell]), SPELL_NAMES[spell]),
                 192,
                 157,
                 1,
@@ -1990,7 +1990,7 @@ fn forks(c: &mut Canvas<'_>, r: &Run, reduced: bool) {
         c.center(
             &format!(
                 "{} {} / {}",
-                SPELL_KEYS[spell], SPELL_NAMES[spell], SPELL_DESC[spell]
+                quick_key(controls, SPELL_ACTIONS[spell]), SPELL_NAMES[spell], SPELL_DESC[spell]
             ),
             192,
             70,
@@ -2135,9 +2135,10 @@ fn telegraph(c: &mut Canvas<'_>, kind: u8, p: (i32, i32), dir: (f32, f32), left:
     );
     c.circle(q.0, q.1, if bright { 3 } else { 2 }, col, false);
 }
-fn spells(c: &mut Canvas<'_>, r: &Run) {
+fn spells(c: &mut Canvas<'_>, r: &Run, controls: Option<&Controls>) {
     c.r(0, 204, W, 12, INK);
-    for (i, key) in SPELL_KEYS.iter().enumerate() {
+    for (i, action) in SPELL_ACTIONS.into_iter().enumerate() {
+        let key = quick_key(controls, action);
         let x = 6 + i as i32 * 75;
         let id = r.spellbook.and_then(|book| book[i]);
         let spec = id.and_then(sparkshaft::magic_catalog::spell);
@@ -2160,21 +2161,23 @@ fn spells(c: &mut Canvas<'_>, r: &Run) {
         } else {
             ICE
         };
+        let cells = key.chars().count();
+        let extra = (cells.saturating_sub(1) * 6) as i32;
         c.r(x, 205, 72, 10, if unlocked { 0x242431 } else { DARK });
-        c.r(x, 205, 9, 10, if unlocked { 0x42565a } else { 0x322d3e });
+        c.r(x, 205, 9 + extra, 10, if unlocked { 0x42565a } else { 0x322d3e });
         c.t(key, x + 2, 207, 1, col);
         if let Some(icon) = id.map(crate::ui_icons::Icon::SpellId).or_else(|| {
             r.spellbook
                 .is_none()
                 .then_some(crate::ui_icons::Icon::Spell(i))
         }) {
-            crate::ui_icons::draw(c.0, icon, x + 11, 206, 1, !unlocked);
+            crate::ui_icons::draw(c.0, icon, x + 11 + extra, 206, 1, !unlocked);
         }
         if cd > 0 && unlocked {
-            c.fit(label, x + 21, 207, 6, col);
+            c.fit(label, x + 21 + extra, 207, 6 - cells.saturating_sub(1), col);
             c.t(&format!("{}", cd.div_ceil(60)), x + 60, 207, 1, PAPER);
         } else {
-            c.fit(label, x + 21, 207, if unlocked { 8 } else { 7 }, col);
+            c.fit(label, x + 21 + extra, 207, (if unlocked { 8 } else { 7 }) - cells.saturating_sub(1), col);
             if !unlocked {
                 c.border(x + 65, 207, 5, 6, col);
                 c.r(x + 65, 209, 5, 4, col);
@@ -2843,13 +2846,13 @@ pub fn paint_adjusted_bound(
     ranged_threadwork_paint::show(c.0, r);
     ranged_clearance_paint::show(c.0, r);
     aim_brackets(&mut c, r);
-    hud(&mut c, r);
+    hud(&mut c, r, controls);
     if r.mode == Mode::Fight {
         pair_panel::combat_hud(&mut c, r);
     }
     match r.mode {
-        Mode::Reward => draft(&mut c, r),
-        Mode::Fork => forks(&mut c, r, reduced),
+        Mode::Reward => draft(&mut c, r, controls),
+        Mode::Fork => forks(&mut c, r, reduced, controls),
         Mode::Pause | Mode::Dead | Mode::Won => contract(&mut c, r, &r.mode),
         Mode::Transit => {
             let blades = (15 - (r.transit as i32 - 15).abs()).max(0);
@@ -2868,7 +2871,7 @@ pub fn paint_adjusted_bound(
                 c.center(next.title, 192, 114, 1, PAPER);
             }
         }
-        Mode::Fight => spells(&mut c, r),
+        Mode::Fight => spells(&mut c, r, controls),
         Mode::Title => {}
     }
 }
@@ -2887,7 +2890,7 @@ mod tests {
         let mut out = vec![0; (W * H * 4) as usize];
         let mut c = Canvas(&mut out);
         c.r(0, 0, W, H, 0x223344);
-        forks(&mut c, &r, true);
+        forks(&mut c, &r, true, None);
         let middle = ((100 * W + 192) * 4) as usize;
         assert_eq!(&out[middle..middle + 4], &[0x22, 0x33, 0x44, 255]);
         let footer = ((204 * W + 365) * 4) as usize;
