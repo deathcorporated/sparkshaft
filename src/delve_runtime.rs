@@ -60,6 +60,7 @@ enum StartScope {
 
 #[derive(Resource)]
 struct ArenaPlay {
+    case_receipts: sparkshaft::town_case_receipts::CaseReceipts,
     data_root: Option<PathBuf>,
     run: Run,
     guardian_desk: guardian_desk_runtime::Session,
@@ -518,8 +519,11 @@ fn story_controls(p: &mut ArenaPlay, keys: &ButtonInput<KeyCode>, enter: bool) -
     true
 }
 
-fn save_town(p: &mut ArenaPlay) {
-    let body = format!(
+fn try_save_town(p: &ArenaPlay) -> std::io::Result<()> {
+    let Some(path) = &p.profile_file else {
+        return Ok(());
+    };
+    let mut body = format!(
         "{}{}\n{}\n{}\n{}\n{}\n{}\n{}\ngear1 {}\n",
         p.town.profile.encode(),
         p.town.master.encode(),
@@ -531,9 +535,15 @@ fn save_town(p: &mut ArenaPlay) {
         p.difficulty_progress.encode(),
         p.loadout
     );
-    if let Some(path) = &p.profile_file
-        && let Err(err) = super::save_to(path, &body)
-    {
+    if !p.case_receipts.is_empty() {
+        body.push_str(&p.case_receipts.encode());
+        body.push('\n');
+    }
+    super::save_to(path, &body)
+}
+
+fn save_town(p: &mut ArenaPlay) {
+    if let Err(err) = try_save_town(p) {
         p.town.message = Some("НЕ УДАЛОСЬ СОХРАНИТЬ ГОРОДОК");
         warn!("Could not save town profile: {err}");
     }
@@ -568,6 +578,7 @@ fn start_full_game(p: &mut ArenaPlay) -> std::io::Result<()> {
     p.master_wave_a = master_wave_a_runtime::Session::load(p.file.as_deref());
     p.master_c = masterwork_c_runtime::Session::load(p.file.as_deref());
     p.town = Town::default();
+    p.case_receipts.clear();
     p.story = StoryAct::default();
     p.relay = Relay::default();
     p.roster = Roster::default();
@@ -625,7 +636,7 @@ fn apply_town(p: &mut ArenaPlay, act: TownAction) {
             if let Some(r) = p.file.as_deref().and_then(resume_checkpoint) {
                 p.run = r;
                 if p.run.run_seed == 0 {
-                    p.run.run_seed = 0x5cb67ad4b21c32e1;
+                    p.run.run_seed = LEGACY_CAMPAIGN_SEED;
                     if p.run.layout.rest {
                         p.run.special_room = 2;
                     }
@@ -697,6 +708,10 @@ fn enter_run(p: &mut ArenaPlay, act: TownAction, write_checkpoint: bool) {
     p.pair_menu = None;
     pair_setup::prepare(p, act == TownAction::Resume);
     p.resumed_checkpoint = act == TownAction::Resume;
+    if p.resumed_checkpoint {
+        // Loaded (and normalized) the active campaign checkpoint before reconciling.
+        reconcile_case_receipt(p);
+    }
     p.master_wave_a.apply(&mut p.run);
     p.master_c.apply(&mut p.run);
     p.last_permit = None;
@@ -715,8 +730,7 @@ fn enter_run(p: &mut ArenaPlay, act: TownAction, write_checkpoint: bool) {
         }
         if write_checkpoint
             && act == TownAction::New
-            && let Some(file) = &p.file
-            && let Err(err) = super::save_to(file, &checkpoint(&p.run))
+            && let Err(err) = try_save_field(p)
         {
             warn!("Could not save new expedition: {err}");
         }
@@ -838,16 +852,57 @@ fn reward_after_tick(p: &mut ArenaPlay, before: Mode) -> bool {
     tokens || relic || finale || artifact || xp || catchup || difficulty_clear
 }
 
-fn try_save_field(p: &ArenaPlay) -> std::io::Result<()> {
+const LEGACY_CAMPAIGN_SEED: u64 = 0x5cb67ad4b21c32e1;
+
+fn case_receipt_key(p: &ArenaPlay) -> Option<sparkshaft::town_case_receipts::CaseKey> {
+    use sparkshaft::town_case_receipts::CaseKey;
+    if p.file.is_none() || !p.run.is_campaign() || !p.run.has_case() {
+        return None;
+    }
+    let r = &p.run;
+    // Old checkpoints normalize zero on Continue before the first claim.
+    let seed = if r.run_seed == 0 { LEGACY_CAMPAIGN_SEED } else { r.run_seed };
+    CaseKey::new(seed, r.difficulty, r.room, r.route)
+}
+
+fn reconcile_case_receipt(p: &mut ArenaPlay) -> bool {
+    if !case_receipt_key(p).is_some_and(|key| p.case_receipts.contains(key)) {
+        return false;
+    }
+    p.run.case_taken = true;
+    p.run.pending_case = None;
+    p.loot_toast = None;
+    if let Err(err) = try_save_field(p) {
+        warn!("Could not reconcile committed case in arena checkpoint: {err}");
+    }
+    true
+}
+
+fn try_save_field(p: &mut ArenaPlay) -> std::io::Result<()> {
     if p.run.is_campaign()
         && matches!(p.run.mode, Mode::Fight | Mode::Fork)
         && let Some(file) = &p.file
     {
         super::save_to(file, &checkpoint(&p.run))?;
+        if file.file_name().is_some_and(|name| name == crate::save_slots::ARENA)
+            && !p.case_receipts.is_empty()
+        {
+            // A successful canonical checkpoint replacement supersedes all older
+            // resumable states: Continue never falls back while it exists.
+            // Keep the only possible still-unsettled current claim.
+            let unresolved = (!p.run.case_taken)
+                .then(|| case_receipt_key(p))
+                .flatten()
+                .filter(|&key| p.case_receipts.contains(key));
+            p.case_receipts.clear();
+            if let Some(key) = unresolved {
+                p.case_receipts.insert(key);
+            }
+        }
     }
     Ok(())
 }
-fn save_field(p: &ArenaPlay) {
+fn save_field(p: &mut ArenaPlay) {
     if let Err(err) = try_save_field(p) {
         warn!("Could not save room inventory: {err}");
     }
@@ -930,7 +985,7 @@ fn choose_cache_reward(p: &ArenaPlay) -> CaseReward {
         _ => reserve_case_reward(p, CaseReward::Tokens(3), 3),
     }
 }
-fn resolve_case(p: &mut ArenaPlay) -> bool {
+fn resolve_case(p: &mut ArenaPlay) {
     use crate::case_toast::{Item, Outcome, Toast};
     let a = std::mem::take(&mut p.run.case_action);
     // F during the reel only advances the presentation, never opens another case.
@@ -939,10 +994,13 @@ fn resolve_case(p: &mut ArenaPlay) -> bool {
             .as_mut()
             .is_some_and(|toast| toast.skip(&p.run, p.options.reduced))
     {
-        return false;
+        return;
     }
     if p.run.case_taken || !p.run.has_case() || a == 0 {
-        return false;
+        return;
+    }
+    if reconcile_case_receipt(p) {
+        return;
     }
     let stock = p.run.pending_case.unwrap_or_else(|| choose_cache_reward(p));
     // Guns and couplers live entirely in the arena checkpoint. Keep these
@@ -950,6 +1008,21 @@ fn resolve_case(p: &mut ArenaPlay) -> bool {
     let inventory_before = matches!(stock, CaseReward::Gun(_) | CaseReward::Coupler)
         .then(|| p.run.inventory_snapshot());
     let case_taken_before = p.run.case_taken;
+    let town_before = matches!(
+        stock,
+        CaseReward::Spell(_)
+            | CaseReward::Blueprint(_)
+            | CaseReward::Experience(_)
+            | CaseReward::Tokens(_)
+    )
+    .then(|| {
+        (
+            p.town.hero.clone(),
+            p.town.profile.tokens,
+            p.town.master.clone(),
+            p.run.master_stock.clone(),
+        )
+    });
     p.run.pending_case = Some(stock);
     let (item, received, persistent, outcome) = match stock {
         CaseReward::Spell(id) => {
@@ -1029,6 +1102,42 @@ fn resolve_case(p: &mut ArenaPlay) -> bool {
         }
     };
     p.run.field_notice = 0;
+    if persistent {
+        let key = case_receipt_key(p);
+        let mut inserted = false;
+        // Town is the single authority for these grants. Save the claim receipt
+        // next to the changed value in one atomic replacement before closing the case.
+        let committed = if p.file.is_some() && p.profile_file.is_none() {
+            false // Cannot mistake an ephemeral town return for a durable grant.
+        } else if let Some(key) = key {
+            inserted = p.case_receipts.insert(key);
+            inserted
+        } else {
+            !p.run.is_campaign() || p.file.is_none()
+        };
+        let result = if committed {
+            try_save_town(p)
+        } else {
+            Err(std::io::Error::other("invalid or full campaign case receipt ledger"))
+        };
+        if let Err(err) = result {
+            warn!("Could not commit town-backed case grant: {err}");
+            if inserted && let Some(key) = key {
+                p.case_receipts.remove(key);
+            }
+            if let Some((hero, tokens, master, run_master)) = town_before {
+                p.town.hero = hero;
+                p.town.profile.tokens = tokens;
+                p.town.master = master;
+                p.run.master_stock = run_master;
+            }
+            // Freeze a newly rolled stock too if the arena is still writable.
+            // A previously persisted pending key stays unchanged either way.
+            save_field(p);
+            p.loot_toast = Some(Toast::new(&p.run, item, Outcome::WriteFailed, true));
+            return;
+        }
+    }
     if received {
         p.run.case_taken = true;
         p.run.pending_case = None;
@@ -1041,7 +1150,7 @@ fn resolve_case(p: &mut ArenaPlay) -> bool {
             p.run.case_taken = case_taken_before;
             p.run.pending_case = Some(stock);
             p.loot_toast = Some(Toast::new(&p.run, item, Outcome::WriteFailed, true));
-            return false;
+            return;
         }
     } else {
         save_field(p);
@@ -1050,7 +1159,6 @@ fn resolve_case(p: &mut ArenaPlay) -> bool {
     if received {
         p.cues.push("upgrade");
     }
-    persistent
 }
 
 fn cache_token(stock: Option<CaseReward>) -> String {
@@ -1489,13 +1597,37 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
     let profile_file = file
         .as_ref()
         .map(|p| p.with_file_name(crate::save_slots::TOWN));
+    use sparkshaft::town_case_receipts::CaseReceipts;
     let mut town = Town::default();
     let mut difficulty_progress = DifficultyProgress::default();
     let mut loadout = 0;
-    if let Some(body) = profile_file
-        .as_deref()
-        .and_then(|path| std::fs::read_to_string(path).ok())
-    {
+    let mut case_receipts = CaseReceipts::default();
+    let town_body = match profile_file.as_deref() {
+        None => None,
+        Some(path) => match std::fs::read_to_string(path) {
+            Ok(body) => Some(body),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                // A dangling link is not an absent legacy town record.
+                match std::fs::symlink_metadata(path) {
+                    Err(missing) if missing.kind() == std::io::ErrorKind::NotFound => None,
+                    _ => return Err(e),
+                }
+            }
+            Err(e) => return Err(e),
+        },
+    };
+    if let Some(body) = town_body {
+        // Unlike the historical optional progression fields, an invalid claim
+        // ledger cannot default to empty: that would regrant committed rewards.
+        let invalid_receipts = || std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "повреждён журнал наград тайников",
+        );
+        if body.split('\n').enumerate().any(|(row, line)| {
+            line.starts_with("case-receipts") && row != 9
+        }) {
+            return Err(invalid_receipts());
+        }
         let mut lines = body.lines();
         if let Some(p) = lines.next().and_then(TownProfile::decode) {
             town.profile = p;
@@ -1559,6 +1691,12 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
             .and_then(|id| id.parse::<u8>().ok())
             .filter(|&id| field_loadout::available(difficulty_progress, id))
             .unwrap_or_default();
+        if let Some(line) = lines.next() {
+            if lines.next().is_some() || !body.ends_with(&format!("{line}\n")) {
+                return Err(invalid_receipts());
+            }
+            case_receipts = CaseReceipts::decode(line).ok_or_else(invalid_receipts)?;
+        }
     }
     town.hero.recognize_completion(
         town.descent.unlocked,
@@ -1618,6 +1756,7 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
     let master_wave_a = master_wave_a_runtime::Session::load(file.as_deref());
     let master_c = masterwork_c_runtime::Session::load(file.as_deref());
     Ok(ArenaPlay {
+        case_receipts,
         data_root,
         run: Run::new(),
         guardian_desk,
@@ -2186,7 +2325,7 @@ fn update(
             let result = if let Some(dst) = dst { p.run.bag_transfer(src, dst) }
                 else { p.run.bag_enter(src) };
             p.bag_notice = Some(match result {
-                Ok(()) => match try_save_field(&p) {
+                Ok(()) => match try_save_field(&mut p) {
                     Ok(()) => {
                         if let Some(dst) = dst { p.bag_choice = dst; }
                         "ПЕРЕНЕСЕНО"
@@ -2394,9 +2533,7 @@ fn update(
         p.run.entry_hp = p.run.hp;
         p.cues.push("town-buy");
         save_town(&mut p);
-        if let Some(file) = &p.file
-            && let Err(err) = super::save_to(file, &checkpoint(&p.run))
-        {
+        if let Err(err) = try_save_field(&mut p) {
             warn!("Could not save health after medkit: {err}");
         }
     }
@@ -2596,13 +2733,13 @@ fn update(
             || (!old_tool_spent && p.run.tool_used())
             || p.run.mech_wave_cd > old_mech_cd;
         if p.run.case_action != 0 {
-            town_dirty |= resolve_case(&mut p);
+            resolve_case(&mut p);
         }
         if p.loot_toast.is_some_and(|toast| !toast.current(&p.run)) {
             p.loot_toast = None;
         }
         if !crate_open_before && p.run.field_crate_taken
-            && let Err(err) = try_save_field(&p)
+            && let Err(err) = try_save_field(&mut p)
         {
             warn!("Could not commit field crate pickup: {err}");
             if let Some(snapshot) = crate_inventory {
@@ -2664,7 +2801,7 @@ fn update(
         save_town(&mut p);
     }
     if equipment_dirty {
-        save_field(&p);
+        save_field(&mut p);
     }
     if p.run.is_campaign()
         && (p.run.room != previous_room
@@ -2673,9 +2810,7 @@ fn update(
         && matches!(p.run.mode, Mode::Fight | Mode::Fork)
     {
         p.cues.push("exit");
-        if let Some(file) = &p.file
-            && let Err(err) = super::save_to(file, &checkpoint(&p.run))
-        {
+        if let Err(err) = try_save_field(&mut p) {
             warn!("Could not save arena checkpoint: {err}");
         }
     }
@@ -2683,8 +2818,7 @@ fn update(
         && p.run.mode == Mode::Fork
         && p.run.bench_ui
         && (p.run.craft_count, p.run.fusion.reserve()) != previous_forge
-        && let Some(file) = &p.file
-        && let Err(err) = super::save_to(file, &checkpoint(&p.run))
+        && let Err(err) = try_save_field(&mut p)
     {
         warn!("Could not save forged equipment: {err}");
     }
@@ -5098,3 +5232,6 @@ mod ranged_aux_qa;
 
 #[cfg(test)]
 mod h1_cache_retry_qa;
+
+#[cfg(test)]
+mod town_case_qa;
