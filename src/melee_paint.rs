@@ -6,6 +6,9 @@ use sparkshaft::delve::melee::{MeleeId, MeleePose, Phase};
 #[path = "melee_wave_b_paint.rs"]
 mod melee_wave_b_paint;
 pub(crate) use melee_wave_b_paint::cue as wave_b_cue;
+#[path = "melee_wave_c_paint.rs"]
+mod melee_wave_c_paint;
+pub(crate) use melee_wave_c_paint::cue as wave_c_cue;
 
 const EDGE: u32 = 0x191823;
 const IRON: u32 = 0x575d67;
@@ -343,7 +346,8 @@ pub(crate) fn draw(out: &mut [u8], id: MeleeId, at: (f32, f32), aim: (f32, f32))
             }
             m.rivet((43, 0));
         }
-        _ => melee_wave_b_paint::draw(&mut m, id),
+        _ if (id as u16) < 16 => melee_wave_b_paint::draw(&mut m, id),
+        _ => melee_wave_c_paint::draw(&mut m, id),
     }
 }
 
@@ -451,7 +455,7 @@ mod tests {
     }
 
     #[test]
-    fn sixteen_native_profiles_are_nonempty_and_unique() {
+    fn all_native_profiles_are_nonempty_and_unique() {
         let mut hashes = std::collections::HashSet::new();
         for i in 0..16 {
             let mut out = vec![0; hi_canvas::WIDTH * hi_canvas::HEIGHT * 4];

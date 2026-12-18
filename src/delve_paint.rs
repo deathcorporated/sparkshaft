@@ -2085,7 +2085,9 @@ pub fn paint_adjusted(out: &mut [u8], r: &Run, reduced: bool) {
         crate::melee_paint::draw(c.0, tool, grip, dir);
         if let Some(pose) = pose {
             // Phase outlines encode a different shape even with reduced flashes.
-            if let Some(shape) = r.melee_wave_b_cue() {
+            if let Some(shape) = r.melee_wave_c_cue() {
+                crate::melee_paint::wave_c_cue(c.0, shape, pose.phase);
+            } else if let Some(shape) = r.melee_wave_b_cue() {
                 crate::melee_paint::wave_b_cue(c.0, shape, pose.phase);
             } else {
                 crate::melee_paint::telegraph(c.0, (r.px, r.py), pose);
