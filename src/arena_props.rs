@@ -201,6 +201,7 @@ impl Run {
         }
         for prop in releases {
             let at = (prop.x, prop.y);
+            self.wave_h_release_fixture(at, prop.kind);
             let blast = prop.kind == BARREL;
             let radius = if blast { BARREL_RADIUS } else { VALVE_RADIUS };
             self.effect(at.0, at.1, radius, 24, if blast { 8 } else { 9 });

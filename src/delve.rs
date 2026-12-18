@@ -61,6 +61,8 @@ pub mod ranged_wave_e;
 pub mod ranged_wave_f;
 #[path = "ranged_wave_g.rs"]
 pub mod ranged_wave_g;
+#[path = "ranged_wave_h.rs"]
+pub mod ranged_wave_h;
 #[path = "side_contour.rs"]
 pub mod side_contour;
 #[path = "weapon_profiles.rs"]
@@ -241,6 +243,7 @@ pub struct Run {
     ranged_e: ranged_wave_e::Kit,
     ranged_f: ranged_wave_f::Kit,
     ranged_g: ranged_wave_g::Kit,
+    ranged_h: ranged_wave_h::Kit,
     pub room: usize,
     pub route: u8,
     pub layout: Layout,
@@ -368,6 +371,7 @@ impl Run {
             ranged_e: Default::default(),
             ranged_f: Default::default(),
             ranged_g: Default::default(),
+            ranged_h: Default::default(),
             contour: Default::default(),
             workshop_c: Default::default(),
             wave_a: Default::default(),
@@ -582,6 +586,7 @@ impl Run {
         self.ranged_e = Default::default();
         self.ranged_f = Default::default();
         self.ranged_g = Default::default();
+        self.ranged_h = Default::default();
         self.aim_target = None;
         self.spell_lock = None;
         self.dodge = 0;
@@ -1572,6 +1577,7 @@ impl Run {
         // Capture natural facing before computing the assistance vector. In
         // particular a stationary dodge never lunges toward a locked enemy.
         self.aim = self.aim_manual;
+        self.wave_h_tick(pointing);
 
         self.invuln = self.invuln.saturating_sub(1);
         self.dodge = self.dodge.saturating_sub(1);
@@ -1656,6 +1662,7 @@ impl Run {
             PLAYER_R,
         );
         self.wave_f_dash_crossover(before_motion);
+        self.wave_h_retrieve();
 
         if self.dodge == 5
             && self.dodge_footprints[0]
@@ -1714,6 +1721,7 @@ impl Run {
             && self.wave_b_can_fire(gun_id)
             && self.wave_c_can_fire(gun_id)
             && self.wave_d_can_fire(gun_id)
+            && self.wave_h_can_fire(gun_id)
         {
             self.attack_count = self.attack_count.saturating_add(1);
             if !self.wave_b_signal(gun_id) {
@@ -1766,6 +1774,7 @@ impl Run {
                             || ranged_wave_e::controlled(ray.motion)
                             || ranged_wave_f::controlled(ray.motion)
                             || ranged_wave_g::controlled(ray.motion)
+                            || ranged_wave_h::controlled(ray.motion)
                         {
                             Motion::Normal
                         } else {
@@ -2038,7 +2047,8 @@ impl Run {
         let motion = if echo
             && (ranged_wave_e::controlled(motion)
                 || ranged_wave_f::controlled(motion)
-                || ranged_wave_g::controlled(motion))
+                || ranged_wave_g::controlled(motion)
+                || ranged_wave_h::controlled(motion))
         {
             Motion::Normal
         } else {
@@ -2105,6 +2115,7 @@ impl Run {
                 && !ranged_wave_e::controlled(motion)
                 && !ranged_wave_f::controlled(motion)
                 && !ranged_wave_g::controlled(motion)
+                && !ranged_wave_h::controlled(motion)
                 && (echo
                     || matches!(motion, Motion::Ghost)
                     || (s.phase
@@ -2420,6 +2431,7 @@ impl Run {
             }
             p.age -= 1;
             let s = p.stats.unwrap_or(s);
+            self.wave_h_steer(&mut p);
             if !self.projectile_motion(&mut p) {
                 continue;
             }
@@ -2427,7 +2439,8 @@ impl Run {
                 self.area(p.x, p.y, 18., 2, None);
                 continue;
             }
-            if self.wave_g_plant(&p)
+            if self.wave_h_plant(&p)
+                || self.wave_g_plant(&p)
                 || self.wave_f_plant(&p)
                 || self.wave_c_plant(&p)
                 || self.wave_b_plant(&p)
@@ -2462,6 +2475,9 @@ impl Run {
                             self.effect(p.x, p.y, 5., 9, 0);
                             kept.push(p);
                         }
+                        continue;
+                    }
+                    if self.wave_h_recoil(&p) {
                         continue;
                     }
                     if self.wave_g_notch(&mut p, cx, cy, corner) {
@@ -2536,7 +2552,9 @@ impl Run {
                     }
                     ranged_wave_d::PropHit::None => {}
                 }
-                if self.wave_g_curtain(&p, (px, py))
+                if self.wave_h_salvage(&p, (px, py))
+                    || self.wave_h_fixture(&p, (px, py))
+                    || self.wave_g_curtain(&p, (px, py))
                     || self.wave_g_guard(&p, (px, py))
                     || self.wave_g_prop(&p, (px, py))
                     || self.wave_f_insulate(&p, (px, py))
@@ -2570,6 +2588,12 @@ impl Run {
                         p.motion = Motion::Normal;
                         self.effect(p.x, p.y, 5., 9, 0);
                         kept.push(p);
+                        continue;
+                    }
+                    if let Some(retain) = self.wave_h_body(&mut p, n) {
+                        if retain {
+                            kept.push(p);
+                        }
                         continue;
                     }
                     if self.wave_g_body(&p, n)

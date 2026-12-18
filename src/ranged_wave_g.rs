@@ -46,7 +46,7 @@ pub(super) struct Kit {
 // One-unit cover also blocks all special relay paths: the older sampled
 // visibility helper can miss slivers. This local slab test doesn't change
 // gun, spell or targeting behavior outside this catalogue wave.
-fn line_clear(cover: &[super::Rect], a: Pos, b: Pos) -> bool {
+pub(super) fn line_clear(cover: &[super::Rect], a: Pos, b: Pos) -> bool {
     !cover.iter().any(|r| {
         let mut near: f32 = 0.;
         let mut far: f32 = 1.;
@@ -85,6 +85,9 @@ fn armor(e: &super::Enemy) -> bool {
 }
 
 impl Run {
+    pub(super) fn consume_positional_curtain(&mut self) {
+        self.ranged_g.curtain = None;
+    }
     pub fn positional_curtain(&self) -> Option<Marker> {
         self.ranged_g.curtain
     }
