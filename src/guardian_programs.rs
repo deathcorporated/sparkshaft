@@ -366,6 +366,9 @@ pub struct Encounter {
     rest_item: usize,
 }
 impl Encounter {
+    pub fn protocol_progress(self) -> Option<(usize, usize, u8)> {
+        protocol(self.key).map(|q| (q.stages(), self.turn % q.stages(), self.clean))
+    }
     pub fn lock_ready(self) -> bool {
         self.sealed
             && self.clean == protocol(self.key).map_or(3, |q| q.mask())
@@ -1298,6 +1301,7 @@ mod protocol_acceptance {
     fn every_protocol_blocks_early_fire_then_has_actual_key_and_ballistic_victory() {
         let mut keys = std::collections::HashSet::new();
         let mut signatures = std::collections::HashSet::new();
+        let mut unordered = std::collections::HashSet::new();
         for s in PROTOCOLS.iter().chain(EXTENDED.iter()) {
             assert!(keys.insert(s.leading.key));
             assert!(signatures.insert((
@@ -1306,6 +1310,15 @@ mod protocol_acceptance {
                 s.seal as u8,
                 s.third.map(|p| p.mechanic),
             )));
+            if let Some(last) = s.third {
+                let mut mechanisms = [
+                    s.leading.attacks[0].mechanic as u8,
+                    s.leading.attacks[1].mechanic as u8,
+                    last.mechanic as u8,
+                ];
+                mechanisms.sort_unstable();
+                assert!(unordered.insert((mechanisms, s.seal as u8)));
+            }
             let mut r = Run::from_guardian_program(s.leading.key).unwrap();
             r.auto_aim = false;
             r.enemies[0].hp = 1;
@@ -1344,6 +1357,45 @@ mod protocol_acceptance {
                 "{}",
                 s.leading.title
             );
+        }
+    }
+    #[test]
+    fn middle_and_terminal_guardian_defeated_at_stock_health_and_damage() {
+        for key in [128, 199] {
+            let s = protocol(key).unwrap();
+            let mut r = Run::from_guardian_program(key).unwrap();
+            r.auto_aim = false;
+            assert!(r.enemies[0].hp > 1);
+            try_unlock(&mut r, s);
+            for _ in 0..2900 {
+                let q = p(&r);
+                let boss = (r.enemies[0].x, r.enemies[0].y);
+                let (dx, dy) = towards(q, (boss.0, 145.), 4.);
+                let (ax, ay) = towards(q, boss, 0.5);
+                r.step(Input {
+                    dx,
+                    dy,
+                    ax,
+                    ay,
+                    fire: true,
+                    ..Input::default()
+                });
+                if r.mode == Mode::Won {
+                    break;
+                }
+            }
+            assert_eq!(
+                r.guardian_program_status(),
+                Some(Status::Result(Finish::DefeatedGuardian)),
+                "boss {key}: {:?}",
+                r.guardian_program
+            );
+            let mut desk = Desk::default();
+            assert_eq!(desk.claim(&r), Some(key));
+            assert_eq!(desk.claim(&r), None);
+            let restored = Desk::decode(&desk.encode()).unwrap();
+            assert!(restored.has(key));
+            assert!(!restored.has(key - 1));
         }
     }
 }

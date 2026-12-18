@@ -581,6 +581,166 @@ fn protocol_actor(
             c.ellipse(x, y - 26, 8, 6, INK);
         }
     }
+    if let Some(pattern) = q.third {
+        use sparkshaft::delve::guardian_programs::Mechanic::*;
+        // Stage-three hardware is independently legible in silhouette. The
+        // same weapon family is used by the projected arena telegraph.
+        let silhouette: &[(i32, i32)] = match pattern.mechanic {
+            Brake => &[
+                (-18, -25),
+                (-18, -52),
+                (-9, -60),
+                (18, -60),
+                (11, -49),
+                (-8, -49),
+                (-8, -25),
+            ],
+            Noise => &[
+                (-12, -25),
+                (-29, -55),
+                (-14, -52),
+                (0, -41),
+                (14, -52),
+                (29, -55),
+                (12, -25),
+            ],
+            Counterflow => &[
+                (-13, -25),
+                (-13, -44),
+                (-25, -59),
+                (-4, -53),
+                (0, -44),
+                (4, -53),
+                (25, -59),
+                (13, -44),
+                (13, -25),
+            ],
+            Orientation => &[
+                (-13, -25),
+                (-6, -54),
+                (0, -68),
+                (8, -52),
+                (15, -25),
+                (0, -39),
+            ],
+            Dwell => &[
+                (-11, -25),
+                (-11, -49),
+                (-26, -49),
+                (-26, -58),
+                (26, -58),
+                (26, -49),
+                (11, -49),
+                (11, -25),
+            ],
+            WeaponScan => &[
+                (-9, -25),
+                (-9, -65),
+                (-2, -65),
+                (-2, -52),
+                (14, -52),
+                (14, -43),
+                (6, -43),
+                (6, -25),
+            ],
+            Airlock => &[
+                (-18, -25),
+                (-22, -54),
+                (0, -65),
+                (22, -54),
+                (18, -25),
+                (10, -25),
+                (10, -48),
+                (-10, -48),
+                (-10, -25),
+            ],
+            Sump => &[
+                (-12, -25),
+                (-25, -46),
+                (-20, -63),
+                (-10, -63),
+                (-9, -49),
+                (9, -49),
+                (10, -63),
+                (20, -63),
+                (25, -46),
+                (12, -25),
+            ],
+            Memory => &[
+                (-16, -25),
+                (-16, -54),
+                (-9, -54),
+                (-9, -64),
+                (8, -64),
+                (8, -54),
+                (16, -54),
+                (16, -25),
+            ],
+            Tension => &[
+                (-7, -25),
+                (-7, -60),
+                (-30, -60),
+                (-24, -66),
+                (24, -66),
+                (30, -60),
+                (7, -60),
+                (7, -25),
+            ],
+            BlueShift => &[
+                (-15, -25),
+                (-15, -44),
+                (0, -67),
+                (15, -44),
+                (15, -25),
+                (0, -38),
+            ],
+            Baffle => &[
+                (-13, -25),
+                (-27, -52),
+                (-22, -60),
+                (27, -53),
+                (21, -46),
+                (8, -47),
+                (13, -25),
+            ],
+            TwoFuses => &[
+                (-19, -25),
+                (-19, -62),
+                (-10, -62),
+                (-10, -47),
+                (10, -47),
+                (10, -62),
+                (19, -62),
+                (19, -25),
+            ],
+            HaulTether => &[
+                (-13, -25),
+                (-6, -60),
+                (8, -66),
+                (25, -66),
+                (25, -53),
+                (17, -53),
+                (17, -58),
+                (8, -57),
+                (3, -25),
+            ],
+            SteppingStones => &[
+                (-19, -25),
+                (-19, -46),
+                (-6, -46),
+                (-6, -54),
+                (7, -54),
+                (7, -62),
+                (21, -62),
+                (21, -25),
+            ],
+            _ => &[(-8, -25), (-8, -52), (8, -52), (8, -25)],
+        };
+        // Only the authored protocol families above are present today.
+        shape(&mut c, center, silhouette, BRASS);
+        c.rect(x - 3, y - 41, 6, 16, INK);
+        c.rect(x - 2, y - 40, 4, 10, hue);
+    }
     // Functional terminal attachment follows the second attack family.
     c.rect(x - 13, y - 1, 26, 5, hue);
     c.rect(x - 7, y + 6, 14, 1, BRASS);
@@ -612,9 +772,10 @@ pub(crate) fn page(out: &mut [u8], first: GuardianDesk, desk: Desk) {
     let mut c = Canvas::new(out);
     c.rect(29 * 4, 32 * 4, 326 * 4, 153 * 4, BRASS);
     c.rect(31 * 4, 34 * 4, 322 * 4, 149 * 4, INK);
+    let pages = sparkshaft::delve::guardian_programs::COUNT.div_ceil(PAGE);
     font::label(
         out,
-        &format!("АРХИВ ИСПЫТАНИЙ / {}", desk.page() + 1),
+        &format!("АРХИВ ИСПЫТАНИЙ / {}/{}", desk.page() + 1, pages),
         46,
         45,
         1,
@@ -661,12 +822,19 @@ pub(crate) fn page(out: &mut [u8], first: GuardianDesk, desk: Desk) {
 mod tests {
     use super::*;
     #[test]
-    fn twenty_authored_native_shapes_and_fixed_recovery() {
+    fn all_archived_native_shapes_have_distinct_alpha_silhouettes_and_recovery() {
         let mut silhouette = std::collections::HashSet::new();
         for p in sparkshaft::delve::guardian_programs::catalog() {
             let mut out = vec![0; hi_canvas::WIDTH * hi_canvas::HEIGHT * 4];
             actor(&mut out, p.key, (192., 100.), Phase::Tell, true);
-            assert!(silhouette.insert(out.chunks_exact(4).map(|p| p[3] != 0).collect::<Vec<_>>()));
+            let mask = (325..440)
+                .flat_map(|y| {
+                    let row =
+                        &out[(y * hi_canvas::WIDTH + 682) * 4..(y * hi_canvas::WIDTH + 854) * 4];
+                    row.chunks_exact(4).map(|p| p[3] != 0)
+                })
+                .collect::<Vec<_>>();
+            assert!(silhouette.insert(mask), "duplicate alpha on {}", p.key);
             out.fill(0);
             actor(&mut out, p.key, (192., 100.), Phase::Rest, true);
             assert!(out.iter().any(|&v| v != 0));

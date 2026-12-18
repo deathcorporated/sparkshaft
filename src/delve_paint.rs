@@ -481,8 +481,17 @@ fn hud(c: &mut Canvas<'_>, r: &Run) {
     if dispatcher {
         let hint = if let Some(e) = r.guardian_program {
             if e.lock_ready() {
-                sparkshaft::delve::guardian_programs::protocol(e.key)
-                    .map_or("ПЕРЕДЫШКА", |q| q.seal.hint())
+                sparkshaft::delve::guardian_programs::protocol(e.key).map_or(
+                    "ПЕРЕДЫШКА",
+                    |q| {
+                        use sparkshaft::delve::guardian_programs::Seal;
+                        if q.seal == Seal::Sequence && q.third.is_some() {
+                            "ТРИ ФАЗЫ ПРОЙДЕНЫ"
+                        } else {
+                            q.seal.hint()
+                        }
+                    },
+                )
             } else {
                 e.cue.map_or("АРХИВ ИСПЫТАНИЙ", |c| c.kind.instruction())
             }
@@ -514,8 +523,28 @@ fn hud(c: &mut Canvas<'_>, r: &Run) {
         };
         c.fit(hint, 72, 32, 36, PAPER);
         if let Some(e) = r.guardian_program
-            && sparkshaft::delve::guardian_programs::protocol(e.key).is_some()
+            && let Some((total, active, clear)) = e.protocol_progress()
         {
+            for i in 0..total {
+                let x = 280 + i as i32 * 8;
+                let cleared = clear & (1 << i) != 0 || !e.sealed;
+                c.r(
+                    x,
+                    32,
+                    6,
+                    6,
+                    if cleared {
+                        ICE
+                    } else if active == i {
+                        GOLD
+                    } else {
+                        MUTE
+                    },
+                );
+                if !cleared {
+                    c.r(x + 1, 33, 4, 4, INK);
+                }
+            }
             c.t(
                 if e.sealed {
                     "БРОНЯ"

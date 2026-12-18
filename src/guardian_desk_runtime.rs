@@ -738,7 +738,7 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
     #[test]
-    fn archive_partial_final_sheet_wraps_to_real_last_boss() {
+    fn archive_final_sheet_wraps_to_real_last_boss() {
         use KeyCode::*;
         let root = temp();
         let p = migrated(root.clone());
@@ -746,13 +746,35 @@ mod tests {
         tap(&mut app, KeyN);
         tap(&mut app, ArrowLeft);
         tap(&mut app, ArrowUp);
+        for _ in 0..6 {
+            tap(&mut app, ArrowUp);
+        }
         assert_eq!(
             app.world()
                 .resource::<ArenaPlay>()
                 .guardian_desk
                 .program_menu
                 .page(),
-            7
+            29
+        );
+        for _ in 0..6 {
+            tap(&mut app, ArrowDown);
+        }
+        let file = app
+            .world()
+            .resource::<ArenaPlay>()
+            .guardian_desk
+            .file
+            .clone()
+            .unwrap();
+        let before = std::fs::read(&file).ok();
+        assert_eq!(
+            app.world()
+                .resource::<ArenaPlay>()
+                .guardian_desk
+                .program_menu
+                .page(),
+            (sparkshaft::delve::guardian_programs::COUNT - 1) / 6
         );
         tap(&mut app, NumpadEnter);
         let r = app
@@ -761,11 +783,18 @@ mod tests {
             .guardian_desk
             .arena()
             .unwrap();
-        assert_eq!(r.guardian_program.unwrap().key, 57);
+        assert_eq!(r.guardian_program.unwrap().key, 199);
         tap(&mut app, Escape);
         let p = app.world().resource::<ArenaPlay>();
         assert!(p.guardian_desk.arena().is_none());
-        assert!(!p.guardian_desk.proof(57));
+        assert!(!p.guardian_desk.proof(199));
+        assert_eq!(std::fs::read(&file).ok(), before);
+        assert!(
+            !super::super::load_play(&[], Some(root.clone()))
+                .unwrap()
+                .guardian_desk
+                .proof(199)
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
     #[test]
