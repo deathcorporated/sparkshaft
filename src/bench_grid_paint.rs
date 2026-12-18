@@ -186,7 +186,7 @@ pub(super) fn draw(c: &mut Canvas, r: &Run) {
     cell(
         c,
         3,
-        "ПОДТВЕРДИТЬ -1 ЗАРЯД",
+        "СОБРАТЬ -1 ЗАРЯД",
         r.bench_cursor == 3,
         r.bench_preview().is_ok(),
         r.bench_preview()
@@ -196,7 +196,7 @@ pub(super) fn draw(c: &mut Canvas, r: &Run) {
     cell(
         c,
         5,
-        "НОВАЯ ПУШКА",
+        "НОВАЯ ПУШ.",
         r.bench_cursor == 5,
         true,
         Some((Icon::Blueprint, 0)),
