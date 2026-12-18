@@ -380,3 +380,75 @@ fn actual_hold_and_release_of_bound_fire_respects_wave_f_charge_window() {
     assert!(p(&a).run.counterplay_release().is_none());
     assert!(p(&a).run.shots.iter().any(|b| !b.hostile && b.vx > 0.));
 }
+
+#[test]
+fn remapped_release_does_not_fire_when_modal_or_focus_revokes_ownership() {
+    fn frame(a: &mut App, held: &[KeyCode]) {
+        let mut keys = ButtonInput::default();
+        for &k in held {
+            keys.press(k);
+        }
+        a.world_mut().insert_resource(keys);
+        a.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_micros(16667));
+        a.update();
+    }
+    let home = Profile::new();
+    let mut a = app(&home.0);
+    let window = a
+        .world_mut()
+        .spawn((
+            Window {
+                focused: true,
+                ..Default::default()
+            },
+            PrimaryWindow,
+        ))
+        .id();
+    {
+        let mut v = a.world_mut().resource_mut::<ArenaPlay>();
+        v.home = false;
+        v.options.auto_aim = false;
+        v.controls.set(Bind::Fire, Some(KeyZ), None).unwrap();
+        v.run.resume_seeded(0, 0, 1, 55);
+        v.run.layout.cover.clear();
+        v.run.props.clear();
+        v.run.gun_ids[0] = 77;
+    }
+    key(&mut a, ArrowRight);
+    for _ in 0..10 {
+        key(&mut a, KeyJ);
+    }
+    assert!(p(&a).run.counterplay_release().is_none(), "old binding");
+    for _ in 0..9 {
+        key(&mut a, KeyZ);
+    }
+    assert!(p(&a).run.counterplay_release().is_some());
+    frame(&mut a, &[KeyZ, KeyI]);
+    assert!(p(&a).bag_open);
+    frame(&mut a, &[]);
+    key(&mut a, Escape);
+    frame(&mut a, &[]);
+    assert_eq!(p(&a).run.attack_count, 0, "release occurred in inventory");
+    for _ in 0..9 {
+        key(&mut a, KeyZ);
+    }
+    a.world_mut().get_mut::<Window>(window).unwrap().focused = false;
+    frame(&mut a, &[]);
+    assert_eq!(
+        p(&a).run.attack_count,
+        0,
+        "focus loss discarded its release"
+    );
+    a.world_mut().get_mut::<Window>(window).unwrap().focused = true;
+    for _ in 0..9 {
+        key(&mut a, KeyZ);
+    }
+    frame(&mut a, &[]);
+    assert_eq!(
+        p(&a).run.attack_count,
+        1,
+        "a fresh deliberate release still fires"
+    );
+}

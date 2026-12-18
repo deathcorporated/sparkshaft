@@ -1805,8 +1805,7 @@ fn update(
     let enter = Controls::confirm(&keys);
     let window = windows.single().ok();
     let pointer = inventory_pointer::PointerFrame::new(mouse.as_deref(), window);
-    let mouse_in_fight = p.options.mouse_combat
-        && window.is_some_and(|w| w.focused)
+    let fire_context = window.is_none_or(|w| w.focused)
         && !p.home
         && p.run.mode == Mode::Fight
         && !p.bag_open
@@ -1815,7 +1814,18 @@ fn update(
         && p.difficulty_open.is_none()
         && p.story_page.is_none()
         && p.field_guide.is_none()
+        && p.pair_menu.is_none()
         && !p.run.bench_ui;
+    let mouse_in_fight = fire_context && p.options.mouse_combat && window.is_some();
+    let keyboard_fire = p.controls.held(&keys, Bind::Fire);
+    // Losing ownership isn't a release. This runs before all modal early
+    // returns so the charged trigger cannot leak into the next gameplay tick.
+    if !fire_context
+        || (p.mouse_armed && !keyboard_fire && (pointer.point.is_none()
+            || (!pointer.held && !pointer.released)))
+    {
+        p.run.cancel_counterplay_charge(keyboard_fire);
+    }
     if !mouse_in_fight || !pointer.held || pointer.point.is_none() {
         p.mouse_armed = false;
     }

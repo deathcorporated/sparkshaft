@@ -259,6 +259,13 @@ impl Run {
         self.effect(x, y, 7., 12, 2);
         true
     }
+    /// Called by the runtime when a modal or focus change takes input
+    /// ownership. A key already held on return is not a fresh trigger.
+    pub fn cancel_counterplay_charge(&mut self, held: bool) {
+        self.ranged_f.held = held;
+        self.ranged_f.charge = None;
+        self.ranged_f.discharge = None;
+    }
     pub(super) fn wave_f_fire(&mut self, gun: usize, held: bool, melee: bool) -> bool {
         let k = &mut self.ranged_f;
         if gun != RELEASE || melee {
