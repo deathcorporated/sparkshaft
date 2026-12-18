@@ -536,3 +536,38 @@ fn real_forge_drag_reserves_and_click_consumes_exactly_one_use() {
 
 #[path = "independent_gear_qa.rs"]
 mod independent_gear_qa;
+
+#[test]
+fn module_stamps_focus_and_enter_use_actual_kit_once() {
+    use sparkshaft::delve_build::Effect;
+    let mut app = arena();
+    {
+        let mut p = app.world_mut().resource_mut::<ArenaPlay>();
+        p.run.resume_seeded(15, 0, 1, 192);
+        p.run.upgrade_kits = 1;
+    }
+    tap(&mut app, KeyI);
+    assert!(play(&app).bag_open);
+    step_to(&mut app, 6, ArrowRight);
+    assert_eq!(play(&app).run.build.stats().level(Effect::Bounce), 0);
+    tap(&mut app, Enter);
+    let p = play(&app);
+    assert_eq!(p.run.upgrade_kits, 0);
+    assert_eq!(p.run.build.stats().level(Effect::Bounce), 3);
+    assert_eq!(p.run.build.stats().level(Effect::Pierce), 0);
+    for (width, height, env) in [
+        (1536, 864, "SPARK_MODULE_FRAME"),
+        (384, 216, "SPARK_MODULE_FALLBACK"),
+    ] {
+        let mut pixels = vec![0; width * height * 4];
+        crate::arena_bag_paint::paint(&mut pixels, &p.run, p.bag_choice, None, None, None);
+        assert!(pixels.iter().any(|&v| v != 0));
+        if let Some(path) = std::env::var_os(env) {
+            std::fs::write(path, pixels).unwrap();
+        }
+    }
+    tap(&mut app, Enter);
+    assert_eq!(play(&app).run.build.stats().level(Effect::Bounce), 3);
+    tap(&mut app, Escape);
+    assert!(!play(&app).bag_open);
+}

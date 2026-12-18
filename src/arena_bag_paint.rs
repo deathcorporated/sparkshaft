@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Original copper inventory layout with shared input and raster geometry.
 use crate::font;
+use sparkshaft::delve_build::{Build, Effect, RANKS};
+#[path = "module_icon_art.rs"]
+mod module_icon_art;
 
 const W: usize = 384;
 const H: usize = 216;
@@ -170,6 +173,19 @@ fn focus_portrait(c: &mut Canvas<'_>, p: WeaponPortrait) -> bool {
     true
 }
 
+fn available_ranks(r: &sparkshaft::delve::Run, family: usize) -> usize {
+    use sparkshaft::delve::Mode;
+    let depth = if r.mode == Mode::Fight && r.is_campaign() {
+        r.room
+    } else {
+        r.earned_depth()
+    };
+    (family * RANKS..(family + 1) * RANKS)
+        .filter(|&i| !r.build.owned[i] && Build::unlock_room(i).is_some_and(|gate| gate <= depth))
+        .take(3)
+        .count()
+}
+
 pub fn paint(
     out: &mut [u8],
     r: &sparkshaft::delve::Run,
@@ -187,6 +203,17 @@ pub fn paint(
     c.label(34, 52, "ЗАПАС", 1, GOLD);
     c.label(115, 52, "В РУКАХ", 1, GOLD);
     c.label(204, 52, &format!("МУФТЫ: {}", r.upgrade_kits), 1, GOLD);
+    art::draw(
+        c.0,
+        Icon::UpgradeKit,
+        Frame {
+            x: 312,
+            y: 48,
+            w: 13,
+            h: 13,
+        },
+        r.upgrade_kits == 0,
+    );
     c.rect(188, 52, 1, 68, BRASS);
     c.rect(30, 121, 325, 1, BRASS);
     c.label(34, 126, "РЕЛИКВИИ", 1, GOLD);
@@ -278,13 +305,21 @@ pub fn paint(
         for i in 0..grid.cols * grid.rows {
             let id = start + i;
             let gun = if id < 6 { weapon(id) } else { None };
-            let usable = id >= 6 && r.upgrade_kits > 0;
+            let module = id.checked_sub(6).map(|family| {
+                let rank = r.build.stats().level(Effect::ALL[family]);
+                (
+                    family,
+                    rank,
+                    r.upgrade_kits > 0 && available_ranks(r, family) > 0,
+                )
+            });
             crate::slot_grid::draw(
                 c.0,
                 grid,
                 i,
                 SlotVisual {
-                    occupied: gun.is_some() || usable,
+                    occupied: gun.is_some()
+                        || module.is_some_and(|(_, rank, usable)| rank > 0 || usable),
                     selected: id == selected,
                     hovered: hovered == Some(id),
                     dragging: dragging == Some(id),
@@ -308,24 +343,8 @@ pub fn paint(
                         GOLD,
                     );
                 }
-            } else if id >= 6 {
-                art::draw(
-                    c.0,
-                    Icon::UpgradeKit,
-                    Frame {
-                        y: inner.y + 5,
-                        h: inner.h - 5,
-                        ..inner
-                    },
-                    !usable,
-                );
-                c.label(
-                    (rect.x + 2) as usize,
-                    (rect.y + 2) as usize,
-                    &format!("{}", i + 1),
-                    1,
-                    if usable { PAPER } else { MUTE },
-                );
+            } else if let Some((family, rank, usable)) = module {
+                module_icon_art::draw(c.0, family, rect.x, rect.y, rank, usable);
             }
         }
     }
@@ -341,18 +360,30 @@ pub fn paint(
             } else {
                 "ENTER: убрать оружие в запас"
             };
-            (name, desc)
+            (name.to_string(), desc.to_string())
         }
-        6..=15 => (
-            sparkshaft::delve_build::Effect::ALL[selected - 6].title(),
-            "ENTER: применить муфту (до +3 рангов)",
-        ),
-        _ => ("", ""),
+        6..=15 => {
+            let family = selected - 6;
+            let effect = Effect::ALL[family];
+            let rank = r.build.stats().level(effect);
+            let levels = available_ranks(r, family);
+            let help = if rank as usize >= RANKS {
+                "ПРЕДЕЛ РАНГА / МУФТА НЕ РАСХОДУЕТСЯ".into()
+            } else if levels == 0 {
+                "СЛЕДУЮЩИЙ РАНГ ОТКРОЕТСЯ ГЛУБЖЕ".into()
+            } else if r.upgrade_kits == 0 {
+                "НЕТ МУФТ ДЛЯ ПОВЫШЕНИЯ РАНГА".into()
+            } else {
+                format!("ENTER: МУФТА: +{levels} К РАНГУ")
+            };
+            (format!("{} / РАНГ {rank}/{RANKS}", effect.title()), help)
+        }
+        _ => (String::new(), String::new()),
     };
     let selected_gun = weapon(selected);
     let hybrid = selected_gun.is_some_and(|p| focus_portrait(&mut c, p));
-    c.label(30, 167, name, 1, ICE);
-    c.label(30, 178, help, 1, PAPER);
+    c.label(30, 167, &name, 1, ICE);
+    c.label(30, 178, &help, 1, PAPER);
     let donors = if hybrid {
         selected_gun.map(|p| {
             p.donors
