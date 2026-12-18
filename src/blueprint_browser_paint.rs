@@ -109,9 +109,15 @@ pub(super) fn draw(c: &mut Canvas<'_>, r: &Run) {
             state.focus == Focus::Filters,
         );
     }
+    let slot = r
+        .fusion
+        .slots
+        .iter()
+        .position(|g| g.is_some_and(|g| g.weapon.index() == r.weapon))
+        .map_or_else(|| "-".into(), |n| (n + 1).to_string());
     c.t(
-        &format!("РУБЕЖ {depth} / ЗАРЯДЫ {}", r.fusion.remaining()),
-        219,
+        &format!("ЭТ. {depth} · ЗАР. {} · СЛ. {slot}", r.fusion.remaining()),
+        218,
         84,
         1,
         GOLD,
@@ -199,8 +205,8 @@ pub(super) fn draw(c: &mut Canvas<'_>, r: &Run) {
         _ => "СОБРАТЬ / 1",
     };
     chip(c, APPLY, enter, can_submit(r), state.focus == Focus::Rows);
-    c.t("↑ С 1-Й СТРОКИ: ВКЛАДКИ / ↓ НАЗАД", 29, 181, 1, ICE);
-    c.t("PGUP/PGDN/HOME/END · ENTER · ESC", 29, 190, 1, GOLD);
+    c.t("↑ С 1-Й СТРОКИ: ВКЛАДКИ / ↓ НАЗАД", 29, 179, 1, ICE);
+    c.t("PGUP/PGDN/HOME/END · ENTER · ESC", 29, 188, 1, GOLD);
 }
 pub fn route(
     r: &mut Run,
