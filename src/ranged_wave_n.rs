@@ -370,8 +370,10 @@ impl Run {
             return donors;
         }
         let donor = (donors & 0b111).trailing_zeros() as usize;
-        let Some(shot) = self.shots[first_shot..].iter_mut().find(|p| {
-            !p.hostile && p.motion == Motion::RecipePunch && !p.subshot
+        let Some(shot) = self.shots.get_mut(first_shot..).and_then(|tail| {
+            tail.iter_mut().find(|p| {
+                !p.hostile && p.motion == Motion::RecipePunch && !p.subshot
+            })
         }) else {
             return donors;
         };
@@ -692,6 +694,33 @@ mod tests {
         ticks(&mut r, 12);
         assert!(r.shots.is_empty());
     }
+    #[test]
+    fn exact_mounted_imprint_survives_a_later_change_to_the_physical_inventory() {
+        let mut r = duel(139);
+        let mut hybrid = r.fusion.slots[0].unwrap();
+        hybrid.patterns = 0b011;
+        r.fusion.slots[0] = Some(hybrid);
+        r.gun_ids[1] = 1; // the chassis-wide default says stock Fan
+        r.equipped_gun_models[0] = Some([139, 5, 2]); // this hand owns Skoba
+        r.enemies[0] = target(203., 100.);
+        fire(&mut r);
+        assert_eq!(r.shots.len(), 1);
+        assert_eq!(r.shots[0].donor_impression, Some((1, 5)));
+        assert_eq!(r.shot_cd, crate::gun_catalog::GUNS[139].cooldown + 3);
+
+        // The hand's next attachment must not retroactively alter the
+        // already floating impression, even on the very same chassis.
+        r.equipped_gun_models[0] = Some([139, 7, 2]);
+        ticks(&mut r, 7);
+        let mut emitted = r.shots.iter().filter(|p| !p.hostile && p.subshot);
+        let skoba = emitted.next().expect("real donor after a successful hit");
+        assert_eq!(skoba.motion, Motion::Reflect);
+        assert!(skoba.vy < 0. && !skoba.ghost && skoba.hit_mask & 1 != 0);
+        assert!(emitted.next().is_none(), "not both the old and current model");
+        assert_eq!(r.fusion.slots[0].unwrap().patterns, 0b011);
+        assert_eq!(r.equipped_models(0).unwrap()[1], 7);
+    }
+
     #[test]
     fn school_lens_accepts_only_actual_book_cast_and_applies_each_school_once() {
         let expected = [2, 3, 1, 2, 1];
