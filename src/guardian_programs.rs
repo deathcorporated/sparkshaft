@@ -5,7 +5,7 @@ use super::*;
 use guardian_trials::{Finish, GuardianDesk, Status};
 #[path = "guardian_protocols.rs"]
 mod guardian_protocols;
-pub use guardian_protocols::{PROTOCOLS, Protocol, Seal, protocol};
+pub use guardian_protocols::{EXTENDED, PROTOCOLS, Protocol, Seal, protocol};
 pub type Point = (f32, f32);
 pub const FIRST: u16 = 14;
 pub const CAP: usize = 256;
@@ -233,9 +233,11 @@ pub fn program(key: u16) -> Option<&'static Program> {
         .or_else(|| protocol(key).map(|p| &p.leading))
 }
 pub fn catalog() -> impl Iterator<Item = &'static Program> {
-    PROGRAMS.iter().chain(PROTOCOLS.iter().map(|p| &p.leading))
+    PROGRAMS
+        .iter()
+        .chain(PROTOCOLS.iter().chain(EXTENDED.iter()).map(|p| &p.leading))
 }
-pub const COUNT: usize = PROGRAMS.len() + PROTOCOLS.len();
+pub const COUNT: usize = PROGRAMS.len() + PROTOCOLS.len() + EXTENDED.len();
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Desk {
     marks: [u64; 4],
@@ -366,7 +368,7 @@ pub struct Encounter {
 impl Encounter {
     pub fn lock_ready(self) -> bool {
         self.sealed
-            && self.clean == 3
+            && self.clean == protocol(self.key).map_or(3, |q| q.mask())
             && !self.failed
             && self.cue.is_some_and(|c| c.phase == Phase::Rest)
     }
@@ -519,26 +521,33 @@ fn danger(r: &Run, c: Cue) -> bool {
         BlueShift => !c.marked && (q.0 - c.pin.0).abs() < 53.,
     }
 }
+fn program_cover(geometry: u8) -> Vec<Rect> {
+    let rect = |x, y, w, h| Rect { x, y, w, h };
+    if geometry == 0 {
+        return vec![rect(96, 104, 20, 18), rect(271, 106, 22, 18)];
+    }
+    let profile = u32::from(geometry.min(11));
+    let u = (profile % 4) as i32;
+    let v = (profile / 4) as i32;
+    let mut cover = vec![
+        rect(72 + 8 * u, 91 + v * 11, 14 + u * 2, 18 + v * 5),
+        rect(276 + u * 11, 101 + v * 6, 18 + v * 3, 12 + u * 2),
+    ];
+    if geometry % 2 == 0 {
+        cover.push(rect(106 + u * 5, 160, v * 4 + 12, 12));
+    }
+    if geometry % 3 == 0 {
+        cover.push(rect(258 + v * 8, 151, 12 + u * 4, 20));
+    }
+    cover
+}
 impl Run {
     pub fn from_guardian_program(key: u16) -> Option<Self> {
         let rule = program(key)?;
         let mut r = Self::from_bestiary_test(Layout {
             zone: rule.zone,
             title: rule.title,
-            cover: vec![
-                Rect {
-                    x: 96,
-                    y: 104,
-                    w: 20,
-                    h: 18,
-                },
-                Rect {
-                    x: 271,
-                    y: 106,
-                    w: 22,
-                    h: 18,
-                },
-            ],
+            cover: program_cover(protocol(key).map_or(0, |q| q.geometry)),
             spawn: vec![(192, 90, 4)],
             boss: true,
             rest: false,
@@ -605,7 +614,10 @@ impl Run {
                     // The relay can be struck by actual movement of a shot
                     // inside fight(), prior to the phase bookkeeping below.
                     e.cue = self.guardian_program.and_then(|live| live.cue);
-                    let shape = spec.attacks[e.turn % 2];
+                    let proto = protocol(e.key);
+                    let shape = proto.map_or(spec.attacks[e.turn % 2], |q| q.pattern(e.turn));
+                    let stage = e.turn % proto.map_or(2, |q| q.stages());
+                    let mask = proto.map_or(3, |q| q.mask());
                     let mut cue = e.cue.unwrap_or_else(|| reset_cue(self, &e, shape.mechanic));
                     if e.cue.is_some() {
                         cue.tick += 1;
@@ -689,8 +701,8 @@ impl Run {
                             cue.tick = 0;
                             e.rest_item = self.active_gun_id();
                             if !e.failed {
-                                e.clean |= 1 << (e.turn % 2);
-                                if e.clean == 3
+                                e.clean |= 1 << stage;
+                                if e.clean == mask
                                     && protocol(e.key).is_some_and(|q| q.seal == Seal::Sequence)
                                 {
                                     e.sealed = false;
@@ -700,7 +712,7 @@ impl Run {
                         Phase::Rest => {
                             if !e.failed
                                 && e.sealed
-                                && e.clean == 3
+                                && e.clean == mask
                                 && let Some(q) = protocol(e.key)
                             {
                                 let v = diff(q.lock, p(self));
@@ -739,7 +751,13 @@ impl Run {
                                 }
                                 e.failed = false;
                                 e.rest_contact = 0;
-                                cue = reset_cue(self, &e, spec.attacks[e.turn % 2].mechanic);
+                                cue = reset_cue(
+                                    self,
+                                    &e,
+                                    proto
+                                        .map_or(spec.attacks[e.turn % 2], |q| q.pattern(e.turn))
+                                        .mechanic,
+                                );
                             }
                         }
                         _ => (),
@@ -1184,9 +1202,59 @@ mod protocol_acceptance {
                             let other = (if c.point.0 >= 192. { 166. } else { 222. }, here.1);
                             (i.dx, i.dy) = towards(here, other, 9.);
                         }
+                        Tension => {
+                            (i.dx, i.dy) = towards(here, (192., 146.), 7.);
+                        }
+                        Memory if c.phase == Phase::Tell && c.tick >= 44 => {
+                            let goal = (
+                                if c.history[2].0 >= 192. { 147. } else { 235. },
+                                c.history[2].1,
+                            );
+                            (i.dx, i.dy) = towards(here, goal, 8.);
+                        }
+                        Memory => (),
+                        BlueShift => {
+                            if !c.marked {
+                                let door = (c.pin.0 - 16., c.pin.1);
+                                if c.phase == Phase::Tell && dist(here, door) < 7. || r.dodge > 0 {
+                                    i.dx = 1;
+                                    i.dodge = true;
+                                } else {
+                                    (i.dx, i.dy) = towards(here, door, 6.);
+                                }
+                            }
+                        }
+                        Baffle => {
+                            let bore = (c.pin.0, c.pin.1 + 48.);
+                            (i.dx, i.dy) = towards(here, bore, 5.);
+                            if dist(here, bore) < 6. && !c.marked {
+                                i.ay = -1;
+                                i.fire = true;
+                            }
+                        }
+                        TwoFuses => {
+                            if c.progress < 2 {
+                                let node = if c.progress == 0 { c.pin } else { (227., 151.) };
+                                (i.dx, i.dy) = towards(here, node, 8.);
+                                i.forge = dist(here, node) <= 12.;
+                            }
+                        }
+                        HaulTether => {
+                            let side = if c.pin.0 > c.point.0 { -1. } else { 1. };
+                            let x = (c.point.0 + side * 62.).clamp(25., 356.);
+                            (i.dx, i.dy) = towards(here, (x, 179.), 7.);
+                        }
+                        SteppingStones => {
+                            let next = if c.phase == Phase::Live && c.tick >= 8 {
+                                (224., 136.)
+                            } else {
+                                c.pin
+                            };
+                            (i.dx, i.dy) = towards(here, next, 6.);
+                        }
                         other => panic!("no keyboard counter fixture for {:?}", other),
                     },
-                    Phase::Rest if e.clean == 3 && !e.failed => match s.seal {
+                    Phase::Rest if e.clean == s.mask() && !e.failed => match s.seal {
                         Seal::Sequence => (),
                         Seal::Brace | Seal::Bond => {
                             (i.dx, i.dy) = towards(here, s.lock, 9.);
@@ -1230,12 +1298,13 @@ mod protocol_acceptance {
     fn every_protocol_blocks_early_fire_then_has_actual_key_and_ballistic_victory() {
         let mut keys = std::collections::HashSet::new();
         let mut signatures = std::collections::HashSet::new();
-        for s in PROTOCOLS.iter() {
+        for s in PROTOCOLS.iter().chain(EXTENDED.iter()) {
             assert!(keys.insert(s.leading.key));
             assert!(signatures.insert((
                 s.leading.attacks[0].mechanic,
                 s.leading.attacks[1].mechanic,
                 s.seal as u8,
+                s.third.map(|p| p.mechanic),
             )));
             let mut r = Run::from_guardian_program(s.leading.key).unwrap();
             r.auto_aim = false;

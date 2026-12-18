@@ -29,6 +29,8 @@ pub struct Protocol {
     pub leading: Program,
     pub seal: Seal,
     pub lock: (f32, f32),
+    pub third: Option<P>,
+    pub geometry: u8,
 }
 const fn obs(mechanic: M) -> P {
     P {
@@ -57,6 +59,8 @@ const fn item(
         },
         seal,
         lock,
+        third: None,
+        geometry: 0,
     }
 }
 use M::*;
@@ -207,8 +211,32 @@ pub const PROTOCOLS: [Protocol; 24] = [
         (187., 165.),
     ),
 ];
+#[path = "guardian_protocol_catalog.rs"]
+mod guardian_protocol_catalog;
+pub use guardian_protocol_catalog::EXTENDED;
+
+impl Protocol {
+    pub fn stages(self) -> usize {
+        if self.third.is_some() { 3 } else { 2 }
+    }
+    pub fn pattern(self, turn: usize) -> P {
+        let stage = turn % self.stages();
+        if stage == 2 {
+            self.third.unwrap()
+        } else {
+            self.leading.attacks[stage]
+        }
+    }
+    pub fn mask(self) -> u8 {
+        (1 << self.stages()) - 1
+    }
+}
 pub fn protocol(id: u16) -> Option<&'static Protocol> {
-    PROTOCOLS
-        .get(usize::from(id.checked_sub(34)?))
-        .filter(|s| s.leading.key == id)
+    let i = usize::from(id.checked_sub(34)?);
+    if i < PROTOCOLS.len() {
+        PROTOCOLS.get(i)
+    } else {
+        EXTENDED.get(i - PROTOCOLS.len())
+    }
+    .filter(|p| p.leading.key == id)
 }
