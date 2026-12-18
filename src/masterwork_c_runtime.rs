@@ -608,7 +608,10 @@ mod tests {
         for (row, id) in Id::ALL.into_iter().enumerate() {
             tap(&mut a, desk_key);
             if row == 0 {
-                tap(&mut a, ArrowLeft);
+                // Travel from A to C by name order, not by wrapping back
+                // from A: there are now additional archive pages after C.
+                tap(&mut a, ArrowRight);
+                tap(&mut a, ArrowRight);
                 tap(&mut a, ArrowDown);
             }
             tap(&mut a, ArrowDown);
