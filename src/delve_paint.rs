@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Hardware-inspired pixel readout and top-down mining chambers.
 use crate::font;
+#[path = "ranged_signal_paint.rs"]
+mod ranged_signal_paint;
 
 #[path = "pair_panel.rs"]
 pub mod pair_panel;
@@ -1016,6 +1018,7 @@ fn hazard_tiles(c: &mut Canvas<'_>, r: &Run) {
 }
 
 fn arena_props(c: &mut Canvas<'_>, r: &Run) {
+    ranged_signal_paint::show(c.0, r);
     if let Some(q) = r.load_decoy() {
         let (x, y) = (q.at.0.round() as i32, q.at.1.round() as i32);
         c.plate(x - 4, y - 5, 9, 10, 0x435568);

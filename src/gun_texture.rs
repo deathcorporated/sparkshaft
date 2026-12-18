@@ -384,6 +384,8 @@ mod ranged_aux_art_gear;
 mod ranged_aux_art_next;
 #[path = "ranged_spell_conduit_art.rs"]
 mod ranged_spell_conduit_art;
+#[path = "ranged_signal_art.rs"]
+mod ranged_signal_art;
 fn legacy_stamp(mut s: &mut Stamp, id: usize, tick: u32) {
     let Spec(form, base, hi, glow) = SPECS[id.min(SPECS.len() - 1)];
     s.plate(-2, 1, 6, 6, STEEL, EDGE);
@@ -1499,6 +1501,8 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
         })
         && !sparkshaft::ranged_spell_conduit::relative(id)
             .is_some_and(|i| ranged_spell_conduit_art::stamp(&mut s, i))
+        && !id.checked_sub(sparkshaft::gun_catalog::SIGNAL_FIRST)
+            .is_some_and(|i| ranged_signal_art::stamp(&mut s,i))
     {
         legacy_stamp(&mut s, id, tick);
     }

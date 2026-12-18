@@ -41,3 +41,5 @@ pub mod story_act;
 
 pub mod story_expeditions;
 pub mod synergy;
+
+pub mod ranged_signal_catalog;

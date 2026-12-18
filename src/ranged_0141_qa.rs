@@ -952,3 +952,6 @@ fn native_broad_plate_draws_the_actual_offset_hit_footprint() {
     }
     assert_eq!(p(&a).run.enemies[0].hp, 19);
 }
+
+#[path = "ranged_signal_qa.rs"]
+mod ranged_signal_qa;

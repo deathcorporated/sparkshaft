@@ -89,6 +89,8 @@ pub mod ranged_wave_i;
 pub mod ranged_wave_j;
 #[path = "ranged_wave_k.rs"]
 pub mod ranged_wave_k;
+#[path = "ranged_signal.rs"]
+pub mod ranged_signal;
 #[path = "ranged_wave_l.rs"]
 pub mod ranged_wave_l;
 #[path = "ranged_wave_m.rs"]
@@ -290,6 +292,7 @@ pub struct Run {
     ranged_i: ranged_wave_i::Kit,
     ranged_j: ranged_wave_j::Kit,
     ranged_k: ranged_wave_k::Kit,
+    ranged_signal: ranged_signal::Kit,
     ranged_l: ranged_wave_l::Kit,
     ranged_m: ranged_wave_m::Kit,
     pub room: usize,
@@ -430,6 +433,7 @@ impl Run {
             ranged_i: Default::default(),
             ranged_j: Default::default(),
             ranged_k: Default::default(),
+            ranged_signal: Default::default(),
             ranged_l: Default::default(),
             ranged_m: Default::default(),
             contour: Default::default(),
@@ -671,6 +675,7 @@ impl Run {
         self.ranged_i = Default::default();
         self.ranged_j = Default::default();
         self.ranged_k = Default::default();
+        self.ranged_signal = Default::default();
         self.ranged_l = Default::default();
         self.ranged_m = Default::default();
         self.aim_target = None;
@@ -1929,6 +1934,7 @@ impl Run {
                             || ranged_wave_m::controlled(ray.motion)
                             || crate::ranged_aux_catalog::browser_tag(ray.motion).is_some()
                             || crate::ranged_spell_conduit::motion(ray.motion)
+                            || ranged_signal::controlled(ray.motion)
                         {
                             Motion::Normal
                         } else {
@@ -2002,7 +2008,9 @@ impl Run {
         self.wave_k_cart_move();
         self.wave_i_think_before();
         let h_before = self.workshop_h_watch();
+        self.signal_before();
         self.think();
+        self.signal_after();
         self.workshop_h_after_enemy(&h_before);
         self.workshop_j_tether_step();
         self.gravity_step();
@@ -2312,7 +2320,8 @@ impl Run {
                 || ranged_wave_l::controlled(motion)
                 || ranged_wave_m::controlled(motion)
                 || crate::ranged_aux_catalog::browser_tag(motion).is_some()
-                || crate::ranged_spell_conduit::motion(motion))
+                || crate::ranged_spell_conduit::motion(motion)
+                || ranged_signal::controlled(motion))
         {
             Motion::Normal
         } else {
@@ -2394,6 +2403,7 @@ impl Run {
                 && !ranged_wave_m::controlled(motion)
                 && crate::ranged_aux_catalog::browser_tag(motion).is_none()
                 && !crate::ranged_spell_conduit::motion(motion)
+                && !ranged_signal::controlled(motion)
                 && (echo
                     || matches!(motion, Motion::Ghost)
                     || (s.phase
@@ -2449,6 +2459,7 @@ impl Run {
     }
 
     fn think(&mut self) {
+        let damped = self.signal_slow_mask();
         let lured = self
             .positional_lure()
             .filter(|&(n, _)| !self.extra_guardian_slot(n)
@@ -2460,6 +2471,8 @@ impl Run {
                 && self.enemies[n].kind >= 5
                 && self.enemies[n].hp > 0
                 && !self.magic.enemy_waits(n, self.tick)
+                && (damped & hit_bit(n) == 0 || self.enemies[n].windup > 0
+                    || self.enemies[n].lunge > 0 || self.enemies[n].recovery > 0)
             {
                 self.think_bestiary(n);
             }
@@ -2514,7 +2527,7 @@ impl Run {
                     let zone = self.layout.zone.min(3);
                     match e.kind {
                         1 => {
-                            fires.push((origin, aim, 2.45 + zone as f32 * 0.19));
+                            fires.push((Some(n), origin, aim, 2.45 + zone as f32 * 0.19));
                             e.recovery = 30;
                             e.cooldown = 35;
                         }
@@ -2538,6 +2551,7 @@ impl Run {
                             };
                             for (n, &offset) in offsets.iter().enumerate() {
                                 fires.push((
+                                    None,
                                     origin,
                                     rotate(aim, offset),
                                     2.4 + zone as f32 * 0.15 + (n % 2) as f32 * 0.52,
@@ -2599,6 +2613,9 @@ impl Run {
                 e.attack_dir = decoy.map_or(aim, |p| unit(p.0 - origin.0, p.1 - origin.1));
                 continue;
             }
+            if damped & hit_bit(n) != 0 {
+                continue;
+            }
             if !visible || d2 > range * range {
                 let first = steer(&self.layout.cover, (e.x, e.y), near, r);
                 move_body(
@@ -2626,7 +2643,10 @@ impl Run {
         if hurt {
             self.hurt();
         }
-        for ((x, y), (ax, ay), sp) in fires {
+        for (source, (x, y), (ax, ay), sp) in fires {
+            if source.is_some_and(|n| self.signal_gate_shot(n, (x, y), (ax, ay))) {
+                continue;
+            }
             self.push_shot(Shot {
                 x,
                 y,
@@ -2768,6 +2788,7 @@ impl Run {
             }
             self.wave_l_catch(&mut p);
             self.wave_l_divert(&mut p);
+            self.signal_guide(&mut p);
             self.wave_k_trace(&mut p);
             self.wave_k_sibling(&mut p);
             self.wave_m_dry(&mut p);
@@ -3022,6 +3043,9 @@ impl Run {
                     {
                         continue;
                     }
+                    if self.signal_contact(&p, n) {
+                        continue;
+                    }
                     if let Some(retain) = self.aux_pre_contact(&mut p, n) {
                         if retain { kept.push(p); }
                         continue;
@@ -3036,6 +3060,7 @@ impl Run {
                     if before > self.enemies[n].hp {
                         self.wave_l_after_hit(&p, n);
                         self.wave_e_landed(&p, n, mark_before);
+                        self.signal_landed(&p, n);
                     }
                     if before > self.enemies[n].hp && self.wave_b_hit(&mut p, n) {
                         kept.push(p);
