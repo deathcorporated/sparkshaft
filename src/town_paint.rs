@@ -878,6 +878,13 @@ fn arsenal(c: &mut Canvas<'_>, h: &Town) {
             ThreadWingL | ThreadWingR => 0xacdeda,
             ThreadAnchor | ThreadHeld => 0xefd083,
             ThreadComb => 0x8cdeda,
+            ClearanceNotch => 0xd2cdf2,
+            ClearanceTangent | ClearanceArcLeft | ClearanceArcRight => 0xb4e7ce,
+            ClearancePress => 0xddab91,
+            ClearanceShell => 0xa5c5de,
+            ClearanceStroke => 0xf9d69e,
+            ClearanceTail => 0xf4b3a7,
+
             ScissorPort | ScissorStar => 0xd8f5bc,
             RibbonArc => 0xe5c4f7,
             AxisPair => 0xf5dda4,

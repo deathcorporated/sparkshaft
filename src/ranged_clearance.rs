@@ -367,3 +367,200 @@ impl Run {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        delve::{Enemy, Input, Mode},
+        delve_forge::{FusedGun, Weapon},
+        delve_layout::Rect,
+        gun_catalog::GUNS,
+    };
+
+    fn foe(x: f32, y: f32, kind: u8) -> Enemy {
+        Enemy {
+            x,
+            y,
+            kind,
+            hp: 90,
+            max_hp: 90,
+            windup: 0,
+            recovery: 0,
+            attack_dir: (0., 0.),
+            marked: 0,
+            cooldown: 210,
+            lunge: 0,
+        }
+    }
+    fn room(k: usize, enemies: Vec<Enemy>) -> Run {
+        let mut r = Run::default();
+        r.resume_seeded(0, 0, 1, 2939);
+        r.mode = Mode::Fight;
+        r.auto_aim = false;
+        r.layout.cover.clear();
+        r.props.clear();
+        (r.px, r.py) = (190., 150.);
+        r.enemies = enemies;
+        let w = GUNS[FIRST + k].chassis;
+        let frame = [Weapon::Impulse, Weapon::Fan, Weapon::Drill][w];
+        r.gun_ids[w] = (FIRST + k) as u16;
+        r.weapon = w;
+        r.fusion.slots = [Some(FusedGun::plain(frame)), None];
+        r
+    }
+    fn fire(r: &mut Run) {
+        r.step(Input {
+            ax: 1,
+            fire: true,
+            ..Default::default()
+        });
+    }
+    fn tick(r: &mut Run, n: usize) {
+        for _ in 0..n {
+            r.step(Input::default());
+        }
+    }
+    fn has(r: &Run, kind: Mark) -> bool {
+        r.clearance_cues().any(|x| x.mark == kind)
+    }
+
+    #[test]
+    fn paid_contact_records_one_identity_not_an_automatic_first_enemy_skip() {
+        let mut r = room(0, vec![foe(231., 150., 1), foe(264., 150., 1)]);
+        fire(&mut r);
+        tick(&mut r, 20);
+        assert_eq!((r.enemies[0].hp, r.enemies[1].hp), (89, 90));
+        assert!(has(&r, Mark::Notch) && r.clearance.notched.is_some_and(|t| t.0 == 0));
+        tick(&mut r, 10);
+        fire(&mut r);
+        tick(&mut r, 20);
+        assert_eq!((r.enemies[0].hp, r.enemies[1].hp), (89, 89));
+        assert!(r.clearance.notched.is_none());
+
+        // This actual walker enters the line only after the first ordinary
+        // shooter has been recorded. It must take the next projectile.
+        let mut r = room(0, vec![foe(242., 150., 1), foe(221., 163., 0)]);
+        fire(&mut r);
+        tick(&mut r, 11);
+        assert_eq!(r.enemies[0].hp, 89);
+        assert_eq!(r.enemies[1].hp, 90);
+        for _ in 0..60 {
+            if r.shot_cd == 0 && (r.enemies[1].y - 150.).abs() < 7.7 {
+                break;
+            }
+            tick(&mut r, 1);
+        }
+        let intervening = (r.enemies[1].x, r.enemies[1].y);
+        assert!(r.clearance.notched.is_some_and(|t| t.0 == 0));
+        fire(&mut r);
+        tick(&mut r, 9);
+        assert!(
+            r.enemies[1].hp < 90,
+            "an unmarked body entered the line at {intervening:?}"
+        );
+        assert_eq!(r.enemies[0].hp, 89);
+    }
+    #[test]
+    fn only_true_edge_hit_creates_short_exterior_arc_and_no_repeated_body_damage() {
+        let mut r = room(1, vec![foe(235., 156., 1)]);
+        fire(&mut r);
+        for _ in 0..15 {
+            if has(&r, Mark::Arc) {
+                break;
+            }
+            tick(&mut r, 1);
+        }
+        assert!(has(&r, Mark::Arc) && r.enemies[0].hp == 89);
+        let first = r.clearance_cues().find(|c| c.mark == Mark::Arc).unwrap();
+        tick(&mut r, 3);
+        let later = r.clearance_cues().find(|c| c.mark == Mark::Arc).unwrap();
+        assert!(later.radius > r.enemies[0].radius() + 1.5);
+        assert_ne!(later.b, first.b);
+        tick(&mut r, 11);
+        assert!(!has(&r, Mark::Arc) && r.enemies[0].hp == 89);
+        let mut centered = room(1, vec![foe(235., 150., 1)]);
+        fire(&mut centered);
+        tick(&mut centered, 16);
+        assert_eq!(centered.enemies[0].hp, 89);
+        assert!(!has(&centered, Mark::Arc));
+    }
+    #[test]
+    fn signed_press_moves_normal_body_sideways_but_not_through_cover_or_guardian() {
+        let mut clear = room(2, vec![foe(236., 155., 1)]);
+        fire(&mut clear);
+        tick(&mut clear, 14);
+        assert!(clear.enemies[0].y > 161. && clear.enemies[0].hp < 90);
+        let mut blocked = room(2, vec![foe(236., 155., 1)]);
+        blocked.layout.cover.push(Rect {
+            x: 228,
+            y: 162,
+            w: 17,
+            h: 10,
+        });
+        fire(&mut blocked);
+        tick(&mut blocked, 14);
+        assert!(blocked.enemies[0].hp < 90);
+        assert!(blocked.enemies[0].y <= 156.);
+        let mut guarding = room(2, vec![foe(236., 155., 4)]);
+        fire(&mut guarding);
+        tick(&mut guarding, 14);
+        assert_eq!(guarding.enemies[0].y, 155.);
+    }
+    #[test]
+    fn shell_protects_guardian_and_only_redirects_to_an_actual_visible_escort() {
+        let mut r = room(3, vec![foe(227., 150., 4), foe(259., 174., 1)]);
+        fire(&mut r);
+        tick(&mut r, 20);
+        assert_eq!(r.enemies[0].hp, 90);
+        assert!(r.enemies[1].hp < 90);
+        let mut blocked = room(3, vec![foe(227., 150., 4), foe(259., 174., 1)]);
+        blocked.layout.cover.push(Rect {
+            x: 239,
+            y: 158,
+            w: 11,
+            h: 12,
+        });
+        fire(&mut blocked);
+        tick(&mut blocked, 20);
+        assert_eq!((blocked.enemies[0].hp, blocked.enemies[1].hp), (90, 90));
+    }
+    #[test]
+    fn paid_center_hit_stroke_only_nicks_another_physically_crossing_body_once() {
+        let mut r = room(
+            4,
+            vec![foe(230., 150., 1), foe(252., 171., 0), foe(269., 177., 0)],
+        );
+        fire(&mut r);
+        tick(&mut r, 10);
+        assert_eq!(r.enemies[0].hp, 89);
+        assert!(has(&r, Mark::Stroke));
+        assert_eq!((r.enemies[1].hp, r.enemies[2].hp), (90, 90));
+        tick(&mut r, 65);
+        assert_eq!(r.enemies[0].hp, 89);
+        assert_eq!((r.enemies[1].hp, r.enemies[2].hp), (89, 90));
+        assert!(!has(&r, Mark::Stroke));
+    }
+    #[test]
+    fn live_rear_trip_requires_a_body_really_entering_and_never_damages_that_body() {
+        let mut r = room(5, vec![foe(210., 160., 0)]);
+        fire(&mut r);
+        for _ in 0..22 {
+            if r.clearance.tail_turns > 0 {
+                break;
+            }
+            tick(&mut r, 1);
+        }
+        assert_eq!(r.clearance.tail_turns, 1);
+        assert_eq!(r.enemies[0].hp, 90);
+        assert!(
+            r.shots
+                .iter()
+                .any(|p| p.motion == Motion::Normal && p.heading.1.abs() > 0.25)
+        );
+        let mut static_target = room(5, vec![foe(249., 160., 1)]);
+        fire(&mut static_target);
+        tick(&mut static_target, 20);
+        assert_eq!(static_target.clearance.tail_turns, 0);
+    }
+}

@@ -5,6 +5,8 @@ use crate::font;
 mod ranged_signal_paint;
 #[path = "ranged_threadwork_paint.rs"]
 mod ranged_threadwork_paint;
+#[path = "ranged_clearance_paint.rs"]
+mod ranged_clearance_paint;
 
 #[path = "pair_panel.rs"]
 pub mod pair_panel;
@@ -2737,6 +2739,7 @@ pub fn paint_adjusted_bound(
         c.p(x, y, if b.ghost { VIOLET } else { PAPER });
     }
     ranged_threadwork_paint::show(c.0, r);
+    ranged_clearance_paint::show(c.0, r);
     aim_brackets(&mut c, r);
     hud(&mut c, r);
     if r.mode == Mode::Fight {

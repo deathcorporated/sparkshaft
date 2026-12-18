@@ -134,6 +134,13 @@ fn motion_name(motion: Motion) -> &'static str {
         Motion::ThreadWingL | Motion::ThreadWingR => "БОКОВОЙ ВЫХОД",
         Motion::ThreadAnchor | Motion::ThreadHeld => "ТЯНУТЬ ОТ СТЕНЫ",
         Motion::ThreadComb => "ПОПЕРЕЧНЫЕ ЗУБЬЯ",
+        Motion::ClearanceNotch => "ИМЕННАЯ ЗАСЕЧКА",
+        Motion::ClearanceTangent | Motion::ClearanceArcLeft | Motion::ClearanceArcRight => "КАНТ ТЕЛА",
+        Motion::ClearancePress => "ПОПЕРЕЧНЫЙ СДВИГ",
+        Motion::ClearanceShell => "ОБХОД ПАНЦИРЯ",
+        Motion::ClearanceStroke => "СЛЕД ПОД НОГАМИ",
+        Motion::ClearanceTail => "ВХОД В ХВОСТ",
+
         Motion::ScissorPort | Motion::ScissorStar => "СХОД ДВУХ СТВОРОК",
         Motion::RibbonArc => "СПЛОШНАЯ ДУГА",
         Motion::AxisPair => "ДВЕ ОСИ",

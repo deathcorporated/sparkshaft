@@ -11,6 +11,12 @@ fn actual_f_routes_expose_each_threadwork_model_and_keep_existing_checkpoints() 
     use sparkshaft::delve::ranged_threadwork::{FIRST, LAST};
     assert_actual_f_routes(FIRST, LAST);
 }
+#[test]
+fn actual_f_routes_expose_each_clearance_model_without_touching_profile_data() {
+    use sparkshaft::delve::ranged_clearance::{FIRST, LAST};
+    assert_actual_f_routes(FIRST, LAST);
+}
+
 fn assert_actual_f_routes(first: usize, last: usize) {
     let mut seeds = vec![None; last - first + 1];
     let mut missing = seeds.len();
