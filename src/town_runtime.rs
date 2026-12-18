@@ -148,7 +148,17 @@ impl Town {
         let hit = |action| pressed.hit(action);
         let menu_nav = [Bind::MenuLeft, Bind::MenuRight, Bind::MenuUp, Bind::MenuDown]
             .into_iter().any(hit);
+        let open = hit(Bind::TownMagic);
         if self.magic_menu {
+            // Closing the book owns this tick, even when a different action is
+            // also pressed. The pane clears a pending destructive confirm.
+            if open {
+                pulse.magic = true;
+                pulse.magic_clear = false;
+                pulse.magic_scrap = false;
+                pulse.artifact_tab = false;
+                return true;
+            }
             let tab = hit(Bind::TownMagicTab);
             let clear = hit(Bind::TownMagicClear);
             let scrap = hit(Bind::TownMagicScrap);
@@ -163,9 +173,12 @@ impl Town {
             pulse.artifact_tab |= tab;
             pulse.artifact_remove |= remove;
             pulse.artifact_upgrade |= upgrade;
-            menu_nav || tab || remove || upgrade
+            let edit = menu_nav || tab || remove || upgrade;
+            // A shared legacy key belongs to the visible artifact editor.
+            // Otherwise the normal shortcut may open the grimoire from here.
+            pulse.magic |= open && !edit;
+            edit || open
         } else {
-            let open = hit(Bind::TownMagic);
             pulse.magic |= open;
             open
         }
@@ -958,4 +971,63 @@ fn inventory_grid_round_trips_without_changing_owned_items() {
     assert_eq!(t.hero.slots[4], Some(0));
     assert!(!t.grid_drag(TownSlot::Hotbar(4), TownSlot::Spell(1)));
     assert!(t.grid_drag(TownSlot::Hotbar(4), TownSlot::Spell(0)));
+}
+
+#[cfg(test)]
+mod item_toggle_tests {
+    use super::*;
+    use crate::controls::{Action as Bind, Controls};
+    use bevy::prelude::{ButtonInput, KeyCode};
+
+    fn press(town: &mut Town, controls: &Controls, which: &[KeyCode]) {
+        let mut keyboard = ButtonInput::default();
+        for &key in which {
+            keyboard.press(key);
+        }
+        let mut keys = Keys::default();
+        town.modal_keys(&mut keys, &controls.snapshot(&keyboard));
+        town.step(keys);
+    }
+
+    #[test]
+    fn book_toggle_closes_without_confirming_destruction_or_clearing_a_slot() {
+        use KeyCode::*;
+        use sparkshaft::hero_progress::Progress;
+        let mut controls = Controls::default();
+        controls.set(Bind::TownMagic, Some(F6), None).unwrap();
+        let mut town = Town::default();
+        town.hero.xp = Progress::threshold(15);
+        town.hero.tasks = 0b111;
+        assert!(town.hero.choose_school(0));
+        assert!(town.hero.learn(0) && town.hero.equip(0, 0));
+        let before = town.hero.clone();
+        press(&mut town, &controls, &[F6]);
+        assert!(town.magic_menu);
+        press(&mut town, &controls, &[KeyX]);
+        assert_eq!(town.magic_pending, Some(0));
+        press(&mut town, &controls, &[F6, KeyX, KeyC]);
+        assert!(!town.magic_menu);
+        assert_eq!(town.magic_pending, None);
+        assert_eq!(town.hero, before);
+        press(&mut town, &controls, &[F6]);
+        press(&mut town, &controls, &[KeyX]);
+        assert_eq!(town.magic_pending, Some(0)); // It takes two new presses.
+        assert_eq!(town.hero, before);
+    }
+
+    #[test]
+    fn artifact_edit_keeps_alias_but_distinct_toggle_opens_the_book() {
+        use KeyCode::*;
+        let mut controls = Controls::default();
+        controls.set(Bind::ArtifactRemove, Some(KeyB), None).unwrap();
+        let mut town = Town { artifact_menu: true, ..Town::default() };
+        assert_eq!(town.artifacts.worn[0], Some(0));
+        press(&mut town, &controls, &[KeyB]);
+        assert!(!town.magic_menu);
+        assert_eq!(town.artifacts.worn[0], None);
+        assert!(town.artifact_menu);
+        controls.set(Bind::TownMagic, Some(F6), None).unwrap();
+        press(&mut town, &controls, &[F6]);
+        assert!(town.magic_menu);
+    }
 }

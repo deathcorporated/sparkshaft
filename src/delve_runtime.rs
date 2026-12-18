@@ -4203,6 +4203,27 @@ mod cache_receipt_tests {
         assert_eq!(std::fs::read_to_string(&profile).unwrap(), initial);
         glyph(&a,"НЕОБРАТИМО. ДЛЯ РАЗБОРА НАЖМИ 1 ЕЩЁ РАЗ.",25,202,0xefb46d);
         glyph(&a,"BSP",40,181,0xefb46d);
+        // Closing beats an otherwise-confirming scrap, so no profile write.
+        press(&mut a,&[KeyB,Digit1]);
+        {
+            let mut p = a.world_mut().resource_mut::<ArenaPlay>();
+            assert!(!p.town.magic_menu);
+            assert_eq!(p.town.magic_pending,None);
+            assert!(p.town.hero.knows(0));
+            assert_eq!(p.town.hero.slots[0],Some(1));
+            p.controls.set(Bind::TownMagic,Some(F6),None).unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(&profile).unwrap(), initial);
+        press(&mut a,&[KeyB]);
+        assert!(!a.world().resource::<ArenaPlay>().town.magic_menu);
+        press(&mut a,&[F6]);
+        assert!(a.world().resource::<ArenaPlay>().town.magic_menu);
+        press(&mut a,&[Digit1]);
+        press(&mut a,&[F6,Digit1]);
+        assert!(!a.world().resource::<ArenaPlay>().town.magic_menu);
+        assert_eq!(std::fs::read_to_string(&profile).unwrap(), initial);
+        press(&mut a,&[F6]);
+        press(&mut a,&[Digit1]);
         press(&mut a,&[KeyC,Digit1]);
         {
             let mut p = a.world_mut().resource_mut::<ArenaPlay>();

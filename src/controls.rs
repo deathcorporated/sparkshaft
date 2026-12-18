@@ -378,7 +378,12 @@ impl Controls {
     fn conflict_in(&self, action: Action, active: &[Action]) -> Option<Action> {
         active.iter().copied().find(|&other| {
             action != other
-                && action.context().overlaps(other.context())
+                && (action.context().overlaps(other.context())
+                    || matches!(
+                        (action, other),
+                        (Action::TownMagic, Action::TownMagicScrap)
+                            | (Action::TownMagicScrap, Action::TownMagic)
+                    ))
                 && self.keys(action).iter().flatten().any(|key| {
                     self.keys(other)
                         .iter()
@@ -725,6 +730,29 @@ mod spell_scrap_compatibility {
         assert!(written.starts_with("controls-v4\n"));
         assert_eq!(Controls::load(&path).unwrap().encode(), written);
         fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn v3_artifact_remove_on_book_toggle_keeps_artifacts_but_assigns_scrap_elsewhere() {
+        use KeyCode::*;
+        let mut old = Controls::default();
+        old.set(Action::ArtifactRemove, Some(KeyB), None).unwrap();
+        let released = &Action::ALL[..=Action::TownTraining as usize];
+        let raw = old.encode_rows("controls-v3", released);
+        let mut loaded = Controls::decode(&raw).unwrap();
+        for &a in released {
+            assert_eq!(loaded.binding(a), old.binding(a), "{}", a.id());
+        }
+        assert_eq!(loaded.binding(Action::TownMagicScrap).primary, KeyX);
+        assert_eq!(
+            loaded.set(Action::TownMagicScrap, Some(KeyB), None),
+            Err(ChangeError::Conflict(Action::TownMagic))
+        );
+        assert_eq!(
+            loaded.set(Action::TownMagic, Some(KeyX), None),
+            Err(ChangeError::Conflict(Action::TownMagicScrap))
+        );
+        assert!(loaded.set(Action::TownMagicClear, Some(KeyB), None).is_ok());
     }
 
     #[test]
