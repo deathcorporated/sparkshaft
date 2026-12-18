@@ -42,7 +42,7 @@ pub(super) fn reply(at: Recipient, state: Roster, progress: Progress) -> Option<
         (
             voice,
             "ФОРПОСТ: ТОТ ЖЕ ЗНАК У ВХОДА В КОМНАТУ.",
-            "ИЩИ ПОСЛЕ БОЯ В ОДНОЙ ИЗ ПЕРВЫХ КОМНАТ.",
+            "ЭТО ДОБРОВОЛЬНЫЙ ЛЮК, НЕ СЛЕДУЮЩАЯ ДВЕРЬ.",
         )
     } else {
         let voice = match (at, target) {

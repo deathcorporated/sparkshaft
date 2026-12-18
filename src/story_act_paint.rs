@@ -22,6 +22,15 @@ const BRASS: u32 = 0xe6be80;
 const PAPER: u32 = 0xf0e2c7;
 const MUTE: u32 = 0xacc9cb;
 
+// The five checks use zero-based room < 4 and exclude special/side rooms.
+// I/II work both before and after the room reward; III/IV/V only at a fork.
+const ROUTE: &str = "ОБЫЧНАЯ ВЫЛАЗКА: КОМНАТЫ 1–4.";
+const SIDE: &str = "НЕ ТАЙНИК, ВЕРСТАК ИЛИ БОКОВОЕ СОБЫТИЕ.";
+const FORK: &str = "КОГДА ДВЕРИ ОТКРОЮТСЯ, ВЕРНИСЬ КО ВХОДУ.";
+const WALK: &str = "ЧТОБЫ ПОДОЙТИ, СНАЧАЛА ВЫБЕРИ НАГРАДУ.";
+const AGAIN: &str = "ПРОПУСТИЛ? В СЛЕДУЮЩЕЙ ОБЫЧНОЙ ВЫЛАЗКЕ.";
+
+
 fn rect(out: &mut [u8], x: i32, y: i32, w: i32, h: i32, c: u32) {
     font::rect(out, x, y, w, h, c);
 }
@@ -67,7 +76,9 @@ pub fn paint(out: &mut [u8], page: Page, act: Act, save_error: bool) {
                     "ПЕРВЫЙ СВИСТОК: СМЕНА ВЫШЛА.",
                     "ВТОРОЙ: ВСЕ ВЕРНУЛИСЬ. ЕГО НЕ БЫЛО.",
                     "ПРИНЕСИ МЕМБРАНУ. УЗНАЕМ, БЫЛ ЛИ ОТБОЙ.",
-                "ПОСТ У ВХОДА В ОДНОЙ ИЗ ПЕРВЫХ КОМНАТ.",
+                    "ПОСТ У ВХОДА ПОСЛЕ БОЯ.",
+                    ROUTE,
+                    SIDE,
                     "ENTER: ПРОВЕРИТЬ    ESC: НЕ СЕЙЧАС",
                 ],
             ),
@@ -76,6 +87,10 @@ pub fn paint(out: &mut [u8], page: Page, act: Act, save_error: bool) {
                 &[
                     "ПОСЛЕ БОЯ ИЩИ МЕДНЫЙ ЗНАК У ВХОДА.",
                     "СНИМИ МЕМБРАНУ И ПРИНЕСИ СЮДА.",
+                    ROUTE,
+                    SIDE,
+                    WALK,
+                    AGAIN,
                     "ESC: ЗАКРЫТЬ",
                 ],
             ),
@@ -120,7 +135,7 @@ pub fn marker(out: &mut [u8], near: bool, reward_open: bool, key: &str) {
     let label = if near {
         action.as_str()
     } else if reward_open {
-        "МЕДНЫЙ ПОСТ У ВХОДА: ПОСЛЕ ВЫБОРА"
+        "ВЫБЕРИ НАГРАДУ, ПОТОМ К ПОСТУ У ВХОДА"
     } else {
         "МЕДНЫЙ ПОСТ: У ВХОДА В КОМНАТУ"
     };
@@ -153,16 +168,29 @@ pub fn relay_page(out: &mut [u8], page: Page, act: Act, relay: Relay, save_error
                     "МЕМБРАНА В АРХИВЕ ОТВЕТИЛА САМА."
                 },
                 "СТАРАЯ ЛИНИЯ ПРИНЯЛА ЭТО ЗА ПРОВЕРКУ.",
-                "ВОЗБУДИТЕЛЬ И ЗАЗЕМЛИТЕЛЬ У ВХОДА.",
+                "ОБА ПРИБОРА У ВХОДА, ПОСЛЕ БОЯ.",
+                ROUTE,
+                SIDE,
                 "ENTER: ПРОВЕРИТЬ    ESC: НЕ СЕЙЧАС",
             ],
         ),
         (Page::RelayFoma, Relay::Seeking | Relay::Returning) => (
             "ФОМА / СМЕННАЯ СХЕМА",
             &[
-                "В ПЕРВЫХ КОМНАТАХ НАЙДИ МЕДНУЮ КАТУШКУ.",
-                "ПОТОМ ЗАЗЕМЛИ ЛИНИЮ У ГОЛУБОЙ ПЛИТЫ.",
-                "ЕСЛИ ВЕРНЁШЬСЯ ПОЗЖЕ, ЛИНИЯ БУДЕТ ЖДАТЬ.",
+                if relay == Relay::Seeking {
+                    "ПОСЛЕ БОЯ У ВХОДА ПОДАЙ ИМПУЛЬС."
+                } else {
+                    "ИМПУЛЬС УЖЕ ПОДАН. ИЩИ ПЛИТУ У ВХОДА."
+                },
+                if relay == Relay::Seeking {
+                    "СНАЧАЛА КАТУШКА, ПОТОМ ПЛИТА."
+                } else {
+                    "ЗАЗЕМЛИ ЛИНИЮ: КАТУШКУ НЕ ПОВТОРЯЙ."
+                },
+                ROUTE,
+                SIDE,
+                WALK,
+                AGAIN,
                 "ESC: К СМЕНЕ",
             ],
         ),
@@ -316,7 +344,12 @@ pub fn roster_page(
     if let Page::RosterTown(at) = page
         && let Some(reply) = story_continuity::reply(at, roster, progress)
     {
-        card(out, 83, reply.title, &reply.lines);
+        if progress.outpost_done {
+            card(out, 83, reply.title, &reply.lines);
+        } else {
+            let [voice, action, detail, close] = reply.lines;
+            card(out, 83, reply.title, &[voice, action, detail, ROUTE, SIDE, FORK, AGAIN, close]);
+        }
         return;
     }
     let (name, body): (&str, &[&str]) = match (page, roster) {
@@ -342,14 +375,20 @@ pub fn roster_page(
                 "ФОМА ЗАЧЕРКНУЛ ФАМИЛИЮ ДЕЖУРНОГО.",
                 "ОН ГОВОРИТ: ПОСТ БЫЛ ПУСТ.",
                 "НА МОЕЙ КАРТЕ ПОСТ ОТМЕЧЕН РАБОЧИМ.",
+                ROUTE,
+                FORK,
                 "ENTER: ВЗГЛЯНУТЬ    ESC: НЕ СЕЙЧАС",
             ],
         ),
         (Page::RosterTown(_), Roster::Observing) => (
             "СОНЯ / КАРТА ПОСТА",
             &[
-                "ПОСЛЕ БОЯ ВСТАНЬ НА МЕТКУ У ВХОДА.",
+                "У ВХОДА ВСТАНЬ НА МЕТКУ И ПОДОЖДИ.",
                 "СЛЕВА СЛЕД, СПРАВА ЛАМПА. ВЫБЕРИ ОДНО.",
+                ROUTE,
+                SIDE,
+                FORK,
+                AGAIN,
                 "ESC: ЗАКРЫТЬ",
             ],
         ),
@@ -591,6 +630,61 @@ mod route_cues_tests {
             assert!(cue.contains(if expected_right { "СПРАВА" } else { "СЛЕВА" }));
             assert!(cue.contains("4 ПОЛОСАМИ"));
             assert!(cue.chars().count() * 6 + 18 <= 318);
+        }
+    }
+}
+
+#[cfg(test)]
+mod missed_route_cards_tests {
+    use super::*;
+    use sparkshaft::story_expeditions::Progress;
+
+    fn fits(out: &[u8], scale: usize) {
+        let width = 384 * scale;
+        let ink = |rgba: &[u8]| matches!(rgba, [0xf0, 0xe2, 0xc7, 255] | [0xac, 0xc9, 0xcb, 255]);
+        let mut strokes = 0;
+        for (i, rgba) in out.chunks_exact(4).enumerate() {
+            if ink(rgba) {
+                let x = i % width;
+                let y = i / width;
+                assert!((52 * scale..339 * scale).contains(&x), "text escaped card at x={x} density={scale}");
+                assert!((96 * scale..180 * scale).contains(&y), "text escaped card at y={y} density={scale}");
+                strokes += 1;
+            }
+        }
+        assert!(strokes > 200, "the test must inspect actual glyphs");
+    }
+
+    #[test]
+    fn missed_route_cards_fit_legacy_and_native_raster() {
+        for scale in [1, 4] {
+            let mut out = vec![0; 384 * 216 * scale * scale * 4];
+            let mut test = |paint: &dyn Fn(&mut [u8])| {
+                out.fill(0);
+                paint(&mut out);
+                fits(&out, scale);
+            };
+            for act in [Act::Unheard, Act::Searching] {
+                test(&|out| paint(out, Page::Foma, act, false));
+            }
+            for relay in [Relay::Dormant, Relay::Seeking, Relay::Returning] {
+                test(&|out| relay_page(out, Page::RelayFoma, Act::Resolved(Choice::KeepIt), relay, false));
+            }
+            for state in [Roster::Unheard, Roster::Observing] {
+                test(&|out| roster_page(out, Page::RosterTown(Recipient::Sonya), state, false, Progress::default()));
+            }
+            for echo_done in [false, true] {
+                for recipient in [Recipient::Foma, Recipient::Sonya] {
+                    test(&|out| roster_page(
+                        out,
+                        Page::RosterTown(recipient),
+                        Roster::Warned(Witness::Print, recipient),
+                        false,
+                        Progress { echo_done, outpost_done: false },
+                    ));
+                }
+            }
+            test(&|out| marker(out, false, true, "U"));
         }
     }
 }
