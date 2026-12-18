@@ -3,7 +3,7 @@ use crate::{
     font,
     hi_canvas::{self, Canvas},
 };
-use sparkshaft::delve::guardian_programs::{Cue, Desk, Mechanic, PAGE, PROGRAMS, Phase, Point};
+use sparkshaft::delve::guardian_programs::{Cue, Desk, Mechanic, PAGE, Phase, Point};
 use sparkshaft::delve::guardian_trials::GuardianDesk;
 use sparkshaft::delve_layout::Rect;
 const INK: u32 = 0x211c29;
@@ -454,7 +454,14 @@ const BODIES: [&[(i32, i32)]; 20] = [
     ],
 ];
 pub(crate) fn actor(out: &mut [u8], key: u16, center: Point, phase: Phase, reduced: bool) {
-    if !hi_canvas::is_native(out) || !(14..34).contains(&key) {
+    if !hi_canvas::is_native(out) {
+        return;
+    }
+    if let Some(q) = sparkshaft::delve::guardian_programs::protocol(key) {
+        protocol_actor(out, q, center, phase, reduced);
+        return;
+    }
+    if !(14..34).contains(&key) {
         return;
     }
     let i = usize::from(key - 14);
@@ -496,6 +503,108 @@ pub(crate) fn actor(out: &mut [u8], key: u16, center: Point, phase: Phase, reduc
         c.rect(x - 8 + 6 * k as i32, y - 8 + (i / 4) as i32 * 5, 4, 8, lens);
     }
 }
+fn protocol_actor(
+    out: &mut [u8],
+    q: &sparkshaft::delve::guardian_programs::Protocol,
+    center: Point,
+    phase: Phase,
+    reduced: bool,
+) {
+    use sparkshaft::delve::guardian_programs::Seal;
+    let mut c = Canvas::new(out);
+    let (x, y) = (px(center.0), px(center.1));
+    let (l, r) = (
+        q.leading.attacks[0].mechanic as usize,
+        q.leading.attacks[1].mechanic as usize,
+    );
+    let hue = match phase {
+        Phase::Tell => WARN,
+        Phase::Live => HOT,
+        Phase::Rest => SAFE,
+    };
+    let offset = match phase {
+        Phase::Tell => 2,
+        Phase::Live if !reduced => 7,
+        _ => 0,
+    };
+    c.ellipse(x, y + 35, 52, 9, INK);
+    shape(&mut c, center, BODIES[l], INK);
+    let left = (center.0 - 5. - offset as f32 / 4., center.1 - 1.);
+    let right = (center.0 + 6. + offset as f32 / 4., center.1 + 1.);
+    let door = (l as i32 % 5) * 3;
+    let part = (r as i32 % 7) * 3;
+    shape(
+        &mut c,
+        left,
+        &[(-35 - door, -9), (-22, -17), (-12, 9), (-28 - door, 21)],
+        INK,
+    );
+    shape(
+        &mut c,
+        right,
+        &[(35 + part, -21 + part), (25, -31), (12, 4), (27 + part, 20)],
+        INK,
+    );
+    shape(
+        &mut c,
+        center,
+        &[(-20, -21), (20, -26), (29, -9), (16, 21), (-19, 18)],
+        METAL,
+    );
+    match q.seal {
+        Seal::Sequence => {
+            c.rect(x - 12, y - 34, 7, 21, BRASS);
+            c.rect(x + 8, y - 34, 7, 21, BRASS);
+        }
+        Seal::Brace => {
+            c.rect(x - 16, y + 20, 33, 11, BRASS);
+            c.rect(x - 7, y - 14, 13, 13, INK);
+        }
+        Seal::Bond => {
+            c.ellipse(x, y - 32, 10, 15, BRASS);
+            c.ellipse(x, y - 32, 5, 7, INK);
+        }
+        Seal::Swap => {
+            c.rect(x - 22, y - 31, 44, 11, BRASS);
+            c.rect(x - 15, y - 14, 30, 7, INK);
+        }
+        Seal::Withdraw => {
+            shape(
+                &mut c,
+                center,
+                &[(-15, -23), (0, -44), (18, -21), (0, -15)],
+                BRASS,
+            );
+        }
+        Seal::Aim => {
+            c.ellipse(x, y - 24, 16, 12, BRASS);
+            c.ellipse(x, y - 26, 8, 6, INK);
+        }
+    }
+    // Functional terminal attachment follows the second attack family.
+    c.rect(x - 13, y - 1, 26, 5, hue);
+    c.rect(x - 7, y + 6, 14, 1, BRASS);
+    c.rect(
+        x + 43 + (r % 3) as i32,
+        y - 15 + (r / 3) as i32,
+        5,
+        4,
+        BRASS,
+    );
+}
+pub(crate) fn protocol_mark(out: &mut [u8], e: sparkshaft::delve::guardian_programs::Encounter) {
+    if !hi_canvas::is_native(out) || !e.lock_ready() {
+        return;
+    }
+    let Some(spec) = sparkshaft::delve::guardian_programs::protocol(e.key) else {
+        return;
+    };
+    let mut c = Canvas::new(out);
+    ring(&mut c, spec.lock, 15., SAFE);
+    c.rect(px(spec.lock.0) - 9, px(spec.lock.1) - 8, 18, 5, BRASS);
+    c.rect(px(spec.lock.0) - 2, px(spec.lock.1) - 3, 5, 13, SAFE);
+}
+
 pub(crate) fn page(out: &mut [u8], first: GuardianDesk, desk: Desk) {
     if !hi_canvas::is_native(out) {
         return;
@@ -511,8 +620,7 @@ pub(crate) fn page(out: &mut [u8], first: GuardianDesk, desk: Desk) {
         1,
         WARN,
     );
-    for (i, s) in PROGRAMS
-        .iter()
+    for (i, s) in sparkshaft::delve::guardian_programs::catalog()
         .skip(desk.page() * PAGE)
         .take(PAGE)
         .enumerate()
@@ -555,7 +663,7 @@ mod tests {
     #[test]
     fn twenty_authored_native_shapes_and_fixed_recovery() {
         let mut silhouette = std::collections::HashSet::new();
-        for p in PROGRAMS {
+        for p in sparkshaft::delve::guardian_programs::catalog() {
             let mut out = vec![0; hi_canvas::WIDTH * hi_canvas::HEIGHT * 4];
             actor(&mut out, p.key, (192., 100.), Phase::Tell, true);
             assert!(silhouette.insert(out.chunks_exact(4).map(|p| p[3] != 0).collect::<Vec<_>>()));

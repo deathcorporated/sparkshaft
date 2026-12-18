@@ -363,6 +363,14 @@ pub struct Encounter {
     rest_contact: u8,
     rest_item: usize,
 }
+impl Encounter {
+    pub fn lock_ready(self) -> bool {
+        self.sealed
+            && self.clean == 3
+            && !self.failed
+            && self.cue.is_some_and(|c| c.phase == Phase::Rest)
+    }
+}
 fn p(r: &Run) -> Point {
     (r.px, r.py)
 }
@@ -1135,5 +1143,138 @@ mod tests {
             Desk::decode("gp1:0000000000000001000000000000000000000000000000000000000000000000")
                 .is_none()
         );
+    }
+}
+
+#[cfg(test)]
+mod protocol_acceptance {
+    use super::*;
+
+    fn towards(from: Point, to: Point, r: f32) -> (i8, i8) {
+        let delta = diff(to, from);
+        if dist(from, to) <= r {
+            return (0, 0);
+        }
+        let yaw = delta.1.atan2(delta.0);
+        let a = (yaw / (std::f32::consts::PI / 4.)).round() * (std::f32::consts::PI / 4.);
+        (a.cos().round() as i8, a.sin().round() as i8)
+    }
+
+    fn try_unlock(r: &mut Run, s: &Protocol) {
+        for _ in 0..1300 {
+            let e = r.guardian_program.unwrap();
+            if !e.sealed {
+                return;
+            }
+            let mut i = Input::default();
+            if let Some(c) = e.cue {
+                let here = p(r);
+                match c.phase {
+                    Phase::Tell | Phase::Live => match c.kind {
+                        Noise | Brake | Counterflow => (),
+                        WeaponScan if r.active_gun_id() == c.item => i.weapon_shift = 1,
+                        WeaponScan => (),
+                        Orientation => {
+                            (i.ax, i.ay) = towards(here, c.pin, 0.5);
+                        }
+                        Airlock | Dwell => {
+                            (i.dx, i.dy) = towards(here, c.pin, 8.);
+                        }
+                        Sump => {
+                            let other = (if c.point.0 >= 192. { 166. } else { 222. }, here.1);
+                            (i.dx, i.dy) = towards(here, other, 9.);
+                        }
+                        other => panic!("no keyboard counter fixture for {:?}", other),
+                    },
+                    Phase::Rest if e.clean == 3 && !e.failed => match s.seal {
+                        Seal::Sequence => (),
+                        Seal::Brace | Seal::Bond => {
+                            (i.dx, i.dy) = towards(here, s.lock, 9.);
+                            i.forge = s.seal == Seal::Bond && dist(here, s.lock) < 13.;
+                        }
+                        Seal::Swap => i.weapon_shift = 1,
+                        Seal::Withdraw => {
+                            let q = (
+                                if s.lock.0 >= 192. {
+                                    s.lock.0 - 60.
+                                } else {
+                                    s.lock.0 + 60.
+                                },
+                                here.1,
+                            );
+                            (i.dx, i.dy) = towards(here, q, 3.);
+                        }
+                        Seal::Aim => {
+                            if dist(here, s.lock) > 57. {
+                                (i.dx, i.dy) = towards(here, s.lock, 50.);
+                            }
+                            (i.ax, i.ay) = towards(here, s.lock, 0.5);
+                        }
+                    },
+                    // Make rest harmless. Tests never mutate positions or
+                    // bypass collision while attempting to open the shield.
+                    _ => (),
+                }
+            }
+            r.step(i);
+        }
+        panic!(
+            "{} impossible to open: {:?} at {:?}",
+            s.leading.title,
+            r.guardian_program,
+            p(r)
+        )
+    }
+
+    #[test]
+    fn every_protocol_blocks_early_fire_then_has_actual_key_and_ballistic_victory() {
+        let mut keys = std::collections::HashSet::new();
+        let mut signatures = std::collections::HashSet::new();
+        for s in PROTOCOLS.iter() {
+            assert!(keys.insert(s.leading.key));
+            assert!(signatures.insert((
+                s.leading.attacks[0].mechanic,
+                s.leading.attacks[1].mechanic,
+                s.seal as u8,
+            )));
+            let mut r = Run::from_guardian_program(s.leading.key).unwrap();
+            r.auto_aim = false;
+            r.enemies[0].hp = 1;
+            for _ in 0..35 {
+                // Only the later unsealed hit can end the fight.
+                r.step(Input {
+                    ay: -1,
+                    fire: true,
+                    ..Input::default()
+                });
+            }
+            assert_eq!(r.enemies[0].hp, 1);
+            assert!(r.guardian_program.unwrap().sealed);
+            try_unlock(&mut r, s);
+            assert!(!r.guardian_program.unwrap().sealed);
+            for _ in 0..115 {
+                let q = p(&r);
+                let boss = (r.enemies[0].x, r.enemies[0].y);
+                let (dx, dy) = towards(q, (boss.0, 145.), 4.);
+                let (ax, ay) = towards(q, boss, 0.5);
+                r.step(Input {
+                    dx,
+                    dy,
+                    ax,
+                    ay,
+                    fire: true,
+                    ..Input::default()
+                });
+                if r.mode == Mode::Won {
+                    break;
+                }
+            }
+            assert_eq!(
+                r.guardian_program_status(),
+                Some(Status::Result(Finish::DefeatedGuardian)),
+                "{}",
+                s.leading.title
+            );
+        }
     }
 }

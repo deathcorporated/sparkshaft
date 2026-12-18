@@ -480,7 +480,12 @@ fn hud(c: &mut Canvas<'_>, r: &Run) {
 
     if dispatcher {
         let hint = if let Some(e) = r.guardian_program {
-            e.cue.map_or("АРХИВ ИСПЫТАНИЙ", |c| c.kind.instruction())
+            if e.lock_ready() {
+                sparkshaft::delve::guardian_programs::protocol(e.key)
+                    .map_or("ПЕРЕДЫШКА", |q| q.seal.hint())
+            } else {
+                e.cue.map_or("АРХИВ ИСПЫТАНИЙ", |c| c.kind.instruction())
+            }
         } else if let Some(trial) = r.guardian_wave_c_trial {
             trial.id.plan().hint
         } else if let Some(trial) = r.guardian_wave_b_trial {
@@ -507,7 +512,22 @@ fn hud(c: &mut Canvas<'_>, r: &Run) {
         } else {
             "ИСПЫТАНИЕ"
         };
-        c.fit(hint, 72, 32, 45, PAPER);
+        c.fit(hint, 72, 32, 36, PAPER);
+        if let Some(e) = r.guardian_program
+            && sparkshaft::delve::guardian_programs::protocol(e.key).is_some()
+        {
+            c.t(
+                if e.sealed {
+                    "БРОНЯ"
+                } else {
+                    "ОТКРЫТ"
+                },
+                308,
+                32,
+                1,
+                if e.sealed { GOLD } else { ICE },
+            );
+        }
         return;
     }
     for i in 0..48 {
@@ -1911,6 +1931,9 @@ pub fn paint_adjusted(out: &mut [u8], r: &Run, reduced: bool) {
         world_doors(&mut c, r, reduced);
         world_fixtures(&mut c, r, reduced);
         world_contour(&mut c, r);
+    }
+    if let Some(encounter) = r.guardian_program {
+        crate::guardian_programs_paint::protocol_mark(c.0, encounter);
     }
     if let Some(cue) = r.guardian_program.and_then(|e| e.cue) {
         crate::guardian_programs_paint::cue(c.0, cue, &r.layout.cover, reduced);

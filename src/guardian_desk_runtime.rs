@@ -491,9 +491,13 @@ mod tests {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     fn temp() -> PathBuf {
         let path = std::env::temp_dir().join(format!(
-            "spark-desk-{}-{}",
+            "spark-desk-{}-{}-{}",
             std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
+            NEXT.fetch_add(1, Ordering::Relaxed),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         std::fs::create_dir(&path).unwrap();
         path
@@ -748,7 +752,7 @@ mod tests {
                 .guardian_desk
                 .program_menu
                 .page(),
-            3
+            7
         );
         tap(&mut app, NumpadEnter);
         let r = app
@@ -757,11 +761,11 @@ mod tests {
             .guardian_desk
             .arena()
             .unwrap();
-        assert_eq!(r.guardian_program.unwrap().key, 33);
+        assert_eq!(r.guardian_program.unwrap().key, 57);
         tap(&mut app, Escape);
         let p = app.world().resource::<ArenaPlay>();
         assert!(p.guardian_desk.arena().is_none());
-        assert!(!p.guardian_desk.proof(33));
+        assert!(!p.guardian_desk.proof(57));
         std::fs::remove_dir_all(root).unwrap();
     }
     #[test]
