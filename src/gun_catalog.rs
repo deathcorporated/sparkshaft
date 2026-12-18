@@ -223,6 +223,17 @@ pub enum Motion {
     SchoolLens,
     FatigueRails,
     OrbitSpent,
+    CoalCarrier,
+    SweepReply,
+    FlankEcho,
+    PerimeterArmed,
+    ChokeGate,
+    ThreatHunter,
+    RearBoss,
+    ReloadTurn,
+    LiveCoal,
+    PerimeterRunning,
+    ThreatStamped,
     SignalBrace,
     SignalRetreat,
     SignalGate,
@@ -304,7 +315,7 @@ pub fn encode_slot(id: Option<GunId>) -> String {
     id.map_or_else(|| "-".into(), |id| id.to_string())
 }
 
-pub const GUNS: [GunSpec; 142 + crate::ranged_aux_catalog::COUNT + crate::ranged_spell_conduit::COUNT + crate::ranged_signal_catalog::COUNT + crate::delve::ranged_stormwork::COUNT + crate::ranged_conduit_next::COUNT + crate::ranged_tech_rack::COUNT] = [
+pub const GUNS: [GunSpec; 150 + crate::ranged_aux_catalog::COUNT + crate::ranged_spell_conduit::COUNT + crate::ranged_signal_catalog::COUNT + crate::delve::ranged_stormwork::COUNT + crate::ranged_conduit_next::COUNT + crate::ranged_tech_rack::COUNT] = [
     gun!("ИМПУЛЬС","Быстрый прямой одиночный выстрел.",0,0,13;
         ray(0.,0,Normal,1.0)),
     gun!("ВЕЕР","Прямой заряд и два боковых луча.",0,1,18;
@@ -601,6 +612,22 @@ pub const GUNS: [GunSpec; 142 + crate::ranged_aux_catalog::COUNT + crate::ranged
         ray(0.,0,SchoolLens,0.98)),
     gun!("СДВОЕННЫЙ ПРИВОД","Когда выносливости меньше 35, выпускает две разнесённые по времени параллели.",43,0,31;
         ray(0.,0,FatigueRails,0.98)),
+    gun!("КУРЬЕР УГЛЯ","Тратит настоящее горение одного врага. Уцелевшая искра вручает остаток следующему.",13,0,30;
+        ray(0.,0,CoalCarrier,0.98)),
+    gun!("ОТМЕТ ИСКРЫ","После того как артефакт очистил пули рывком, следующий заряд бьёт поперёк его следа.",26,0,35;
+        ray(0.,0,SweepReply,1.00)),
+    gun!("БОКОВОЕ ЭХО","Переносит подлинное эхо артефакта туда, где сменил оружие, если успел отойти.",28,1,30;
+        ray(0.,0,FlankEcho,0.99)),
+    gun!("РАМКА ПЕРИМЕТРА","По наружному краю идёт до следующего настоящего угла, затем поворачивает в зал.",31,0,33;
+        ray(0.,0,PerimeterArmed,1.04)),
+    gun!("АВАРИЙНАЯ ЩЕЛЬ","Между двумя реальными стенами ставит решётку, отменяющую один шаг обычного врага.",34,0,31;
+        ray(0.,0,ChokeGate,0.97)),
+    gun!("ЛОВЕЦ КРОМКИ","Метит живую вражескую пулю; если она сама ударится о стену, на месте останется заряд бодрости.",37,0,30;
+        ray(0.,0,ThreatHunter,0.95)),
+    gun!("ЗАДНИЙ ПОДХВАТ","Зайди с тыла во время замаха во второй фазе босса: заряд разойдётся у него перед носом.",42,0,31;
+        ray(0.,0,RearBoss,0.98)),
+    gun!("ГОТОВОСТЬ","При настоящем окончании перезарядки ещё летящий заряд один раз повернёт по ручному прицелу.",43,0,35;
+        ray(0.,0,ReloadTurn,0.68)),
     crate::ranged_aux_catalog::AUX[0],
     crate::ranged_aux_catalog::AUX[1],
     crate::ranged_aux_catalog::AUX[2],
@@ -726,6 +753,7 @@ mod tests {
                 && i != 118
                 && i != 126
                 && i != 134
+                && i != 142
                 && i != crate::ranged_aux_catalog::FIRST
                 && i != crate::ranged_aux_catalog::FIRST_NEXT
                 && i != crate::ranged_aux_catalog::FIRST_THIRD

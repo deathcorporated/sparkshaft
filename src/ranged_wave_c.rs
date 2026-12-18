@@ -30,6 +30,7 @@ pub fn crate_reward(depth: usize) -> Option<u16> {
         .or_else(|| super::ranged_wave_l::milestone_model(depth))
         .or_else(|| super::ranged_wave_m::milestone_model(depth))
         .or_else(|| super::ranged_wave_n::milestone_model(depth))
+        .or_else(|| super::ranged_wave_o::milestone_model(depth))
 }
 
 pub(super) fn controlled(m: Motion) -> bool {

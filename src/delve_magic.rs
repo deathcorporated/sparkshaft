@@ -70,6 +70,22 @@ impl ActiveMagic {
     pub(super) fn aux_close_exposure(&mut self,n:usize) {
         if let Some(a)=self.ailments.get_mut(n) {a.exposed=0;}
     }
+    pub(super) fn reserve_coal(&mut self, n: usize) -> Option<u16> {
+        let a = self.ailments.get_mut(n)?;
+        if a.burn < 9 {
+            return None;
+        }
+        a.next_burn = 0;
+        Some(std::mem::take(&mut a.burn))
+    }
+    pub(super) fn reapply_coal(&mut self, n: usize, ticks: u16, kind: u8) {
+        if let Some(a) = self.ailments.get_mut(n).filter(|a| ticks > a.burn) {
+            if a.burn == 0 {
+                a.next_burn = burn_interval(kind);
+            }
+            a.burn = ticks;
+        }
+    }
     pub(super) fn reserve_ice(&mut self, n: usize) -> Option<u16> {
         let ailment = self.ailments.get_mut(n)?;
         (ailment.frozen >= 8).then(|| std::mem::take(&mut ailment.frozen))

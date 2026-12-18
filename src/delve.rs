@@ -103,6 +103,8 @@ pub mod ranged_wave_l;
 pub mod ranged_wave_m;
 #[path = "ranged_wave_n.rs"]
 pub mod ranged_wave_n;
+#[path = "ranged_wave_o.rs"]
+pub mod ranged_wave_o;
 #[path = "side_contour.rs"]
 pub mod side_contour;
 #[path = "weapon_profiles.rs"]
@@ -195,6 +197,7 @@ fn physical_ballistics(m: Motion) -> bool {
         || ranged_wave_l::controlled(m)
         || ranged_wave_m::controlled(m)
         || ranged_wave_n::controlled(m)
+        || ranged_wave_o::controlled(m)
         || crate::ranged_aux_catalog::browser_tag(m).is_some()
         || ranged_stormwork::controlled(m)
         || crate::ranged_spell_conduit::motion(m)
@@ -329,6 +332,7 @@ pub struct Run {
     ranged_l: ranged_wave_l::Kit,
     ranged_m: ranged_wave_m::Kit,
     ranged_n: ranged_wave_n::Kit,
+    ranged_o: ranged_wave_o::Kit,
     ranged_storm: ranged_stormwork::Kit,
     pub room: usize,
     pub route: u8,
@@ -472,6 +476,7 @@ impl Run {
             ranged_l: Default::default(),
             ranged_m: Default::default(),
             ranged_n: Default::default(),
+            ranged_o: Default::default(),
             ranged_storm: Default::default(),
             contour: Default::default(),
             mech: Default::default(),
@@ -716,6 +721,7 @@ impl Run {
         self.ranged_l = Default::default();
         self.ranged_m = Default::default();
         self.ranged_n = Default::default();
+        self.ranged_o = Default::default();
         self.storm_enter();
         self.aux_gear = Default::default();
         self.aux_last_hp = self.hp;
@@ -1675,6 +1681,7 @@ impl Run {
             }
             if self.weapon != from && self.hero.signature(5) {
                 self.hero_switch_echo = true;
+                self.wave_o_arm_echo();
             }
         }
         self.recoil = self.recoil.saturating_sub(1);
@@ -1711,6 +1718,7 @@ impl Run {
         self.wave_k_tick();
         self.wave_m_tick();
         self.wave_n_tick(i.fire);
+        self.wave_o_tick();
         let mut pointing = unit(i.ax.signum() as f32, i.ay.signum() as f32);
         if pointing == (0., 0.)
             && let Some((x, y)) = i.pointer_aim
@@ -1740,7 +1748,9 @@ impl Run {
             self.wave_b_observe_retreat();
         }
         self.stamina_delay = self.stamina_delay.saturating_sub(1);
+        let previous_shot_cd = self.shot_cd;
         self.shot_cd = self.shot_cd.saturating_sub(1);
+        self.wave_o_reload_edge(previous_shot_cd, pointing);
         self.mech_wave_cd = self.mech_wave_cd.saturating_sub(1);
         if i.dodge && self.mech.mounted() && self.mech_wave_cd == 0 && self.stamina >= 32. {
             self.mech_wave();
@@ -1784,6 +1794,7 @@ impl Run {
                         || !line_clear(&self.layout.cover, origin, (p.x, p.y))
                 });
                 if self.shots.len() < before {
+                    self.wave_o_sweep_charge();
                     self.effect(origin.0, origin.1, 42., 16, 5);
                 }
             }
@@ -1833,6 +1844,7 @@ impl Run {
         self.wave_h_retrieve();
         self.wave_i_movement(before_motion);
         self.wave_k_move(before_motion);
+        self.wave_o_pickup();
 
         self.workshop_f_after_motion(start_walk, i.dx != 0 || i.dy != 0);
         if i.dx != 0 || i.dy != 0 {
@@ -1926,7 +1938,10 @@ impl Run {
                 }
                 self.wave_c_counterweight(gun_id);
             }
-            if std::mem::take(&mut self.hero_switch_echo) && self.hero.signature(5) {
+            if std::mem::take(&mut self.hero_switch_echo)
+                && self.hero.signature(5)
+                && !self.wave_o_shift_echo(s)
+            {
                 // Add one side ray, without replacing the newly selected gun's
                 // real volley or recursively triggering another echo.
                 self.friendly(
@@ -2003,8 +2018,10 @@ impl Run {
         self.wave_k_cart_move();
         self.wave_i_think_before();
         let h_before = self.workshop_h_watch();
+        let gate_before = self.wave_o_before_foes();
         self.signal_before();
         self.think();
+        self.wave_o_gate(gate_before);
         self.signal_after();
         self.workshop_h_after_enemy(&h_before);
         self.workshop_j_tether_step();
@@ -2155,6 +2172,23 @@ impl Run {
                     charge: self.charged(s),
                     pair,
                 });
+            }
+            return;
+        }
+        if let Some((at, dirs)) = self.wave_o_sweep_ports(gun, echo) {
+            for dir in dirs {
+                if line_clear(
+                    &self.layout.cover,
+                    at,
+                    (at.0 + dir.0 * 6., at.1 + dir.1 * 6.),
+                ) {
+                    let n = self.shots.len();
+                    self.friendly(at.0, at.1, dir, s, true, false, 0);
+                    if let Some(q) = self.shots.get_mut(n) {
+                        q.ghost = false;
+                        q.age = q.age.min(32);
+                    }
+                }
             }
             return;
         }
@@ -2420,6 +2454,7 @@ impl Run {
                 || ranged_wave_l::controlled(motion)
                 || ranged_wave_m::controlled(motion)
                 || ranged_wave_n::controlled(motion)
+                || ranged_wave_o::controlled(motion)
                 || crate::ranged_aux_catalog::browser_tag(motion).is_some()
                 || crate::ranged_spell_conduit::motion(motion)
                 || ranged_stormwork::controlled(motion)
@@ -2865,6 +2900,7 @@ impl Run {
         self.wave_j_intercept(&mut existing);
         self.wave_k_cross(&mut existing);
         self.wave_l_join(&mut existing);
+        self.wave_o_mark_threat(&mut existing);
         self.aux_cross(&mut existing);
         self.next_screen_collisions(&mut existing);
         self.aux_next_cross(&mut existing);
@@ -2893,6 +2929,7 @@ impl Run {
             self.wave_k_sibling(&mut p);
             self.wave_m_dry(&mut p);
             self.wave_n_orbit(&mut p);
+            self.wave_o_reload_ray(&mut p);
             if let Some(park) = self.wave_n_pause_ray(&mut p) {
                 if park {
                     kept.push(p);
@@ -2975,6 +3012,13 @@ impl Run {
             let cy = (!p.ghost || p.bounce > 0) && inside(p.x, py);
             let corner = (!p.ghost || p.bounce > 0) && inside(px, py) && !cx && !cy;
             if wall_x || wall_y || cx || cy || corner {
+                if self.wave_o_outer(&mut p, wall_x, wall_y) {
+                    kept.push(p);
+                    continue;
+                }
+                if !wall_x && !wall_y && self.wave_o_threat_cover(&p) {
+                    continue;
+                }
                 if !p.hostile && !wall_x && !wall_y && (cx || cy || corner) {
                     self.workshop_h_wall(&p, (px, py));
                     if self.aux_next_wall(&mut p, (px, py), cx, cy) {
@@ -3071,7 +3115,8 @@ impl Run {
                     }
                     ranged_wave_d::PropHit::None => {}
                 }
-                if self.wave_n_fixture(&p, (px, py))
+                if self.wave_o_choke(&p, (px, py))
+                    || self.wave_n_fixture(&p, (px, py))
                     || self.wave_n_shield(&p, (px, py))
                     || self.wave_m_cart(&p, (px, py))
                     || self.wave_m_relay(&p, (px, py))
@@ -3144,7 +3189,18 @@ impl Run {
                             | Motion::CartJunction
                             | Motion::DashBrake
                             | Motion::ValveBraid
+                            | Motion::ThreatHunter
+                            | Motion::ChokeGate
                     ) {
+                        continue;
+                    }
+                    if let Some(keep) = self.wave_o_coal(&mut p, n) {
+                        if keep {
+                            kept.push(p);
+                        }
+                        continue;
+                    }
+                    if self.wave_o_boss_body(&p, n) {
                         continue;
                     }
                     if self.wave_n_thaw(&p, n) {
