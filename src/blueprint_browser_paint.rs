@@ -301,6 +301,7 @@ mod tests {
             ..Default::default()
         });
         assert!(r.atelier);
+        r.atelier_browse(Nav::Filter(Filter::Eligible));
         r.atelier_browse(Nav::Last);
         let id = r.atelier_sel;
         let spent = r.fusion.remaining();

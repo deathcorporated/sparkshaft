@@ -88,8 +88,26 @@ fn physical_end_can_confirm_exact_catalog_id_and_costs_one_charge() {
     assert_ne!(p(&a).run.active_gun_id(), old);
     key(&mut a, End);
     let before = p(&a).run.fusion.remaining();
+    let last = p(&a).run.atelier_sel;
+    assert_eq!(last, GUNS.len() - 1);
+    if GUNS[last].unlock > p(&a).run.room + 1 {
+        key(&mut a, Enter);
+        assert_eq!(p(&a).run.fusion.remaining(), before);
+        assert!(p(&a).run.atelier);
+        key(&mut a, Home);
+        key(&mut a, ArrowUp);
+        key(&mut a, ArrowUp);
+        key(&mut a, ArrowRight);
+        key(&mut a, Enter);
+        key(&mut a, End);
+    }
     let id = p(&a).run.atelier_sel;
-    assert_eq!(id, GUNS.len() - 1);
+    assert_eq!(
+        id,
+        GUNS.iter()
+            .rposition(|g| g.unlock <= p(&a).run.room + 1)
+            .unwrap()
+    );
     if let Some(dir) = std::env::var_os("SPARK_BLUEPRINT_TEST_FRAMES") {
         let mut pixels = vec![0; 1536 * 864 * 4];
         delve_paint::paint(&mut pixels, &p(&a).run);
@@ -98,5 +116,27 @@ fn physical_end_can_confirm_exact_catalog_id_and_costs_one_charge() {
     key(&mut a, Enter);
     assert_eq!(p(&a).run.active_gun_id(), id);
     assert_eq!(p(&a).run.fusion.remaining() + 1, before);
+    assert!(!p(&a).run.atelier);
+}
+
+#[test]
+fn exact_locked_result_and_overflow_do_not_fabricate() {
+    use KeyCode::*;
+    let mut a = app(5);
+    open(&mut a);
+    key(&mut a, End);
+    let before = p(&a).run.fusion.remaining();
+    let guns = p(&a).run.gun_ids;
+    assert!(GUNS[p(&a).run.atelier_sel].unlock > 6);
+    key(&mut a, Enter);
+    assert_eq!(p(&a).run.bench_notice, 4);
+    assert_eq!(p(&a).run.fusion.remaining(), before);
+    assert_eq!(p(&a).run.gun_ids, guns);
+    a.world_mut().resource_mut::<ArenaPlay>().run.atelier_sel = usize::MAX;
+    key(&mut a, Enter);
+    assert_eq!(p(&a).run.fusion.remaining(), before);
+    assert_eq!(p(&a).run.gun_ids, guns);
+    assert!(p(&a).run.atelier);
+    key(&mut a, Escape);
     assert!(!p(&a).run.atelier);
 }
