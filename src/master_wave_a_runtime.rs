@@ -369,10 +369,17 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
         label(out, id.spec().prompt, 36, 154);
         label(
             out,
-            &format!(
-                "ГЛУБИНА {} / ЧЕТЫРЕ МАТЕРИАЛА / ДВЕ СВЯЗКИ",
-                id.spec().depth
-            ),
+            &{
+                let [(a, b), (c, d)] = id.spec().pairs;
+                format!(
+                    "ГЛ. {}: {}+{} / {}+{}",
+                    id.spec().depth,
+                    a.title(),
+                    b.title(),
+                    c.title(),
+                    d.title()
+                )
+            },
             36,
             165,
         );
@@ -396,5 +403,238 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
             12,
             41,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::prelude::*;
+    use std::{
+        sync::atomic::{AtomicU64, Ordering},
+        time::Duration,
+    };
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    fn fixture() -> (PathBuf, App) {
+        let dir = std::env::temp_dir().join(format!(
+            "spark-a-forge-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let mut p = super::super::load_play(&[], Some(dir.clone())).unwrap();
+        p.town.hero.award_campaign(1, false, false);
+        super::super::save_town(&mut p);
+        let mut p = super::super::load_play(&[], Some(dir.clone())).unwrap();
+        p.home = true;
+        let mut app = App::new();
+        app.add_plugins(bevy::time::TimePlugin);
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_nanos(16_666_667),
+        ));
+        app.insert_resource(ButtonInput::<KeyCode>::default());
+        app.insert_resource(p);
+        app.add_message::<AppExit>()
+            .add_systems(Update, super::super::update);
+        (dir, app)
+    }
+    fn press(a: &mut App, keys: &[KeyCode]) {
+        let mut b = a.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        b.reset_all();
+        for &k in keys {
+            b.press(k);
+        }
+        a.update();
+    }
+    fn tap(a: &mut App, k: KeyCode) {
+        press(a, &[k]);
+        press(a, &[]);
+    }
+    fn victory(a: &mut App, id: u8) {
+        // Keep real projectile/controller handling while using a one-HP fixture.
+        a.world_mut()
+            .resource_mut::<ArenaPlay>()
+            .guardian_desk
+            .fixture_arena_mut()
+            .enemies[0]
+            .hp = 1;
+        for _ in 0..100 {
+            press(a, &[KeyCode::KeyJ, KeyCode::ArrowUp]);
+            if a.world().resource::<ArenaPlay>().guardian_desk.proof(id) {
+                break;
+            }
+        }
+        assert!(a.world().resource::<ArenaPlay>().guardian_desk.proof(id));
+        tap(a, KeyCode::NumpadEnter);
+    }
+    fn move_to(a: &mut App, target: (f32, f32)) {
+        for _ in 0..180 {
+            let r = a
+                .world()
+                .resource::<ArenaPlay>()
+                .guardian_desk
+                .arena()
+                .unwrap();
+            let (dx, dy) = (target.0 - r.px, target.1 - r.py);
+            if dx.hypot(dy) < 8. {
+                return;
+            }
+            let mut k = [KeyCode::Escape; 2];
+            let mut n = 0;
+            if dx.abs() > 3. {
+                k[n] = if dx > 0. {
+                    KeyCode::KeyD
+                } else {
+                    KeyCode::KeyA
+                };
+                n += 1;
+            }
+            if dy.abs() > 3. {
+                k[n] = if dy > 0. {
+                    KeyCode::KeyS
+                } else {
+                    KeyCode::KeyW
+                };
+                n += 1;
+            }
+            press(a, &k[..n]);
+        }
+        panic!("console not reached");
+    }
+    #[test]
+    fn bevy_boss_proofs_alternate_dedupe_real_shop_and_one_forge_charge() {
+        use KeyCode::*;
+        use sparkshaft::delve_build::RANKS;
+        let (dir, mut a) = fixture();
+        let original = a.world().resource::<ArenaPlay>().town.profile.clone();
+        let old_master = a.world().resource::<ArenaPlay>().town.master.clone();
+        tap(&mut a, KeyN);
+        tap(&mut a, ArrowRight);
+        tap(&mut a, NumpadEnter);
+        victory(&mut a, 4);
+        tap(&mut a, KeyN);
+        tap(&mut a, ArrowLeft);
+        tap(&mut a, ArrowUp);
+        tap(&mut a, NumpadEnter);
+        victory(&mut a, 3);
+        {
+            let mut p = a.world_mut().resource_mut::<ArenaPlay>();
+            p.town.x = 233.;
+            p.town.y = 85.;
+        }
+        tap(&mut a, KeyP);
+        assert_eq!(
+            a.world()
+                .resource::<ArenaPlay>()
+                .master_wave_a
+                .value
+                .balance(),
+            24
+        );
+        let before = a
+            .world()
+            .resource::<ArenaPlay>()
+            .master_wave_a
+            .value
+            .encode();
+        tap(&mut a, Escape);
+        tap(&mut a, KeyN);
+        tap(&mut a, NumpadEnter);
+        for at in [(192., 150.), (136., 158.), (248., 158.)] {
+            move_to(&mut a, at);
+            tap(&mut a, KeyF);
+        }
+        tap(&mut a, NumpadEnter);
+        tap(&mut a, KeyP);
+        let after = a
+            .world()
+            .resource::<ArenaPlay>()
+            .master_wave_a
+            .value
+            .encode();
+        assert_eq!(
+            after, before,
+            "alternate finish adds only the desk mark, not marks/materials"
+        );
+        tap(&mut a, NumpadEnter);
+        tap(&mut a, Escape);
+        assert_eq!(
+            a.world()
+                .resource::<ArenaPlay>()
+                .master_wave_a
+                .value
+                .encode(),
+            before
+        );
+        tap(&mut a, KeyP);
+        tap(&mut a, NumpadEnter);
+        tap(&mut a, NumpadEnter);
+        assert_eq!(
+            a.world()
+                .resource::<ArenaPlay>()
+                .master_wave_a
+                .value
+                .balance(),
+            9
+        );
+        tap(&mut a, Escape);
+        {
+            let mut p = a.world_mut().resource_mut::<ArenaPlay>();
+            p.home = false;
+            p.run.resume_seeded(17, 0, 1, 39);
+            p.run.mode = sparkshaft::delve::Mode::Fork;
+            p.run.special_room = 2;
+            (p.run.px, p.run.py) = p.run.bench_spot();
+            for (b, c) in RecipeId::Discharger.spec().pairs {
+                p.run.build.owned[b as usize * RANKS] = true;
+                p.run.build.owned[c as usize * RANKS] = true;
+            }
+        }
+        tap(&mut a, KeyF);
+        assert!(a.world().resource::<ArenaPlay>().run.bench_ui);
+        tap(&mut a, KeyP);
+        tap(&mut a, NumpadEnter);
+        tap(&mut a, NumpadEnter);
+        let p = a.world().resource::<ArenaPlay>();
+        assert_eq!(p.run.fusion.remaining(), 2);
+        assert_eq!(p.run.wave_a.active(), Some(RecipeId::Discharger));
+        assert_eq!(p.town.profile, original);
+        assert_eq!(p.town.master, old_master);
+        let r = Session::load(p.file.as_deref());
+        assert_eq!(r.value.selected, Some(RecipeId::Discharger));
+        let mut reset = Run::new();
+        reset.run_seed = 39;
+        r.apply(&mut reset);
+        r.apply(&mut reset);
+        assert_eq!(reset.fusion.spent_at(18), Some(1));
+        assert_eq!(reset.wave_a.active(), Some(RecipeId::Discharger));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn save_failure_never_commits_new_marks_or_live_bench_charge() {
+        let (dir, app) = fixture();
+        let p = app.world().resource::<ArenaPlay>();
+        let mut s = Session::load(p.file.as_deref());
+        assert!(s.reconcile((1 << 3) | (1 << 4)));
+        s.action(&mut Run::new(), Panel::Town);
+        let before = s.value.encode();
+        let path = dir.join("not-dir");
+        std::fs::write(&path, "x").unwrap();
+        s.file = Some(path.join(FILE));
+        let mut r = Run::new();
+        r.run_seed = 91;
+        r.room = 17;
+        r.bench_ui = true;
+        r.fusion.open(18, false, false);
+        for (b, c) in RecipeId::Discharger.spec().pairs {
+            use sparkshaft::delve_build::RANKS;
+            r.build.owned[b as usize * RANKS] = true;
+            r.build.owned[c as usize * RANKS] = true;
+        }
+        s.action(&mut r, Panel::Bench);
+        assert_eq!(before, s.value.encode());
+        assert_eq!(r.fusion.remaining(), 3);
+        assert!(r.wave_a.active().is_none());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

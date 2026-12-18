@@ -2393,7 +2393,8 @@ impl Run {
             }
             self.wave_a_signal(supercraft_wave_a::Signal::RangedLanded { target: n });
         }
-        if s.mark && self.enemies[n].hp > 0 {
+        let moved_mark = marked && self.enemies[n].marked == 0;
+        if s.mark && !moved_mark && self.enemies[n].hp > 0 {
             self.enemies[n].marked = 75 + u16::from(s.level(Mod::Mark)) * 30;
             if p.pierce > 0 {
                 self.synergies += 1;

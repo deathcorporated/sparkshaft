@@ -436,7 +436,6 @@ mod tests {
     fn advance(r: &mut Run, n: usize) {
         for _ in 0..n {
             r.step(Input::default());
-            r.wave_a_tick();
         }
     }
     #[test]
@@ -534,5 +533,98 @@ mod tests {
         r.wave_a_signal(Signal::RangedLanded { target: 2 });
         advance(&mut r, 11);
         assert_eq!((r.enemies[0].hp, r.enemies[2].hp), (37, 40));
+    }
+}
+
+#[cfg(test)]
+mod confirmed_combat {
+    use super::*;
+    use crate::{delve::melee::MeleeId, delve_build::RANKS, delve_forge::Weapon};
+    fn build(id: RecipeId) -> Build {
+        let mut b = Build::default();
+        for (a, c) in id.spec().pairs {
+            b.owned[a as usize * RANKS] = true;
+            b.owned[c as usize * RANKS] = true;
+        }
+        b
+    }
+    fn enemy(x: f32, y: f32) -> Enemy {
+        Enemy {
+            x,
+            y,
+            hp: 40,
+            max_hp: 40,
+            kind: 0,
+            windup: 0,
+            recovery: 999,
+            attack_dir: (0., 0.),
+            marked: 0,
+            cooldown: 999,
+            lunge: 0,
+        }
+    }
+    fn pilot(id: RecipeId) -> Run {
+        let mut r = Run::new();
+        r.enter(1, 0);
+        r.layout.cover.clear();
+        r.props.clear();
+        r.px = 180.;
+        r.py = 125.;
+        r.enemies = vec![enemy(336., 184.)];
+        r.hero_guard_ready = false;
+        let mut stock = WaveStock::default();
+        stock.buy(id, &mut 100);
+        stock.grant_clear(4);
+        r.fusion.open(6, false, false);
+        stock.craft(id, 48, &build(id), &mut r.fusion).unwrap();
+        assert!(r.equip_wave_a(Some(id), &stock));
+        r
+    }
+    #[test]
+    fn held_melee_damper_parry_activates_and_consumes_one_guard() {
+        let mut r = pilot(RecipeId::Discharger);
+        r.melee_loadout = Some(MeleeId::Damper);
+        r.melee_active = true;
+        r.friendly(
+            215.,
+            125.,
+            (-1., 0.),
+            Build::default().stats(),
+            false,
+            false,
+            0,
+        );
+        r.shots.last_mut().unwrap().hostile = true;
+        r.step(Input {
+            ax: 1,
+            fire: true,
+            ..Input::default()
+        });
+        for _ in 0..7 {
+            r.step(Input::default());
+        }
+        assert!(r.wave_a.cue().is_some());
+        assert!(r.shots.is_empty());
+        r.hurt();
+        assert_eq!(r.hp, HP);
+        assert!(r.wave_a.cue().is_none());
+    }
+    #[test]
+    fn genuine_drill_impact_moves_existing_mark_into_far_target() {
+        let mut r = pilot(RecipeId::Interferometer);
+        r.enemies = vec![enemy(205., 125.), enemy(252., 147.)];
+        r.enemies[0].marked = 100;
+        r.fusion.slots[0] = Some(FusedGun::plain(Weapon::Drill));
+        r.weapon = Weapon::Drill.index();
+        for _ in 0..22 {
+            r.step(Input {
+                ax: 1,
+                fire: true,
+                ..Input::default()
+            });
+        }
+        assert!(r.enemies[0].hp < 40);
+        assert!(r.enemies[1].marked > 0);
+        assert_eq!(r.enemies[0].marked, 0);
     }
 }

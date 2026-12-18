@@ -128,6 +128,10 @@ impl Session {
     pub(super) fn proof(&self, id: u8) -> bool {
         self.durable.claimed(id)
     }
+    #[cfg(test)]
+    pub(super) fn fixture_arena_mut(&mut self) -> &mut Run {
+        self.arena.as_deref_mut().unwrap()
+    }
     pub(super) fn arena(&self) -> Option<&Run> {
         self.arena.as_deref()
     }
