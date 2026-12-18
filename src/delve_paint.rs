@@ -2738,6 +2738,19 @@ pub fn paint_adjusted_bound(
             c.circle(x,y-6,2,0xf4d6a5,true);
             continue;
         }
+        if let Some(mark) = b.treadwork_cue() {
+            let (x,y)=(b.x.round() as i32,b.y.round() as i32);
+            if (19..366).contains(&x) && (59..199).contains(&y) {
+                let tone = [0xa9e5e6,0xefc080,0xffd298,0xc4e2ac,0xd6b8e4,0xe1a195,0xa9e5e7][mark as usize];
+                match mark {
+                    0 | 3 => { c.r(x-4,y-3,3,1,tone); c.r(x+2,y+3,3,1,tone); }
+                    1 | 2 => { c.r(x-3,y-4,7,1,tone); c.r(x-3,y+4,7,1,tone); }
+                    4 => { c.line((x-3,y+3),(x+3,y-3),tone,false); c.p(x+3,y-4,tone); }
+                    _ => { c.r(x-4,y-3,1,7,tone); c.r(x+4,y-3,1,7,tone); }
+                }
+            }
+        }
+
         if b.conduit_next_screen() {
             let (x,y)=(b.x.round() as i32,b.y.round() as i32);
             c.circle(x,y,5,0xf2cd91,false);

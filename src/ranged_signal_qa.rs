@@ -109,3 +109,56 @@ fn assert_actual_f_routes(first: usize, last: usize) {
         );
     }
 }
+
+#[test]
+fn actual_f_routes_expose_each_treadwork_tool_and_keep_checkpoint() {
+    use sparkshaft::delve::ranged_treadwork::{FIRST, LAST};
+    assert_actual_f_routes(FIRST, LAST);
+}
+
+#[test]
+fn actual_treadwork_sled_uses_real_step_and_static_native_cue() {
+    use sparkshaft::{
+        delve::ranged_treadwork::FIRST,
+        delve_forge::{FusedGun, Weapon},
+    };
+    let mut r = Run::default();
+    r.resume_seeded(0, 0, 1, 2939);
+    r.mode = Mode::Fight;
+    r.auto_aim = false;
+    r.layout.cover.clear();
+    r.props.clear();
+    (r.px, r.py) = (190., 150.);
+    r.gun_ids[0] = FIRST as u16;
+    r.weapon = 0;
+    r.fusion.slots = [Some(FusedGun::plain(Weapon::Impulse)), None];
+    r.step(sparkshaft::delve::Input {
+        ax: 1,
+        fire: true,
+        ..Default::default()
+    });
+    let before = r
+        .shots
+        .iter()
+        .find(|s| s.treadwork_cue() == Some(0))
+        .unwrap()
+        .y;
+    r.step(sparkshaft::delve::Input {
+        dy: 1,
+        ..Default::default()
+    });
+    let p = r
+        .shots
+        .iter()
+        .find(|s| s.treadwork_cue() == Some(0))
+        .unwrap();
+    assert!(p.y > before + 0.8);
+    let (x, y) = (p.x.round() as usize - 4, p.y.round() as usize - 3);
+    let mut pixels = vec![0; 1536 * 864 * 4];
+    crate::delve_paint::paint_adjusted(&mut pixels, &r, true);
+    let i = ((y * 4) * 1536 + (x * 4)) * 4;
+    assert_eq!(pixels[i..i + 4], [0xa9, 0xe5, 0xe6, 255]);
+    if let Some(path) = std::env::var_os("SPARK_TREADWORK_NATIVE") {
+        std::fs::write(path, pixels).unwrap();
+    }
+}

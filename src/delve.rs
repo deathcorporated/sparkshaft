@@ -3473,7 +3473,7 @@ impl Run {
                         continue;
                     }
                     if before > self.enemies[n].hp {
-                        self.treadwork_landed(&p, n);
+                        self.treadwork_landed(&mut p, n);
                         self.guardrail_landed(&p);
                         self.wave_l_after_hit(&p, n);
                         self.wave_n_opposite(&p, n);
