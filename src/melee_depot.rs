@@ -253,6 +253,29 @@ pub(super) fn controls_paged(
     false
 }
 
+fn tile_name(tool: MeleeId) -> String {
+    use MeleeId::*;
+    let text = match tool {
+        EaveSpear => "ОГЛОБЛЯ",
+        MirrorStamp => "ЗЕРК. ШТАМП",
+        EchoAnvil => "НАКОВАЛЬНЯ",
+        CounterLever => "ИЗН. РЫЧАГ",
+        FerrulePin => "ШТИФТ-КЛЕЙМО",
+        BracketJaw => "КЛЕЩИ",
+        CableWinch => "ЛЕБЁДКА",
+        SootSpreader => "РАСПЫЛИТЕЛЬ",
+        BaffleRake => "ГРЕБЁНКА",
+        OrbitCutter => "ДВА КОЛЬЦА",
+        RivetDismantler => "КЛЮЧ ЗАКЛЁПОК",
+        _ => tool.spec().name,
+    };
+    if text.chars().count() <= 14 {
+        text.to_owned()
+    } else {
+        text.chars().take(12).chain(['.', '.']).collect()
+    }
+}
+
 pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
     let Some(focus) = p.melee_depot.focus else {
         if field_loadout::free_walk(p)
@@ -318,7 +341,7 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
         }
         if let Some(tool) = MeleeId::ALL.get(n).copied() {
             crate::melee_paint::draw(out, tool, ((x + 34) as f32, (y + 8) as f32), (1., 0.));
-            let name: String = tool.spec().name.chars().take(14).collect();
+            let name = tile_name(tool);
             font::label(
                 out,
                 &name,
@@ -337,6 +360,9 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
                 if picked { ICE } else { PAPER },
             );
         }
+    }
+    if let Some(tool) = MeleeId::ALL.get(focus) {
+        font::label(out, tool.spec().name, 43, 145, 1, ICE);
     }
     let detail = if p.melee_depot.error {
         "НЕ УДАЛОСЬ ПРОЧИТАТЬ ИЛИ СОХРАНИТЬ СНАРЯЖЕНИЕ."
@@ -412,6 +438,82 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn third_rack_page_reaches_id_23_then_lights_a_real_fuse_in_game() {
+        use KeyCode::*;
+        use sparkshaft::delve::Prop;
+        fn frame(app: &mut App, pressed: impl IntoIterator<Item = KeyCode>) {
+            let mut keys = ButtonInput::default();
+            for key in pressed {
+                keys.press(key);
+            }
+            app.insert_resource(keys);
+            app.update();
+        }
+        let mut p = load_play(&[], None).unwrap();
+        home(&mut p, None);
+        let mut time = Time::<()>::default();
+        time.advance_by(Duration::from_secs_f32(1. / 60.));
+        let mut app = App::new();
+        app.insert_resource(p)
+            .insert_resource(time)
+            .add_systems(Update, update);
+        frame(&mut app, [KeyL]);
+        frame(&mut app, [PageDown]);
+        frame(&mut app, [PageDown]);
+        frame(&mut app, [ArrowDown]);
+        frame(&mut app, [ArrowDown]);
+        frame(&mut app, [ArrowRight]);
+        let p = app.world().resource::<ArenaPlay>();
+        assert_eq!((p.melee_depot.page, p.melee_depot.focus), (2, Some(23)));
+        assert!(
+            MeleeId::ALL
+                .iter()
+                .all(|&id| tile_name(id).chars().count() <= 14)
+        );
+        if let Some(dir) = std::env::var_os("SPARK_MELEE_C_TEST_FRAMES") {
+            let mut f = vec![0; 1536 * 864 * 4];
+            paint(&mut f, p);
+            std::fs::write(std::path::PathBuf::from(dir).join("rack-c.rgba"), f).unwrap();
+        }
+        frame(&mut app, [Enter]);
+        assert_eq!(
+            app.world().resource::<ArenaPlay>().melee_depot.equipped,
+            Some(MeleeId::RivetDismantler)
+        );
+        frame(&mut app, [Escape]);
+        {
+            let mut p = app.world_mut().resource_mut::<ArenaPlay>();
+            p.run.resume_seeded(0, 0, 1, 7);
+            enter_run(&mut p, TownAction::New, false);
+            p.run.layout.cover.clear();
+            p.run.px = 180.;
+            p.run.py = 125.;
+            p.run.props = vec![Prop {
+                x: 207.,
+                y: 125.,
+                kind: 0,
+                fuse: 0,
+                spent: false,
+            }];
+        }
+        frame(&mut app, [KeyY]);
+        frame(&mut app, [ArrowRight, KeyJ]);
+        {
+            let p = app.world().resource::<ArenaPlay>();
+            let cue = p.run.melee_wave_c_cue().unwrap();
+            assert_eq!(cue.point, Some((207., 125.)));
+            if let Some(dir) = std::env::var_os("SPARK_MELEE_C_TEST_FRAMES") {
+                let mut f = vec![0; 1536 * 864 * 4];
+                crate::delve_paint::paint(&mut f, &p.run);
+                std::fs::write(std::path::PathBuf::from(dir).join("cue-c.rgba"), f).unwrap();
+            }
+        }
+        for _ in 0..12 {
+            frame(&mut app, []);
+        }
+        assert!(app.world().resource::<ArenaPlay>().run.props[0].fuse > 0);
+    }
     #[test]
     fn actual_bevy_rack_pages_equips_and_uses_new_tool_without_replacing_guns() {
         use KeyCode::*;
