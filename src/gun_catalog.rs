@@ -806,6 +806,7 @@ mod tests {
                 && i != crate::ranged_conduit_next::FIRST
                 && i != crate::ranged_tech_rack::FIRST
                 && i != crate::ranged_aux_catalog::FIRST_FOURTH
+                && i != crate::ranged_aux_catalog::FIRST_FIFTH
             {
                 assert!(spec.unlock > GUNS[i - 1].unlock);
             }
