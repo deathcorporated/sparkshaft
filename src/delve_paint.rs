@@ -1016,6 +1016,29 @@ fn hazard_tiles(c: &mut Canvas<'_>, r: &Run) {
 }
 
 fn arena_props(c: &mut Canvas<'_>, r: &Run) {
+    if let Some(at) = r.scissor_join() {
+        let (x, y) = (at.0.round() as i32, at.1.round() as i32);
+        c.line((x - 6, y - 4), (x, y), 0xd8f5bc, false);
+        c.line((x - 6, y + 4), (x, y), 0xd8f5bc, false);
+        c.circle(x + 1, y, 3, 0xd8f5bc, false);
+    }
+    for at in r.triangle_nails() {
+        let (x, y) = (at.0.round() as i32, at.1.round() as i32);
+        c.line((x - 4, y + 6), (x + 4, y + 6), 0xf6b4ae, false);
+        c.r(x - 1, y + 5, 3, 4, 0xf6b4ae);
+    }
+    if let Some(t) = r.spatial_triangle() {
+        let [a, b, d] = t.points.map(|p| (p.0.round() as i32, p.1.round() as i32));
+        for (p, q) in [(a, b), (b, d), (d, a)] {
+            c.line(p, q, 0xf6b4ae, true);
+        }
+    }
+    if let Some(at) = r.steam_sample() {
+        let (x, y) = (at.0.round() as i32, at.1.round() as i32);
+        c.line((x - 4, y - 2), (x - 1, y + 2), 0xffcb9d, false);
+        c.line((x + 4, y - 2), (x + 1, y + 2), 0xffcb9d, false);
+    }
+
     if let Some(q) = r.kinetic_lift() {
         let (x, y) = (q.at.0.round() as i32, q.at.1.round() as i32);
         c.line((x + 9, y - 9), (x + 9, y + 9), 0xbcf6e9, false);

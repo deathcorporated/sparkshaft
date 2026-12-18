@@ -118,6 +118,14 @@ fn motion_name(motion: Motion) -> &'static str {
         Motion::ParallelRail => "СТОЙКА ПАРАЛЛЕЛЕЙ",
         Motion::BackDrive => "ПОЛЁТ ПРИ ОТХОДЕ",
         Motion::EnemyPincers => "ДВА ПЕРЕСЕЧЕНИЯ",
+        Motion::ScissorPort | Motion::ScissorStar => "СХОД ДВУХ СТВОРОК",
+        Motion::RibbonArc => "СПЛОШНАЯ ДУГА",
+        Motion::AxisPair => "ДВЕ ОСИ",
+        Motion::MirrorSeam => "ЗЕРКАЛЬНЫЙ ВЫХОД",
+        Motion::TriangleNail => "ТРИ ЖИВЫХ УЗЛА",
+        Motion::MarkedDetour => "ПОВОРОТ ОТ МЕТКИ",
+        Motion::CatchFlight => "ЛОВЛЯ СВОЕЙ ПУЛИ",
+        Motion::SteamSample => "РАСХОД ПАРА",
     }
 }
 

@@ -217,11 +217,19 @@ enum Form {
     OffsetRails,
     BackCrank,
     OpposedJaws,
+    FoldingScissor,
+    ArcSilk,
+    RightAngle,
+    MirrorStitch,
+    TriplePunch,
+    FunnelCrown,
+    CatchHandle,
+    SteamGauge,
 }
 
 #[derive(Clone, Copy)]
 struct Spec(Form, u32, u32, u32);
-const SPECS: [Spec; 118] = [
+const SPECS: [Spec; 126] = [
     Spec(Form::Relay, 0xae663a, 0xf2bb72, 0xf9df9e),
     Spec(Form::Fan, 0x885795, 0xd899ce, 0xfcb8dc),
     Spec(Form::Drill, 0x8e744e, 0xe0b778, 0xa9d9cf),
@@ -340,6 +348,14 @@ const SPECS: [Spec; 118] = [
     Spec(Form::OffsetRails, 0x596979, 0x94adbe, 0xc8e2f2),
     Spec(Form::BackCrank, 0x79573e, 0xb88b6b, 0xfcc994),
     Spec(Form::OpposedJaws, 0x5c687b, 0xa0b0cd, 0xd1c5ef),
+    Spec(Form::FoldingScissor, 0x647456, 0x9fbd93, 0xd8f5bc),
+    Spec(Form::ArcSilk, 0x6c5378, 0xaa87bb, 0xe5c4f7),
+    Spec(Form::RightAngle, 0x725d46, 0xbfa07c, 0xf5dda4),
+    Spec(Form::MirrorStitch, 0x506779, 0x8ba9c1, 0xc3e1f8),
+    Spec(Form::TriplePunch, 0x775353, 0xb98989, 0xf6b4ae),
+    Spec(Form::FunnelCrown, 0x566d66, 0x8eb7ad, 0xc1eddf),
+    Spec(Form::CatchHandle, 0x645b77, 0xa69bc6, 0xe5d8f7),
+    Spec(Form::SteamGauge, 0x775842, 0xbb8f70, 0xffcb9d),
 ];
 
 fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
@@ -1263,6 +1279,64 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
             s.line(4, -7, 1, -9, 1, glow);
             s.spindle(16, 0, 5, base, hi);
             s.plate(21, -3, 8, 7, STEEL, EDGE);
+        }
+        FoldingScissor => {
+            s.plate(4, -3, 12, 7, base, hi);
+            s.line(12, -4, 25, 5, 3, STEEL);
+            s.line(12, 4, 25, -5, 3, STEEL);
+            s.spindle(19, 0, 4, base, glow);
+            s.box_at(25, 5, 4, 2, hi);
+            s.box_at(25, -5, 4, 2, glow);
+        }
+        ArcSilk => {
+            s.plate(2, -3, 14, 7, base, hi);
+            s.spindle(13, -3, 5, STEEL, glow);
+            s.line(16, -3, 23, 0, 3, hi);
+            s.line(23, 0, 28, 6, 3, hi);
+            s.box_at(26, 5, 3, 3, glow);
+        }
+        RightAngle => {
+            s.plate(3, -3, 15, 8, base, hi);
+            s.plate(17, -8, 5, 12, STEEL, EDGE);
+            s.plate(20, -8, 8, 4, base, hi);
+            s.plate(21, -1, 8, 5, base, hi);
+            s.box_at(24, -7, 3, 1, glow);
+        }
+        MirrorStitch => {
+            s.plate(5, -3, 22, 6, base, hi);
+            s.line(10, -2, 17, -8, 2, STEEL);
+            s.line(10, 2, 17, 8, 2, STEEL);
+            s.plate(18, -7, 8, 3, base, glow);
+            s.plate(18, 5, 8, 3, base, glow);
+        }
+        TriplePunch => {
+            s.plate(6, -3, 13, 8, base, hi);
+            s.spindle(19, -5, 4, STEEL, glow);
+            s.spindle(25, 1, 4, STEEL, hi);
+            s.spindle(14, 5, 4, base, glow);
+        }
+        FunnelCrown => {
+            s.plate(3, -3, 17, 7, base, hi);
+            s.line(17, -2, 24, -8, 3, STEEL);
+            s.line(17, 2, 24, 8, 3, STEEL);
+            s.plate(25, -7, 4, 14, base, hi);
+            s.box_at(26, 0, 3, 2, glow);
+        }
+        CatchHandle => {
+            s.plate(5, -3, 15, 7, base, hi);
+            s.spindle(10, 4, 5, STEEL, hi);
+            s.line(17, -3, 21, -8, 2, hi);
+            s.line(21, -8, 26, -5, 2, glow);
+            s.plate(21, -3, 8, 7, STEEL, EDGE);
+        }
+        SteamGauge => {
+            s.plate(4, -5, 15, 11, base, hi);
+            s.spindle(12, -5, 5, STEEL, glow);
+            s.plate(18, -3, 10, 8, base, hi);
+            for x in [20, 23, 26] {
+                s.box_at(x, -1, 1, 4, glow);
+            }
+            s.box_at(18, 5, 4, 3, STEEL);
         }
         OpposedJaws => {
             s.plate(5, -5, 16, 10, base, hi);

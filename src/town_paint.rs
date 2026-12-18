@@ -853,6 +853,14 @@ fn arsenal(c: &mut Canvas<'_>, h: &Town) {
             ParallelRail => 0xc8e2f2,
             BackDrive => 0xfcc994,
             EnemyPincers => 0xd1c5ef,
+            ScissorPort | ScissorStar => 0xd8f5bc,
+            RibbonArc => 0xe5c4f7,
+            AxisPair => 0xf5dda4,
+            MirrorSeam => 0xc3e1f8,
+            TriangleNail => 0xf6b4ae,
+            MarkedDetour => 0xc1eddf,
+            CatchFlight => 0xe5d8f7,
+            SteamSample => 0xffcb9d,
         };
         let x = 237 + i32::from(ray.delay).min(24) * 4;
         let y = 154 + (ray.angle * 5.0).round().clamp(-4., 4.) as i32;

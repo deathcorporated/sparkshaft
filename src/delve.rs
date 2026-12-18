@@ -2317,6 +2317,11 @@ impl Run {
             } else {
                 0
             });
+        let speed = if motion == Motion::CatchFlight {
+            speed * 0.63
+        } else {
+            speed
+        };
         self.wave_d_emitted(motion);
         self.push_shot(Shot {
             x,

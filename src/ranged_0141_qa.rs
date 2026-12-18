@@ -48,9 +48,9 @@ fn key(a: &mut App, k: KeyCode) {
     a.update();
 }
 #[test]
-fn eighty_added_models_fabricate_via_real_seeded_workbench_keyboard() {
-    assert_eq!(GUNS.len(), 118);
-    for id in 38..118 {
+fn eighty_eight_added_models_fabricate_via_real_seeded_workbench_keyboard() {
+    assert_eq!(GUNS.len(), 126);
+    for id in 38..126 {
         let home = Profile::new();
         let mut a = app(&home.0);
         {
@@ -90,8 +90,8 @@ fn eighty_added_models_fabricate_via_real_seeded_workbench_keyboard() {
     }
 }
 #[test]
-fn eighty_added_models_are_real_seeded_case_loot_and_are_saved() {
-    for id in 38u16..118 {
+fn eighty_eight_added_models_are_real_seeded_case_loot_and_are_saved() {
+    for id in 38u16..126 {
         let home = Profile::new();
         let mut a = app(&home.0);
         {
@@ -290,7 +290,7 @@ fn production_composer_renders_reduced_motion_brace_and_then_the_live_pair_modal
 }
 
 #[test]
-fn twenty_two_specialty_rewards_use_physical_fixed_depth_refills_through_update() {
+fn twenty_four_specialty_rewards_use_physical_fixed_depth_refills_through_update() {
     use sparkshaft::delve::ranged_wave_c::TRAINING_DEPTHS;
     let schedule = TRAINING_DEPTHS
         .into_iter()
@@ -311,6 +311,8 @@ fn twenty_two_specialty_rewards_use_physical_fixed_depth_refills_through_update(
             (41, 108),
             (15, 110),
             (44, 116),
+            (16, 118),
+            (45, 124),
         ]);
     for (depth, expected) in schedule {
         let home = Profile::new();
@@ -812,4 +814,76 @@ fn native_running_vent_shows_lift_and_real_interact_plus_direction_consumes_it()
     let run = &p(&a).run;
     assert!(run.props[0].spent && run.kinetic_lift().is_none());
     assert!(run.py > 115.);
+}
+
+#[test]
+fn native_scissor_join_telegraphs_both_routes_and_real_diagonal_uses_axes() {
+    let home = Profile::new();
+    let mut a = app(&home.0);
+    let mut physical = Assets::<Image>::default();
+    let mut image = Image::default();
+    image.data = Some(vec![0; 1536 * 864 * 4]);
+    let texture = physical.add(image);
+    a.insert_resource(physical).insert_resource(Display {
+        texture: texture.clone(),
+        target: None,
+    });
+    a.add_systems(Update, compose.after(update));
+    {
+        let mut v = a.world_mut().resource_mut::<ArenaPlay>();
+        v.home = false;
+        v.options.reduced = true;
+        v.options.auto_aim = false;
+        v.run.resume_seeded(0, 0, 1, 55);
+        v.run.layout.cover.clear();
+        v.run.props.clear();
+        for e in &mut v.run.enemies {
+            e.x = 322.;
+            e.y = 157.;
+        }
+        (v.run.px, v.run.py) = (170., 100.);
+        v.run.gun_ids[0] = 118;
+    }
+    key(&mut a, ArrowRight);
+    key(&mut a, KeyJ);
+    let at = p(&a).run.scissor_join().unwrap();
+    let (x, y) = (at.0.round() as usize * 4, at.1.round() as usize * 4);
+    let images = a.world().resource::<Assets<Image>>();
+    let pix = images.get(&texture).unwrap().data.as_ref().unwrap();
+    assert!((y - 24..y + 24).any(|py| (x - 28..x + 18).any(|px| {
+        let j = (py * 1536 + px) * 4;
+        pix[j..j + 3] == [0xd8, 0xf5, 0xbc]
+    })));
+    for _ in 0..9 {
+        key(&mut a, KeyU);
+    }
+    assert!(p(&a).run.scissor_join().is_none());
+    assert_eq!(p(&a).run.shots.iter().filter(|s| !s.hostile).count(), 1);
+    {
+        let mut v = a.world_mut().resource_mut::<ArenaPlay>();
+        v.run.resume_seeded(0, 0, 1, 55);
+        v.run.layout.cover.clear();
+        v.run.props.clear();
+        (v.run.px, v.run.py) = (170., 100.);
+        v.run.gun_ids[0] = 120;
+    }
+    let mut keys = ButtonInput::default();
+    keys.press(ArrowRight);
+    keys.press(ArrowUp);
+    keys.press(KeyJ);
+    a.world_mut().insert_resource(keys);
+    a.world_mut()
+        .resource_mut::<Time>()
+        .advance_by(Duration::from_micros(16667));
+    a.update();
+    let vectors = p(&a)
+        .run
+        .shots
+        .iter()
+        .filter(|s| !s.hostile)
+        .map(|s| (s.vx, s.vy))
+        .collect::<Vec<_>>();
+    assert_eq!(vectors.len(), 2);
+    assert!(vectors.iter().any(|&(x, y)| x > 0. && y == 0.));
+    assert!(vectors.iter().any(|&(x, y)| x == 0. && y < 0.));
 }

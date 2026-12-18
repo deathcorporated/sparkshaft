@@ -430,3 +430,217 @@ impl Run {
         true
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::delve::{Enemy, Hazard, Input, Mode, Rect};
+    fn foe(x: f32, y: f32) -> Enemy {
+        Enemy {
+            x,
+            y,
+            kind: 0,
+            hp: 80,
+            max_hp: 80,
+            windup: 500,
+            recovery: 0,
+            marked: 0,
+            lunge: 0,
+            cooldown: 0,
+            attack_dir: (0., 0.),
+        }
+    }
+    fn duel(id: u16) -> Run {
+        let mut r = Run::new();
+        r.mode = Mode::Fight;
+        r.gun_ids[0] = id;
+        r.layout.cover.clear();
+        r.props.clear();
+        r.enemies = vec![foe(331., 166.)];
+        r.auto_aim = false;
+        (r.px, r.py) = (170., 100.);
+        r
+    }
+    fn fire(r: &mut Run) {
+        r.step(Input {
+            fire: true,
+            ax: 1,
+            ..Default::default()
+        });
+    }
+    fn ticks(r: &mut Run, n: usize) {
+        for _ in 0..n {
+            r.step(Input::default());
+        }
+    }
+    fn rect(x: i32, y: i32, w: i32, h: i32) -> Rect {
+        Rect { x, y, w, h }
+    }
+    #[test]
+    fn scissor_needs_both_real_halves_to_reach_join_before_damaging_bolt() {
+        let mut r = duel(118);
+        fire(&mut r);
+        assert_eq!(r.scissor_join(), Some((205., 100.)));
+        assert_eq!(r.shots.len(), 2);
+        ticks(&mut r, 8);
+        assert!(r.scissor_join().is_none());
+        assert_eq!(r.shots.len(), 1);
+        assert_eq!(r.shots[0].origin, (205., 100.));
+        assert_eq!(r.shots[0].motion, Motion::Normal);
+        let mut blocked = duel(118);
+        blocked.layout.cover.push(rect(182, 89, 6, 7));
+        fire(&mut blocked);
+        ticks(&mut blocked, 9);
+        assert!(
+            blocked.shots.is_empty(),
+            "no second half, no joined damaging ray"
+        );
+    }
+    #[test]
+    fn one_continuous_ribbon_touches_spatial_arc_bodies_once_each() {
+        let mut r = duel(119);
+        r.enemies = vec![foe(194., 106.), foe(183., 124.)];
+        fire(&mut r);
+        ticks(&mut r, 16);
+        assert_eq!(r.attack_count, 1);
+        assert_eq!((r.enemies[0].hp, r.enemies[1].hp), (79, 79));
+        assert!(r.shots.is_empty());
+    }
+    #[test]
+    fn diagonal_axis_shot_is_two_cardinal_routes_while_single_aim_stays_single() {
+        let mut r = duel(120);
+        r.step(Input {
+            fire: true,
+            ax: 1,
+            ay: 1,
+            ..Default::default()
+        });
+        let all = r.shots.iter().map(|s| s.heading).collect::<Vec<_>>();
+        assert_eq!(all, [(1., 0.), (0., 1.)]);
+        let mut r = duel(120);
+        fire(&mut r);
+        assert_eq!(r.shots.len(), 1);
+        assert_eq!(r.shots[0].heading, (1., 0.));
+    }
+    #[test]
+    fn mirrored_seam_requires_real_wall_hit_and_visible_mirrored_launch() {
+        let mut r = duel(121);
+        r.layout.cover.push(rect(203, 79, 7, 17));
+        fire(&mut r);
+        ticks(&mut r, 10);
+        assert_eq!(r.shots.len(), 1);
+        let p = &r.shots[0];
+        assert!(p.origin.1 > 108. && p.vy > 0. && p.subshot);
+        let mut r = duel(121);
+        r.layout.cover.push(rect(203, 79, 7, 17));
+        r.layout.cover.push(rect(185, 105, 6, 12));
+        fire(&mut r);
+        ticks(&mut r, 10);
+        assert!(r.shots.is_empty());
+    }
+    #[test]
+    fn triangular_field_uses_three_distinct_real_hit_targets_and_redirects_once() {
+        let mut r = duel(122);
+        r.enemies = vec![foe(211., 80.), foe(242., 118.), foe(207., 138.)];
+        for pos in [(211., 80.), (211., 80.), (242., 118.), (207., 138.)] {
+            r.shot_cd = 0;
+            r.step(Input {
+                fire: true,
+                pointer_aim: Some(delta(pos, (r.px, r.py))),
+                ..Default::default()
+            });
+            ticks(&mut r, 16);
+        }
+        assert!(r.spatial_triangle().is_some());
+        assert_eq!(r.triangle_nails().count(), 0);
+        r.friendly(201., 110., (1., 0.), r.build.stats(), false, false, 0);
+        r.shots.last_mut().unwrap().hostile = true;
+        ticks(&mut r, 3);
+        assert!(r.spatial_triangle().is_none());
+        assert!(r.shots.iter().any(|p| p.hostile && p.vx < 0.));
+    }
+    #[test]
+    fn detour_consumes_one_genuine_mark_and_relays_existing_round_not_damage() {
+        let mut r = duel(123);
+        r.enemies = vec![foe(195., 100.), foe(225., 124.)];
+        r.enemies[0].marked = 140;
+        fire(&mut r);
+        ticks(&mut r, 15);
+        assert_eq!(r.enemies[0].marked, 0);
+        assert_eq!((r.enemies[0].hp, r.enemies[1].hp), (80, 79));
+    }
+    #[test]
+    fn manual_catch_needs_existing_travel_and_real_player_intersection() {
+        let mut r = duel(124);
+        fire(&mut r);
+        ticks(&mut r, 5);
+        r.step(Input {
+            dx: 1,
+            ay: -1,
+            dodge: true,
+            ..Default::default()
+        });
+        for _ in 0..6 {
+            r.step(Input {
+                ay: -1,
+                ..Default::default()
+            });
+        }
+        assert!(
+            r.shots
+                .iter()
+                .any(|p| p.motion == Motion::Normal && p.vy < 0.)
+        );
+        let mut r = duel(124);
+        fire(&mut r);
+        for _ in 0..10 {
+            r.step(Input {
+                ay: -1,
+                ..Default::default()
+            });
+        }
+        assert!(
+            r.shots
+                .iter()
+                .any(|p| p.motion == Motion::CatchFlight && p.vx > 0.)
+        );
+    }
+    #[test]
+    fn steam_sample_trades_real_active_time_for_two_safe_lateral_rays() {
+        let mut r = duel(125);
+        r.difficulty = 7;
+        r.hazards.push(Hazard {
+            kind: STEAM,
+            x: 207.,
+            y: 100.,
+            warn: 0,
+            active: 90,
+            radius: 16.,
+        });
+        fire(&mut r);
+        ticks(&mut r, 8);
+        assert_eq!(r.steam_sample(), Some((207., 100.)));
+        assert_eq!(r.hazards[0].active, 69);
+        assert_eq!(r.shots.len(), 2);
+        assert!(
+            r.shots
+                .iter()
+                .all(|p| p.subshot && p.motion == Motion::Normal)
+        );
+        assert!(r.shots[0].vy * r.shots[1].vy < 0.);
+        let mut r = duel(125);
+        r.difficulty = 7;
+        r.hazards.push(Hazard {
+            kind: STEAM,
+            x: 207.,
+            y: 100.,
+            warn: 50,
+            active: 90,
+            radius: 16.,
+        });
+        fire(&mut r);
+        ticks(&mut r, 8);
+        assert!(r.steam_sample().is_none());
+        assert_eq!(r.hazards[0].active, 90);
+    }
+}
