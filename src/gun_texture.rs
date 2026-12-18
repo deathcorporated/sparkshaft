@@ -252,11 +252,19 @@ enum Form {
     EdgeClamp,
     RearSpokes,
     ReloadPointer,
+    DistrictPrism,
+    RakeTeeth,
+    QuietMuzzle,
+    HollowYoke,
+    RingBowl,
+    BodyHook,
+    CornerSight,
+    TangentDial,
 }
 
 #[derive(Clone, Copy)]
 struct Spec(Form, u32, u32, u32);
-const SPECS: [Spec; 150] = [
+const SPECS: [Spec; 158] = [
     Spec(Form::Relay, 0xae663a, 0xf2bb72, 0xf9df9e),
     Spec(Form::Fan, 0x885795, 0xd899ce, 0xfcb8dc),
     Spec(Form::Drill, 0x8e744e, 0xe0b778, 0xa9d9cf),
@@ -407,6 +415,14 @@ const SPECS: [Spec; 150] = [
     Spec(Form::EdgeClamp, 0x6c617b, 0xaa9bc7, 0xe2d3f3),
     Spec(Form::RearSpokes, 0x755650, 0xbf8982, 0xfbbc9d),
     Spec(Form::ReloadPointer, 0x53677e, 0x92a9c8, 0xc8dfff),
+    Spec(Form::DistrictPrism, 0x646277, 0xa19dc3, 0xe3d6f5),
+    Spec(Form::RakeTeeth, 0x785a4b, 0xbd9380, 0xffc4a1),
+    Spec(Form::QuietMuzzle, 0x4f6a77, 0x8eb1bf, 0xccedf7),
+    Spec(Form::HollowYoke, 0x62715c, 0xa2b99b, 0xd9efbe),
+    Spec(Form::RingBowl, 0x74586a, 0xb68fa9, 0xf3c4e3),
+    Spec(Form::BodyHook, 0x6f5f4e, 0xb69f83, 0xf3d7aa),
+    Spec(Form::CornerSight, 0x536a77, 0x91afbe, 0xcde4f4),
+    Spec(Form::TangentDial, 0x68577d, 0xa998ce, 0xe4d4ff),
 ];
 
 #[path = "ranged_profile_refinement.rs"]
@@ -1557,6 +1573,64 @@ fn legacy_stamp(mut s: &mut Stamp, id: usize, tick: u32) {
             s.line(13, 2, 22, 8, 2, hi);
             s.line(14, -4, 22, -8, 2, hi);
             s.plate(24, -4, 5, 9, base, hi);
+        }
+        DistrictPrism => {
+            s.plate(4, -4, 20, 8, base, hi);
+            s.spindle(16, -3, 6, STEEL, glow);
+            for (x, y) in [(10, 0), (15, -7), (22, -1), (17, 3)] {
+                s.box_at(x, y, 2, 2, hi);
+            }
+            s.plate(24, -2, 5, 6, base, hi);
+        }
+        RakeTeeth => {
+            s.plate(4, -3, 14, 7, base, hi);
+            s.plate(18, -7, 5, 15, STEEL, EDGE);
+            for y in [-6, -2, 2, 6] {
+                s.plate(22, y, 7, 2, base, glow);
+            }
+        }
+        QuietMuzzle => {
+            s.plate(1, -3, 16, 6, base, hi);
+            s.plate(17, -4, 11, 8, STEEL, EDGE);
+            for x in [18, 21, 24] {
+                s.box_at(x, -2, 1, 4, base);
+            }
+            s.box_at(27, 0, 2, 1, glow);
+        }
+        HollowYoke => {
+            s.plate(4, -4, 15, 8, base, hi);
+            s.line(15, -2, 24, -8, 4, STEEL);
+            s.line(15, 2, 24, 8, 3, STEEL);
+            s.plate(24, -8, 5, 3, base, hi);
+            s.plate(24, 6, 5, 3, base, glow);
+        }
+        RingBowl => {
+            s.plate(4, -4, 16, 8, base, hi);
+            s.spindle(22, 0, 6, STEEL, glow);
+            s.disc(23, 0, 3, INK);
+            s.disc(23, 0, 2, base);
+            s.box_at(25, -6, 3, 3, hi);
+        }
+        BodyHook => {
+            s.plate(2, -3, 23, 7, base, hi);
+            s.line(22, -3, 28, -7, 2, hi);
+            s.line(28, -7, 26, -2, 2, glow);
+            s.line(23, 4, 29, 7, 2, STEEL);
+            s.box_at(11, -1, 8, 2, glow);
+        }
+        CornerSight => {
+            s.plate(4, -3, 22, 7, base, hi);
+            s.plate(17, -7, 4, 11, STEEL, EDGE);
+            s.plate(20, -7, 8, 3, base, hi);
+            s.plate(23, -1, 6, 5, STEEL, EDGE);
+            s.box_at(24, -6, 4, 1, glow);
+        }
+        TangentDial => {
+            s.plate(4, -2, 19, 6, base, hi);
+            s.spindle(14, -5, 6, STEEL, glow);
+            s.line(18, -4, 26, -7, 2, hi);
+            s.plate(24, -4, 5, 8, base, hi);
+            s.box_at(27, -2, 2, 3, glow);
         }
         ReloadPointer => {
             s.plate(6, -4, 14, 8, base, hi);

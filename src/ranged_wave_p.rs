@@ -412,3 +412,200 @@ impl Run {
         self.effect(at.0, at.1, 10., 14, 6);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::delve::{Input, Mode, Rect};
+    fn foe(x: f32, y: f32) -> Enemy {
+        Enemy {
+            x,
+            y,
+            kind: 0,
+            hp: 80,
+            max_hp: 80,
+            windup: 800,
+            recovery: 0,
+            cooldown: 0,
+            lunge: 0,
+            marked: 0,
+            attack_dir: (0., 0.),
+        }
+    }
+    fn duel(id: u16) -> Run {
+        let mut r = Run::new();
+        r.mode = Mode::Fight;
+        r.gun_ids[0] = id;
+        r.layout.cover.clear();
+        r.props.clear();
+        r.enemies = vec![foe(329., 163.)];
+        r.auto_aim = false;
+        (r.px, r.py) = (170., 100.);
+        r
+    }
+    fn rect(x: i32, y: i32, w: i32, h: i32) -> Rect {
+        Rect { x, y, w, h }
+    }
+    fn fire(r: &mut Run) {
+        r.step(Input {
+            ax: 1,
+            fire: true,
+            ..Default::default()
+        });
+    }
+    fn ticks(r: &mut Run, n: usize) {
+        for _ in 0..n {
+            r.step(Input::default());
+        }
+    }
+    #[test]
+    fn district_lens_emits_four_distinct_patterns_in_real_district_layouts() {
+        let mut signatures = std::collections::HashSet::new();
+        for (z, room) in [0, 12, 24, 36].into_iter().enumerate() {
+            let mut r = duel(150);
+            assert!((1..1000).any(|s| {
+                r.resume_seeded(room, 0, 1, s);
+                r.mode == Mode::Fight
+            }));
+            r.gun_ids[0] = 150;
+            r.layout.cover.clear();
+            r.props.clear();
+            r.enemies = vec![foe(326., 151.)];
+            (r.px, r.py) = (170., 100.);
+            assert_eq!(r.layout.zone, z);
+            fire(&mut r);
+            let mut pattern = r
+                .shots
+                .iter()
+                .filter(|s| !s.hostile)
+                .map(|q| (0, q.motion, q.heading.0.to_bits(), q.heading.1.to_bits()))
+                .collect::<Vec<_>>();
+            pattern.extend(
+                r.queued_rays
+                    .iter()
+                    .map(|q| (q.frames, q.motion, q.dir.0.to_bits(), q.dir.1.to_bits())),
+            );
+            assert!(signatures.insert(pattern));
+        }
+        assert_eq!(signatures.len(), 4);
+    }
+    #[test]
+    fn line_rake_sweeps_true_segments_once_per_body_and_stops_at_thin_cover() {
+        let mut r = duel(151);
+        r.enemies = vec![foe(188., 100.), foe(221., 100.)];
+        fire(&mut r);
+        assert!(r.work_stroke().is_some());
+        ticks(&mut r, 12);
+        assert_eq!((r.enemies[0].hp, r.enemies[1].hp), (79, 79));
+        let mut r = duel(151);
+        r.enemies[0] = foe(219., 100.);
+        r.layout.cover.push(rect(197, 89, 1, 22));
+        fire(&mut r);
+        ticks(&mut r, 12);
+        assert_eq!(r.enemies[0].hp, 80);
+    }
+    #[test]
+    fn dead_zone_ignores_all_close_bodies_not_only_the_first_one() {
+        let mut r = duel(152);
+        r.enemies = vec![foe(183., 100.), foe(191., 101.), foe(225., 100.)];
+        fire(&mut r);
+        ticks(&mut r, 14);
+        assert_eq!(
+            r.enemies.iter().map(|e| e.hp).collect::<Vec<_>>(),
+            [80, 80, 79]
+        );
+    }
+    #[test]
+    fn hollow_frame_keeps_the_center_empty_and_loses_only_the_wall_side() {
+        let mut r = duel(153);
+        r.enemies = vec![foe(188., 100.), foe(218., 111.)];
+        r.layout.cover.push(rect(188, 87, 8, 8));
+        fire(&mut r);
+        ticks(&mut r, 5);
+        assert!(r.shots.iter().any(|s| s.motion == Motion::FrameRight));
+        ticks(&mut r, 10);
+        assert_eq!((r.enemies[0].hp, r.enemies[1].hp), (80, 79));
+    }
+    #[test]
+    fn growing_ring_only_hits_its_front_once_and_leaves_its_real_center_empty() {
+        let mut r = duel(154);
+        r.enemies.push(foe(326., 160.));
+        fire(&mut r);
+        ticks(&mut r, 8);
+        let (at, _) = r.work_ring().unwrap();
+        (r.enemies[0].x, r.enemies[0].y) = at;
+        (r.enemies[1].x, r.enemies[1].y) = plus(at, (22., 0.));
+        ticks(&mut r, 13);
+        assert!(r.work_ring().is_none());
+        assert_eq!((r.enemies[0].hp, r.enemies[1].hp), (80, 79));
+    }
+    #[test]
+    fn post_hit_rebound_returns_to_a_second_body_without_hitting_first_twice() {
+        let mut r = duel(155);
+        r.enemies = vec![foe(192., 100.), foe(146., 100.)];
+        fire(&mut r);
+        ticks(&mut r, 15);
+        assert_eq!((r.enemies[0].hp, r.enemies[1].hp), (79, 79));
+        let mut r = duel(155);
+        fire(&mut r);
+        ticks(&mut r, 15);
+        assert!(
+            r.shots
+                .iter()
+                .any(|p| p.motion == Motion::BodyRebound && p.vx > 0.)
+        );
+    }
+    #[test]
+    fn visible_corner_use_actual_autoaim_then_turn_once_without_teleporting() {
+        let mut r = duel(156);
+        (r.px, r.py) = (150., 100.);
+        r.enemies[0] = foe(235., 100.);
+        r.layout.cover.push(rect(171, 115, 16, 12));
+        r.auto_aim = true;
+        r.aim_manual = (1., 0.);
+        r.step(Input {
+            fire: true,
+            ..Default::default()
+        });
+        assert_eq!(r.aim_target, Some(0));
+        let (via, goal) = r.work_corner().unwrap();
+        assert_eq!(goal, (235., 100.));
+        assert!(via.1 > 100.);
+        ticks(&mut r, 7);
+        assert!(r.work_corner().is_none());
+        assert!(
+            r.shots
+                .iter()
+                .any(|p| p.motion == Motion::Normal && p.vy < 0.)
+        );
+        let mut r = duel(156);
+        (r.px, r.py) = (150., 100.);
+        r.enemies[0] = foe(235., 100.);
+        r.layout.cover.push(rect(171, 115, 16, 12));
+        r.auto_aim = true;
+        fire(&mut r);
+        assert!(r.work_corner().is_none(), "manual aiming must stay direct");
+    }
+    #[test]
+    fn center_turn_occurs_only_during_open_physical_center_approach() {
+        let mut r = duel(157);
+        (r.px, r.py) = (154., 95.);
+        fire(&mut r);
+        ticks(&mut r, 8);
+        assert!(
+            r.shots
+                .iter()
+                .any(|p| p.motion == Motion::Normal && p.vy.abs() > 2.)
+        );
+        let mut r = duel(157);
+        (r.px, r.py) = (154., 95.);
+        r.layout.cover.push(rect(180, 98, 11, 20));
+        fire(&mut r);
+        ticks(&mut r, 8);
+        assert!(
+            r.shots
+                .iter()
+                .any(|p| p.motion == Motion::CenterTurn && p.vy == 0.)
+        );
+    }
+}

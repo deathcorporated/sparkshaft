@@ -1023,6 +1023,40 @@ fn hazard_tiles(c: &mut Canvas<'_>, r: &Run) {
 }
 
 fn arena_props(c: &mut Canvas<'_>, r: &Run) {
+    if let Some(s) = r.work_stroke() {
+        let a = (s.a.0.round() as i32, s.a.1.round() as i32);
+        let b = (s.b.0.round() as i32, s.b.1.round() as i32);
+        c.line(a, b, 0xffc4a1, false);
+        c.line((a.0, a.1 + 1), (b.0, b.1 + 1), 0xbd9380, false);
+    }
+    if let Some((at, rad)) = r.work_ring() {
+        c.circle(
+            at.0.round() as i32,
+            at.1.round() as i32,
+            i32::from(rad),
+            0xf3c4e3,
+            false,
+        );
+    }
+    if let Some((via, goal)) = r.work_corner() {
+        let a = (via.0.round() as i32, via.1.round() as i32);
+        let b = (goal.0.round() as i32, goal.1.round() as i32);
+        c.circle(a.0, a.1, 4, 0xcde4f4, false);
+        c.line(a, b, 0xcde4f4, true);
+    }
+    for (at, d, l, rr, w) in r.work_frames() {
+        let n = (-d.1, d.0);
+        for (draw, sign) in [(l, -1.), (rr, 1.)] {
+            if !draw {
+                continue;
+            }
+            let x = (at.0 + n.0 * w * sign).round() as i32;
+            let y = (at.1 + n.1 * w * sign).round() as i32;
+            let h = ((d.0 * 4.).round() as i32, (d.1 * 4.).round() as i32);
+            c.line((x - h.0, y - h.1), (x + h.0, y + h.1), 0xd9efbe, false);
+        }
+    }
+
     if let Some(q) = r.threshold_gate() {
         let (x, y) = (q.at.0.round() as i32, q.at.1.round() as i32);
         let n = (

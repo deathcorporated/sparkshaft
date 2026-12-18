@@ -325,7 +325,7 @@ fn production_composer_renders_reduced_motion_brace_and_then_the_live_pair_modal
 }
 
 #[test]
-fn thirty_specialty_rewards_use_physical_fixed_depth_refills_through_update() {
+fn thirty_two_specialty_rewards_use_physical_fixed_depth_refills_through_update() {
     use sparkshaft::delve::ranged_wave_c::TRAINING_DEPTHS;
     let schedule = TRAINING_DEPTHS
         .into_iter()
@@ -354,6 +354,8 @@ fn thirty_specialty_rewards_use_physical_fixed_depth_refills_through_update() {
             (46, 141),
             (27, 143),
             (42, 148),
+            (30, 153),
+            (37, 155),
         ]);
     for (depth, expected) in schedule {
         let home = Profile::new();
@@ -1359,4 +1361,60 @@ fn rescue_native_rack_stamps_and_keyboard_interlock() {
         key(&mut a, KeyJ);
     }
     assert_eq!(p(&a).run.attack_count, start + 1);
+}
+
+#[test]
+fn actual_line_rake_draws_its_native_stroke_and_stops_on_one_pixel_cover() {
+    let home = Profile::new();
+    let mut a = app(&home.0);
+    let mut physical = Assets::<Image>::default();
+    let mut image = Image::default();
+    image.data = Some(vec![0; 1536 * 864 * 4]);
+    let texture = physical.add(image);
+    a.insert_resource(physical).insert_resource(Display {
+        texture: texture.clone(),
+        target: None,
+    });
+    a.add_systems(Update, compose.after(update));
+    {
+        let mut v = a.world_mut().resource_mut::<ArenaPlay>();
+        v.home = false;
+        v.options.reduced = true;
+        v.options.auto_aim = false;
+        v.run.resume_seeded(0, 0, 1, 55);
+        v.run.layout.cover = vec![sparkshaft::delve_layout::Rect {
+            x: 201,
+            y: 87,
+            w: 1,
+            h: 25,
+        }];
+        v.run.props.clear();
+        v.run.enemies.truncate(1);
+        let e = &mut v.run.enemies[0];
+        e.x = 218.;
+        e.y = 100.;
+        e.kind = 0;
+        e.windup = 100;
+        e.hp = 20;
+        (v.run.px, v.run.py) = (170., 100.);
+        v.run.gun_ids[0] = 151;
+    }
+    key(&mut a, ArrowRight);
+    key(&mut a, KeyJ);
+    let a_stroke = p(&a)
+        .run
+        .work_stroke()
+        .expect("real shot advances its first segment");
+    assert!(a_stroke.a.0 < a_stroke.b.0);
+    let images = a.world().resource::<Assets<Image>>();
+    let buf = images.get(&texture).unwrap().data.as_ref().unwrap();
+    assert!((98 * 4..102 * 4).any(|py| (174 * 4..184 * 4).any(|px| {
+        let j = (py * 1536 + px) * 4;
+        buf[j..j + 3] == [0xff, 0xc4, 0xa1]
+    })));
+    for _ in 0..13 {
+        key(&mut a, KeyU);
+    }
+    assert_eq!(p(&a).run.enemies[0].hp, 20);
+    assert!(p(&a).run.shots.iter().all(|q| q.hostile));
 }
