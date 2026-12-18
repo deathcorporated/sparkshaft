@@ -2,6 +2,53 @@
 //! Auxiliary V: readable inherent projectile trajectories, independent of gear.
 use super::*;
 use Motion::*;
+// Exact against narrow cover at low flight distances. A stepping line can
+// skip a thin plate entirely when its edges coincide with sample centers.
+fn v_clear(cover: &[Rect], a: Point, b: Point) -> bool {
+    !cover.iter().any(|r| {
+        let mut lo = 0f32;
+        let mut hi = 1f32;
+        for (start, end, min, max) in [
+            (a.0, b.0, r.x as f32, (r.x + r.w) as f32),
+            (a.1, b.1, r.y as f32, (r.y + r.h) as f32),
+        ] {
+            let d = end - start;
+            if d.abs() < 1e-5 {
+                if start < min || start > max {
+                    return false;
+                }
+            } else {
+                let p = (min - start) / d;
+                let q = (max - start) / d;
+                lo = lo.max(p.min(q));
+                hi = hi.min(p.max(q));
+                if lo > hi {
+                    return false;
+                }
+            }
+        }
+        true
+    })
+}
+impl Shot {
+    /// Stable, non-flashing readout of a local contact shape.
+    pub fn aux_v_readout(&self) -> Option<(f32, u32)> {
+        if self.hostile {
+            return None;
+        }
+        match self.motion {
+            AuxSensorWait => Some((12., 0xd5bc91)),
+            AuxPulseRow => Some((12., 0xd3a38b)),
+            AuxExpanding if self.elapsed >= 5 => Some((
+                1. + (f32::from(self.elapsed) - 4.).min(10.) * 0.76,
+                0x7db2c4,
+            )),
+            AuxBodySkip if (5..=12).contains(&self.elapsed) => Some((4., 0x9daee9)),
+            _ => None,
+        }
+    }
+}
+
 impl Run {
     pub(in super::super) fn aux_v_flight(&mut self, p: &mut Shot) -> Option<bool> {
         if p.hostile {
@@ -34,7 +81,7 @@ impl Run {
                         .filter_map(|(i, e)| {
                             (e.hp > 0
                                 && square(at, (e.x, e.y)) <= 12. * 12.
-                                && line_clear(room, at, (e.x, e.y)))
+                                && v_clear(room, at, (e.x, e.y)))
                             .then_some(i)
                         })
                         .take(5)
@@ -93,7 +140,7 @@ impl Run {
                 if let Some(i) = self.enemies.iter().position(|e| {
                     e.hp > 0
                         && square(at, (e.x, e.y)) <= 12. * 12.
-                        && line_clear(&self.layout.cover, at, (e.x, e.y))
+                        && v_clear(&self.layout.cover, at, (e.x, e.y))
                 }) {
                     self.damage(i, 3);
                     self.effect(at.0, at.1, 12., 11, 2);
@@ -118,9 +165,11 @@ impl Run {
         }
         let reach = (f32::from(p.elapsed) - 4.).min(10.) * 0.76;
         if let Some(i) = self.enemies.iter().position(|e| {
+            let across = (e.y - next.1) * p.heading.0 - (e.x - next.0) * p.heading.1;
             e.hp > 0
+                && across.abs() > e.radius() + 1.
                 && square(next, (e.x, e.y)) <= (e.radius() + 1. + reach).powi(2)
-                && line_clear(&self.layout.cover, next, (e.x, e.y))
+                && v_clear(&self.layout.cover, next, (e.x, e.y))
         }) {
             self.damage(i, 1);
             self.effect(next.0, next.1, 9., 8, 2);
@@ -177,16 +226,18 @@ mod tests {
     fn row_pulse_hits_visible_but_not_equally_close_target_beyond_cover() {
         fn proof(covered: bool) -> i16 {
             let mut r = lab(33);
-            r.enemies.push(foe(225., 135.));
+            fire(&mut r);
+            let b = &r.shots[0];
+            let x = b.x + b.vx * 6.;
+            r.enemies.push(foe(x, 133.));
             if covered {
                 r.layout.cover.push(Rect {
-                    x: 207,
-                    y: 129,
-                    w: 41,
-                    h: 3,
+                    x: x as i32 - 12,
+                    y: 128,
+                    w: 24,
+                    h: 2,
                 });
             }
-            fire(&mut r);
             tick(&mut r, 23);
             assert!(r.shots.is_empty());
             r.enemies[1].hp

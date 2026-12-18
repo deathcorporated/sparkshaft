@@ -131,6 +131,11 @@ impl Run {
         if p.hostile {
             return None;
         }
+        if p.motion == Motion::AuxPulseRow
+            || p.motion == Motion::AuxBodySkip && (5..=12).contains(&p.elapsed)
+        {
+            return Some(true);
+        }
         if p.motion==Motion::AuxManualNock && n<64 {p.hit_mask|=hit_bit(n);return Some(true);}
         if p.motion == Motion::AuxQuietStamp
             && !guardian(self.enemies[n].kind)

@@ -137,3 +137,29 @@ use exactly one ordinary charge. None of their ephemeral states are saved.
 
 The native CPU atlas depicts the tested source positions, not assigned IDs for
 a future integrated release.
+
+## Fifth band (relative 32–39)
+
+The theme is simple geometry visible on a first play, without a second gun,
+rellic, dash charge, spell, upgrade or stateful prerequisite. The range,
+earliest crafting rubric and cooldown are the actual values used by the game.
+
+* **32 / Эллипс:** a fixed closed elliptical course relative to the launch
+  direction. It returns to its physical point of launch and expires.
+  Ordinary body and wall contact remain physical.
+* **33 / Ряд импульсов:** three short pulses travel along the central ray;
+  an exact segment/rectangle test shields bodies behind even narrow cover.
+* **34 / Разгонник:** straight travel continuously speeds up within a
+  bounded range, without multiplying the impact damage.
+* **35 / Капля ширины:** its expanding envelope can graze a lateral body,
+  never stealing the stronger contact from a target on the main line.
+* **36 / Перескок:** briefly clears enemy bodies in mid-flight. Actual walls
+  still stop it; later normal contact is not suppressed.
+* **37 / Боковой луч:** releases exactly one short perpendicular ray at
+  frame eleven, without damaging through a wall beside the projectile.
+* **38 / Отскок от тела:** a qualifying grazing impact reflects from the
+  enemy's local normal. It can't reflect back into the same body or bank
+  from a purely frontal impact.
+* **39 / Чуткий штифт:** after its straight flight, remains parked at its
+  reached location. A real enemy in the marked circle and in line of sight
+  triggers one hit, or the finite timer expires.

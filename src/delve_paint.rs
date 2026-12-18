@@ -2573,6 +2573,16 @@ pub fn paint_adjusted_bound(
             c.p(x,y,PAPER);
             continue;
         }
+        if let Some((radius,color)) = b.aux_v_readout() {
+            for i in 0..12 {
+                let a=f32::from(i as u8)*std::f32::consts::TAU/12.;
+                let x=(b.x+a.cos()*radius).round() as i32;
+                let y=(b.y+a.sin()*radius).round() as i32;
+                if (15..=369).contains(&x)&&(57..=200).contains(&y) {
+                    c.p(x,y,color);
+                }
+            }
+        }
         if b.conduit_held() {
             let (x,y)=(b.x.round() as i32,b.y.round() as i32);
             c.circle(x, y, 4, 0xa4e0fa, false);
