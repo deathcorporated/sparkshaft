@@ -1748,6 +1748,9 @@ pub fn paint_adjusted(out: &mut [u8], r: &Run, reduced: bool) {
             );
         }
     }
+    if let Some(cue) = r.wave_a.cue() {
+        crate::supercraft_wave_a_paint::cue(c.0, cue);
+    }
     for fx in &r.effects {
         if crate::forge_visual::effects::available(c.0) {
             crate::forge_visual::effects::spell(

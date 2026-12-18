@@ -45,6 +45,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 #[path = "guardian_desk_runtime.rs"]
 mod guardian_desk_runtime;
+#[path = "master_wave_a_runtime.rs"]
+mod master_wave_a_runtime;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StartScope {
@@ -57,6 +59,7 @@ struct ArenaPlay {
     data_root: Option<PathBuf>,
     run: Run,
     guardian_desk: guardian_desk_runtime::Session,
+    master_wave_a: master_wave_a_runtime::Session,
     file: Option<PathBuf>,
     profile_file: Option<PathBuf>,
     town: Town,
@@ -152,6 +155,7 @@ fn resume_checkpoint(path: &std::path::Path) -> Option<Run> {
 fn home(p: &mut ArenaPlay, message: Option<&'static str>) {
     p.home = true;
     p.pair_menu = None;
+    master_wave_a_runtime::close(p);
     p.story_page = None;
     p.story_save_error = false;
     p.watching = Observation::default();
@@ -539,6 +543,7 @@ fn start_full_game(p: &mut ArenaPlay) -> std::io::Result<()> {
     p.file = Some(dir.join(crate::save_slots::ARENA));
     p.profile_file = Some(dir.join(crate::save_slots::TOWN));
     p.guardian_desk = guardian_desk_runtime::Session::load(p.file.as_deref(), false);
+    p.master_wave_a = master_wave_a_runtime::Session::load(p.file.as_deref());
     p.town = Town::default();
     p.story = StoryAct::default();
     p.relay = Relay::default();
@@ -668,6 +673,7 @@ fn enter_run(p: &mut ArenaPlay, act: TownAction, write_checkpoint: bool) {
     p.pair_menu = None;
     pair_setup::prepare(p, act == TownAction::Resume);
     p.resumed_checkpoint = act == TownAction::Resume;
+    p.master_wave_a.apply(&mut p.run);
     p.last_permit = None;
     p.payout = false;
     p.pulse = Input::default();
@@ -1495,10 +1501,12 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         file.as_deref(),
         town.hero.has_campaign_clear() || town.profile.plot_depth() >= 2,
     );
+    let master_wave_a = master_wave_a_runtime::Session::load(file.as_deref());
     Ok(ArenaPlay {
         data_root,
         run: Run::new(),
         guardian_desk,
+        master_wave_a,
         file,
         profile_file,
         story,
@@ -1957,6 +1965,9 @@ fn update(
         return;
     }
     if guardian_desk_runtime::route(&mut p, &keys, time.delta_secs_f64(), enter) {
+        return;
+    }
+    if master_wave_a_runtime::route(&mut p, &keys, enter) {
         return;
     }
     if pair_setup::controls(
@@ -3295,6 +3306,14 @@ fn compose(
             if p.home { p.town.tick } else { p.run.tick },
             p.options.reduced,
         );
+        if !p.settings_open
+            && p.difficulty_open.is_none()
+            && p.field_guide.is_none()
+            && p.guardian_desk.arena().is_none()
+            && !p.guardian_desk.open
+        {
+            master_wave_a_runtime::paint(out, &p);
+        }
         if let Some(guide) = &p.field_guide {
             crate::field_guide::paint(out, guide);
         } else if !p.settings_open

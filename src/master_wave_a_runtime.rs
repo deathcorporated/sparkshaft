@@ -1,0 +1,400 @@
+// SPDX-License-Identifier: GPL-3.0-only
+use super::{ArenaPlay, Bind, Controls, Run};
+use bevy::prelude::{ButtonInput, KeyCode};
+use sparkshaft::delve::supercraft_wave_a::{Error, RecipeId, WaveStock};
+use std::path::{Path, PathBuf};
+const FILE: &str = "master-wave-a-v1.txt";
+const P: [RecipeId; 4] = RecipeId::ALL;
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Debit {
+    seed: u64,
+    room: usize,
+    paid: u8,
+}
+#[derive(Clone, Default)]
+struct Record {
+    stock: WaveStock,
+    selected: Option<RecipeId>,
+    proofs: u8,
+    debits: [Option<Debit>; 4],
+}
+impl Record {
+    fn balance(&self) -> u16 {
+        (self.proofs.count_ones() as u16 * 12).saturating_sub(
+            P.into_iter()
+                .filter(|x| self.stock.has_recipe(*x))
+                .map(|x| x.spec().price)
+                .sum(),
+        )
+    }
+    fn observe(&mut self, proofs: u8) -> bool {
+        let mut changed = false;
+        for i in 0..8 {
+            if proofs & (1 << i) != 0 && self.stock.grant_clear(i) {
+                self.proofs |= 1 << i;
+                changed = true;
+            }
+        }
+        changed
+    }
+    fn encode(&self) -> String {
+        let mut out = format!(
+            "master-wave-a-v1\n{}\n{}\n{}\n",
+            self.stock.encode(),
+            self.proofs,
+            self.selected.map_or(255, |id| id as usize)
+        );
+        for d in self.debits {
+            if let Some(d) = d {
+                out.push_str(&format!("{},{},{}\n", d.seed, d.room, d.paid));
+            } else {
+                out.push_str("-\n");
+            }
+        }
+        out
+    }
+    fn decode(raw: &str) -> Option<Self> {
+        let mut l = raw.lines();
+        if l.next()? != "master-wave-a-v1" {
+            return None;
+        }
+        let stock = WaveStock::decode(l.next()?)?;
+        let proofs: u8 = l.next()?.parse().ok()?;
+        if stock.receipt_mask() != proofs {
+            return None;
+        }
+        let s: usize = l.next()?.parse().ok()?;
+        let selected = if s == 255 { None } else { Some(*P.get(s)?) };
+        if selected.is_some_and(|id| !stock.owns(id)) {
+            return None;
+        }
+        let mut debits = [None; 4];
+        for (i, d) in debits.iter_mut().enumerate() {
+            let row = l.next()?;
+            if row != "-" {
+                let [a, b, c]: [&str; 3] =
+                    row.split(',').take(4).collect::<Vec<_>>().try_into().ok()?;
+                let x = Debit {
+                    seed: a.parse().ok()?,
+                    room: b.parse().ok()?,
+                    paid: c.parse().ok()?,
+                };
+                if x.seed == 0
+                    || !(1..=48).contains(&x.room)
+                    || !(1..=3).contains(&x.paid)
+                    || !stock.owns(P[i])
+                {
+                    return None;
+                }
+                *d = Some(x);
+            } else if stock.owns(P[i]) {
+                return None;
+            }
+        }
+        let v = Self {
+            stock,
+            selected,
+            proofs,
+            debits,
+        };
+        let price: Purse = v.stock_cost();
+        (l.next().is_none()
+            && v.encode() == raw
+            && price <= u16::from(proofs.count_ones() as u8) * 12)
+            .then_some(v)
+    }
+    fn stock_cost(&self) -> Purse {
+        P.into_iter()
+            .filter(|x| self.stock.has_recipe(*x))
+            .map(|x| x.spec().price)
+            .sum()
+    }
+}
+type Purse = u16;
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Panel {
+    Town,
+    Bench,
+}
+#[derive(Default)]
+pub(super) struct Session {
+    file: Option<PathBuf>,
+    value: Record,
+    blocked: bool,
+    page: Option<Panel>,
+    cursor: usize,
+    confirm: bool,
+    notice: Option<&'static str>,
+}
+impl Session {
+    pub(super) fn load(anchor: Option<&Path>) -> Self {
+        let file = anchor.map(|s| s.with_file_name(FILE));
+        let raw = file.as_ref().map(std::fs::read_to_string).transpose();
+        let value = match raw {
+            Ok(Some(s)) => Record::decode(&s),
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => None,
+            _ => Some(Record::default()),
+        };
+        Self {
+            file,
+            blocked: value.is_none(),
+            value: value.unwrap_or_default(),
+            ..Self::default()
+        }
+    }
+    fn commit(&mut self, next: Record) -> bool {
+        if self.blocked
+            || self
+                .file
+                .as_ref()
+                .is_some_and(|f| crate::save_to(f, &next.encode()).is_err())
+        {
+            self.notice = Some("ЗАПИСЬ НЕ УДАЛАСЬ. НИЧЕГО НЕ СПИСАНО.");
+            return false;
+        }
+        self.value = next;
+        true
+    }
+    fn reconcile(&mut self, proofs: u8) -> bool {
+        let mut next = self.value.clone();
+        !next.observe(proofs) || self.commit(next)
+    }
+    pub(super) fn apply(&self, r: &mut Run) {
+        if !r.is_campaign() {
+            return;
+        }
+        for d in self
+            .value
+            .debits
+            .into_iter()
+            .flatten()
+            .filter(|d| d.seed == r.run_seed)
+        {
+            r.fusion.restore_wave_a_debit(d.room, d.paid);
+        }
+        let _ = r.equip_wave_a(self.value.selected, &self.value.stock);
+    }
+    fn action(&mut self, r: &mut Run, page: Panel) {
+        let id = P[self.cursor];
+        let mut next = self.value.clone();
+        if page == Panel::Town {
+            if next.stock.owns(id) {
+                next.selected = (next.selected != Some(id)).then_some(id);
+                if self.commit(next) {
+                    self.notice = Some("СНАРЯЖЕНИЕ ВЫБРАНО");
+                }
+            } else if next.stock.has_recipe(id) {
+                self.notice = Some("ЧЕРТЁЖ ПРИНЕСИ К ШАХТНОМУ ВЕРСТАКУ");
+            } else {
+                let mut cash = next.balance();
+                if next.stock.buy(id, &mut cash) {
+                    if self.commit(next) {
+                        self.notice = Some("ЧЕРТЁЖ ПОЛУЧЕН");
+                    }
+                } else {
+                    self.notice = Some("НУЖНЫ ОТМЕТКИ ДИСПЕТЧЕРСКОЙ");
+                }
+            }
+            return;
+        }
+        if r.run_seed == 0
+            || !r.is_campaign()
+            || !r.bench_ui
+            || r.bench_burst > 0
+            || r.bench_draft.loaded.iter().any(Option::is_some)
+        {
+            self.notice = Some("НУЖЕН СВОБОДНЫЙ ВЕРСТАК");
+            return;
+        }
+        let mut forge = r.fusion.clone();
+        match next.stock.craft(id, r.room + 1, &r.build, &mut forge) {
+            Ok(result) => {
+                next.debits[self.cursor] = Some(Debit {
+                    seed: r.run_seed,
+                    room: r.room + 1,
+                    paid: 3 - result.remaining,
+                });
+                next.selected = Some(id);
+                if self.commit(next) {
+                    r.fusion = forge;
+                    r.craft_count = r.craft_count.saturating_add(1);
+                    self.apply(r);
+                    if result.blue_burst {
+                        r.bench_burst = 60;
+                        self.page = None;
+                    }
+                    self.notice = Some("СВЕРХКРАФТ СОБРАН");
+                }
+            }
+            Err(e) => {
+                self.notice = Some(match e {
+                    Error::Blueprint => "НЕТ ЧЕРТЕЖА",
+                    Error::Depth => "СЛИШКОМ МАЛАЯ ГЛУБИНА",
+                    Error::Materials => "НЕ ХВАТАЕТ 4 МАТЕРИАЛОВ",
+                    Error::Synergies => "НУЖНЫ ОБЕ СВЯЗКИ МОДУЛЕЙ",
+                    Error::Duplicate => "УЖЕ СОБРАНО",
+                    Error::Bench => "НЕТ ЗАРЯДОВ",
+                })
+            }
+        }
+    }
+}
+fn toggle(controls: &Controls) -> KeyCode {
+    use KeyCode::*;
+    [KeyP, F7, F9, F6, F5, F4, F3, F2, F1]
+        .into_iter()
+        .find(|&k| {
+            k != super::guardian_desk_runtime::town_toggle(controls)
+                && !Bind::ALL.iter().any(|&a| {
+                    let b = controls.binding(a);
+                    b.primary == k || b.secondary == Some(k)
+                })
+        })
+        .unwrap_or(F12)
+}
+fn at_town_forge(p: &ArenaPlay) -> bool {
+    p.home
+        && super::guardian_desk_runtime::free_town(p)
+        && (p.town.x - 233.).hypot(p.town.y - 85.) <= 32.
+}
+pub(super) fn route(p: &mut ArenaPlay, keys: &ButtonInput<KeyCode>, enter: bool) -> bool {
+    let t = keys.just_pressed(toggle(&p.controls));
+    let s = &p.master_wave_a;
+    if s.page.is_none() {
+        if !t {
+            return false;
+        }
+        let page = if at_town_forge(p) {
+            Panel::Town
+        } else if !p.home
+            && p.run.bench_ui
+            && !p.run.master_menu
+            && !p.run.atelier
+            && p.run.is_campaign()
+        {
+            Panel::Bench
+        } else {
+            return false;
+        };
+        let proofs = (0..8).fold(0, |bits, i| {
+            bits | (u8::from(p.guardian_desk.proof(i)) << i)
+        });
+        p.master_wave_a.page = Some(page);
+        p.master_wave_a.confirm = false;
+        p.master_wave_a.notice = None;
+        let _ = p.master_wave_a.reconcile(proofs);
+        p.lag = 0.;
+        return true;
+    }
+    let s = &mut p.master_wave_a;
+    if t || keys.just_pressed(KeyCode::Escape) {
+        s.page = None;
+        s.confirm = false;
+        p.lag = 0.;
+        return true;
+    }
+    let axes = p.controls.snapshot(keys);
+    let nav = axes.axis(Bind::MenuDown, Bind::MenuUp);
+    if nav != 0 {
+        s.cursor = (s.cursor as i8 + nav).rem_euclid(4) as usize;
+        s.confirm = false;
+        s.notice = None;
+    }
+    if enter {
+        if s.confirm {
+            s.confirm = false;
+            s.action(&mut p.run, s.page.unwrap());
+        } else {
+            s.confirm = true;
+            s.notice = Some("ENTER ПОДТВЕРДИТЬ / ESC ОТМЕНА");
+        }
+    }
+    true
+}
+pub(super) fn close(p: &mut ArenaPlay) {
+    p.master_wave_a.page = None;
+    p.master_wave_a.confirm = false;
+}
+pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
+    use crate::{font, hi_canvas::Canvas, supercraft_wave_a_paint};
+    let label = |out: &mut [u8], s: &str, x, y| font::label(out, s, x, y, 1, 0xf5c999);
+    let s = &p.master_wave_a;
+    if let Some(panel) = s.page {
+        let mut c = Canvas::new(out);
+        c.rect(24 * 4, 48 * 4, 336 * 4, 145 * 4, 0xa36544);
+        c.rect(26 * 4, 50 * 4, 332 * 4, 141 * 4, 0x211c28);
+        label(
+            out,
+            if panel == Panel::Town {
+                "ГРИГ: ЧЕРТЕЖИ СВЕРХКРАФТА"
+            } else {
+                "ВЕРСТАК: СВЕРХКРАФТ A"
+            },
+            36,
+            57,
+        );
+        for (n, id) in P.into_iter().enumerate() {
+            let y = 75 + n as i32 * 17;
+            if n == s.cursor {
+                Canvas::new(out).rect(36 * 4, (y - 2) * 4, 312 * 4, 13 * 4, 0x513b39);
+            }
+            supercraft_wave_a_paint::sigil(out, id, (43., y as f32 + 3.), 4.);
+            label(out, id.spec().title, 52, y);
+            let name = if s.value.selected == Some(id) {
+                "ВЫБРАН"
+            } else if s.value.stock.owns(id) {
+                "СОБРАН"
+            } else if s.value.stock.has_recipe(id) {
+                "ЧЕРТЁЖ"
+            } else {
+                "МАРКИ"
+            };
+            label(out, &format!("{name} {}", id.spec().price), 256, y);
+        }
+        let id = P[s.cursor];
+        let material = s.value.stock.materials();
+        label(
+            out,
+            &format!(
+                "МАРКИ {} / МАТЕРИАЛЫ {} {} {} {}",
+                s.value.balance(),
+                material[0],
+                material[1],
+                material[2],
+                material[3]
+            ),
+            36,
+            143,
+        );
+        label(out, id.spec().prompt, 36, 154);
+        label(
+            out,
+            &format!(
+                "ГЛУБИНА {} / ЧЕТЫРЕ МАТЕРИАЛА / ДВЕ СВЯЗКИ",
+                id.spec().depth
+            ),
+            36,
+            165,
+        );
+        label(
+            out,
+            s.notice.unwrap_or(if s.blocked {
+                "НЕ ЧИТАЕТСЯ ФАЙЛ СВЕРХКРАФТА"
+            } else {
+                "СТРЕЛКИ / ENTER ВЫБОР / ESC НАЗАД"
+            }),
+            36,
+            178,
+        );
+    } else if at_town_forge(p) || !p.home && p.run.bench_ui && p.run.is_campaign() {
+        label(
+            out,
+            &format!(
+                "{}: СВЕРХКРАФТ A",
+                crate::controls::key_label(toggle(&p.controls))
+            ),
+            12,
+            41,
+        );
+    }
+}

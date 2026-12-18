@@ -21,6 +21,8 @@ pub mod guardian_wave_b;
 pub mod guardian_wave_c;
 #[path = "melee.rs"]
 pub mod melee;
+#[path = "supercraft_wave_a.rs"]
+pub mod supercraft_wave_a;
 
 pub fn guardian(kind: u8) -> bool {
     kind == 4 || crate::bestiary_boss::boss(kind).is_some()
@@ -203,6 +205,7 @@ pub enum CaseReward {
 }
 
 pub struct Run {
+    pub wave_a: supercraft_wave_a::WaveCombat,
     pub extra_guardians: extra_guardians::ExtraGuardians,
     pub guardian_trial: Option<guardian_trials::TrialState>,
     pub guardian_wave_b_trial: Option<guardian_wave_b::Encounter>,
@@ -335,6 +338,7 @@ impl Run {
             melee_second_selected: false,
             battle_pairs: Default::default(),
             contour: Default::default(),
+            wave_a: Default::default(),
             extra_guardians: Default::default(),
             guardian_trial: None,
             guardian_wave_b_trial: None,
@@ -532,6 +536,7 @@ impl Run {
         self.py = 180.;
         self.aim = (0., -1.);
         self.aim_manual = self.aim;
+        self.wave_a_enter();
         self.extra_guardians = Default::default();
         self.melee = Default::default();
         self.pair_room();
@@ -1482,6 +1487,7 @@ impl Run {
         let mut s = self.build.stats();
         let passive = self.hero.bonuses();
         self.advance_magic();
+        self.wave_a_tick();
         let gun = self.active_gun();
         let relics = gun.map_or(0, |g| g.relics);
         if relics & 1 != 0 {
@@ -1984,6 +1990,10 @@ impl Run {
         if self.dodge > 0 || self.invuln > 0 {
             return;
         }
+        if self.wave_a_guard() {
+            self.invuln = 22;
+            return;
+        }
         if std::mem::take(&mut self.magic.ward) > 0 {
             self.invuln = 24;
             self.effect(self.px, self.py, 18., 23, 5);
@@ -2377,6 +2387,12 @@ impl Run {
         let before = self.enemies[n].hp;
         self.damage(n, p.damage);
         let landed = self.enemies[n].hp < before;
+        if !p.subshot && landed {
+            if marked && p.pierce > 0 {
+                self.wave_a_signal(supercraft_wave_a::Signal::PiercedMark { target: n });
+            }
+            self.wave_a_signal(supercraft_wave_a::Signal::RangedLanded { target: n });
+        }
         if s.mark && self.enemies[n].hp > 0 {
             self.enemies[n].marked = 75 + u16::from(s.level(Mod::Mark)) * 30;
             if p.pierce > 0 {

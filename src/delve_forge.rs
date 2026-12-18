@@ -543,6 +543,13 @@ impl Fusion {
         self.relics_held
     }
 
+    pub fn restore_wave_a_debit(&mut self, room: usize, paid: u8) {
+        if let Some(index) = room.checked_sub(1)
+            && let Some(spent) = self.spent.get_mut(index)
+        {
+            *spent = (*spent).max(paid.min(FUSIONS_PER_BENCH));
+        }
+    }
     pub fn spent_at(&self, room: usize) -> Option<u8> {
         room.checked_sub(1).and_then(|i| self.spent.get(i)).copied()
     }

@@ -291,7 +291,7 @@ pub(super) fn town_toggle(controls: &Controls) -> KeyCode {
     // out of the application's allowed mapper key vocabulary.
     Pause
 }
-fn free_town(p: &ArenaPlay) -> bool {
+pub(super) fn free_town(p: &ArenaPlay) -> bool {
     p.home
         && p.town.dialog.is_none()
         && !p.town.contract_menu

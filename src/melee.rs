@@ -283,6 +283,7 @@ impl Run {
                 }
             });
             if bank != s.bank {
+                self.wave_a_signal(super::supercraft_wave_a::Signal::Parried);
                 self.effect(origin.0, origin.1, 22., 12, 5);
                 if let Some(stamp) = s.pair {
                     self.pair_event(stamp, crate::synergy::EventKind::Parried, None);
@@ -363,6 +364,7 @@ impl Run {
                 continue;
             }
             s.hit |= 1 << n;
+            self.wave_a_signal(super::supercraft_wave_a::Signal::MeleeLanded { target: n });
             let e = &mut self.enemies[n];
             let old_pos = (e.x, e.y);
             if s.id == ChainHook {
@@ -396,6 +398,9 @@ impl Run {
                 }
             }
             let moved = old_pos != (e.x, e.y);
+            if s.id==Ram && moved {
+                self.wave_a_signal(super::supercraft_wave_a::Signal::Pushed{target:n,from:(old_pos.0 as i32,old_pos.1 as i32)});
+            }
             if let Some(stamp) = s.pair {
                 use crate::synergy::EventKind::*;
                 let observed = match s.id {
