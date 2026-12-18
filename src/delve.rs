@@ -26,6 +26,9 @@ pub mod melee;
 #[path = "supercraft_wave_a.rs"]
 pub mod supercraft_wave_a;
 
+#[path = "masterwork_c.rs"]
+pub mod masterwork_c;
+
 pub fn guardian(kind: u8) -> bool {
     kind == 4 || crate::bestiary_boss::boss(kind).is_some()
 }
@@ -217,6 +220,7 @@ pub enum CaseReward {
 }
 
 pub struct Run {
+    pub workshop_c: masterwork_c::Field,
     pub wave_a: supercraft_wave_a::WaveCombat,
     pub extra_guardians: extra_guardians::ExtraGuardians,
     pub guardian_trial: Option<guardian_trials::TrialState>,
@@ -361,6 +365,7 @@ impl Run {
             ranged_e: Default::default(),
             ranged_f: Default::default(),
             contour: Default::default(),
+            workshop_c: Default::default(),
             wave_a: Default::default(),
             extra_guardians: Default::default(),
             guardian_trial: None,
@@ -563,6 +568,7 @@ impl Run {
         self.aim = (0., -1.);
         self.aim_manual = self.aim;
         self.wave_a_enter();
+        self.workshop_c_enter();
         self.extra_guardians = Default::default();
         self.melee = Default::default();
         self.pair_room();
@@ -1615,6 +1621,7 @@ impl Run {
                 (self.stamina + 0.9 + self.hub_dodge.min(3) as f32 * 0.15 + passive.regen)
                     .min(STAMINA);
         }
+        self.workshop_c_input(i, movement, pointing);
         let haste = if self.magic.haste > 0 { 0.62 } else { 0. };
         let (direction, speed) = if self.dodge > 0 {
             self.wave_c_dash_motion(4.65)
@@ -1623,6 +1630,7 @@ impl Run {
         } else {
             (movement, 1.95 + passive.speed + haste)
         };
+        let (direction, speed) = self.workshop_c_travel(movement, direction, speed);
         let speed = if self.mech.mounted() {
             speed * 0.89
         } else {
@@ -2382,6 +2390,7 @@ impl Run {
             if self.expedition_projectile(&mut p) {
                 continue;
             }
+            self.workshop_c_projectile(&mut p);
             let px = p.x + p.vx;
             let py = p.y + p.vy;
             if self.wave_d_shadow_waits(&p, (px, py)) {
