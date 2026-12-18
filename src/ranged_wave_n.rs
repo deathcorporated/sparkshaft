@@ -462,3 +462,286 @@ impl Run {
         ports.iter().any(Option::is_some).then_some(ports)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::delve::{Enemy, Hazard, Input, Mode, Prop, Rect};
+    fn target(x: f32, y: f32) -> Enemy {
+        Enemy {
+            x,
+            y,
+            kind: 0,
+            hp: 80,
+            max_hp: 80,
+            windup: 500,
+            recovery: 0,
+            cooldown: 0,
+            lunge: 0,
+            marked: 0,
+            attack_dir: (0., 0.),
+        }
+    }
+    fn duel(id: u16) -> Run {
+        let mut r = Run::new();
+        r.mode = Mode::Fight;
+        r.gun_ids[0] = id;
+        r.layout.cover.clear();
+        r.props.clear();
+        r.enemies = vec![target(330., 161.)];
+        r.auto_aim = false;
+        (r.px, r.py) = (170., 100.);
+        r
+    }
+    fn fire(r: &mut Run) {
+        r.step(Input {
+            ax: 1,
+            fire: true,
+            ..Default::default()
+        });
+    }
+    fn ticks(r: &mut Run, n: usize) {
+        for _ in 0..n {
+            r.step(Input::default());
+        }
+    }
+    #[test]
+    fn freeze_releases_the_same_travelled_projectile_and_cancels_on_ownership_loss() {
+        let mut r = duel(134);
+        for _ in 0..14 {
+            fire(&mut r);
+        }
+        assert_eq!(r.attack_count, 1);
+        let p = r.commitment_freeze().unwrap();
+        assert!(p.0 > 192.);
+        for _ in 0..6 {
+            fire(&mut r);
+        }
+        assert_eq!(r.commitment_freeze(), Some(p));
+        ticks(&mut r, 1);
+        assert!(r.commitment_freeze().is_none());
+        assert_eq!(r.shots.len(), 1);
+        assert!(r.shots[0].x > p.0 + 3. && r.shots[0].motion == Motion::Normal);
+        let mut r = duel(134);
+        for _ in 0..12 {
+            fire(&mut r);
+        }
+        r.cancel_counterplay_charge(false);
+        ticks(&mut r, 1);
+        assert!(r.shots.is_empty());
+    }
+    #[test]
+    fn opposite_sides_on_same_body_can_redirect_one_own_round_once() {
+        let mut r = duel(135);
+        r.enemies[0] = target(216., 100.);
+        fire(&mut r);
+        ticks(&mut r, 11);
+        assert!(r.commitment_orbit().is_none());
+        r.px = 252.;
+        r.shot_cd = 0;
+        r.step(Input {
+            ax: -1,
+            fire: true,
+            ..Default::default()
+        });
+        ticks(&mut r, 10);
+        assert_eq!(r.commitment_orbit(), Some(0));
+        r.friendly(183., 104., (1., 0.), r.build.stats(), false, false, 0);
+        ticks(&mut r, 4);
+        assert!(r.commitment_orbit().is_none());
+        assert!(
+            r.shots
+                .iter()
+                .any(|p| p.motion == Motion::OrbitSpent && p.vy.abs() > 2.)
+        );
+        assert_eq!(r.enemies[0].hp, 78);
+    }
+    #[test]
+    fn frost_trades_real_grimoire_freeze_for_one_anchored_intercept() {
+        use crate::magic_catalog::{Effect, spell};
+        let id = (60..90u16)
+            .find(|&id| {
+                spell(id).is_some_and(|s| [s.primary, s.secondary].contains(&Effect::Freeze))
+            })
+            .unwrap();
+        let mut r = duel(136);
+        r.enemies[0] = target(200., 100.);
+        r.auto_aim = true;
+        r.set_spellbook([Some(id), None, None, None, None]);
+        r.step(Input {
+            ax: 1,
+            spell: Some(0),
+            ..Default::default()
+        });
+        assert!(r.spell_cooldown[0] > 0);
+        fire(&mut r);
+        ticks(&mut r, 6);
+        let f = r
+            .commitment_frost()
+            .expect("a genuine live freeze was traded");
+        r.friendly(
+            f.at.0 + 13.,
+            f.at.1,
+            (-1., 0.),
+            r.build.stats(),
+            false,
+            false,
+            0,
+        );
+        r.shots.last_mut().unwrap().hostile = true;
+        ticks(&mut r, 2);
+        assert!(r.commitment_frost().is_none());
+        assert!(!r.shots.iter().any(|q| q.hostile));
+        let mut r = duel(136);
+        r.enemies[0] = target(200., 100.);
+        fire(&mut r);
+        ticks(&mut r, 6);
+        assert!(r.commitment_frost().is_none());
+        assert_eq!(r.enemies[0].hp, 80);
+    }
+    #[test]
+    fn brake_ends_only_a_paid_dodge_crossing_its_physical_marker() {
+        let mut r = duel(137);
+        fire(&mut r);
+        ticks(&mut r, 10);
+        let m = r.commitment_brake().unwrap();
+        r.step(Input {
+            dx: 1,
+            dodge: true,
+            ..Default::default()
+        });
+        assert!(r.dodge > 0);
+        ticks(&mut r, 8);
+        assert!(r.px > m.at.0 - 10.);
+        assert_eq!(r.dodge, 0);
+        assert_eq!(r.stamina, 65.);
+        assert!(r.commitment_brake().is_none());
+        let mut r = duel(137);
+        fire(&mut r);
+        ticks(&mut r, 10);
+        for _ in 0..24 {
+            r.step(Input {
+                dx: 1,
+                ..Default::default()
+            });
+        }
+        assert!(
+            r.commitment_brake().is_some(),
+            "walking doesn't consume a dodge brake"
+        );
+    }
+    #[test]
+    fn fixture_link_moves_only_a_live_warning_at_actual_valve_release() {
+        let mk = || {
+            let mut r = duel(138);
+            r.difficulty = 4;
+            r.props = vec![Prop {
+                x: 205.,
+                y: 100.,
+                kind: VALVE,
+                fuse: 0,
+                spent: false,
+            }];
+            r.hazards.push(Hazard {
+                kind: super::super::arena_difficulty::RUBBLE,
+                x: 234.,
+                y: 120.,
+                radius: 20.,
+                warn: 60,
+                active: 10,
+            });
+            r
+        };
+        let mut r = mk();
+        fire(&mut r);
+        ticks(&mut r, 8);
+        assert_eq!(r.commitment_valve(), Some(((205., 100.), (234., 120.))));
+        assert_eq!((r.hazards[0].x, r.hazards[0].y), (234., 120.));
+        let f = r.props[0].fuse;
+        let w = r.hazards[0].warn;
+        ticks(&mut r, usize::from(f));
+        assert!(r.props[0].spent);
+        assert_eq!((r.hazards[0].x, r.hazards[0].y), (205., 100.));
+        assert_eq!(r.hazards[0].warn, w - f);
+        assert!(r.commitment_valve().is_none());
+        let mut r = mk();
+        r.hazards[0].warn = 0;
+        r.hazards[0].active = 50;
+        fire(&mut r);
+        ticks(&mut r, 17);
+        assert!(r.props[0].spent);
+        assert_eq!((r.hazards[0].x, r.hazards[0].y), (234., 120.));
+    }
+    #[test]
+    fn recipe_moves_one_existing_fusion_donor_to_landed_point_not_two_volleys() {
+        let mut r = duel(139);
+        r.fusion.slots[0].as_mut().unwrap().patterns = 0b11;
+        r.enemies[0] = target(203., 100.);
+        fire(&mut r);
+        assert_eq!(r.shots.len(), 1);
+        assert_eq!(r.shots[0].motion, Motion::RecipePunch);
+        ticks(&mut r, 8);
+        let donors = r.shots.iter().filter(|q| q.subshot).collect::<Vec<_>>();
+        assert_eq!(donors.len(), 2);
+        assert!(
+            donors
+                .iter()
+                .all(|q| q.origin.0 > 188. && q.hit_mask & super::super::hit_bit(0) != 0)
+        );
+        assert_eq!(r.enemies[0].hp, 79);
+        assert_eq!(r.fusion.slots[0].unwrap().patterns, 0b11);
+        let mut r = duel(139);
+        r.fusion.slots[0].as_mut().unwrap().patterns = 0b11;
+        r.layout.cover.push(Rect {
+            x: 188,
+            y: 87,
+            w: 8,
+            h: 25,
+        });
+        fire(&mut r);
+        ticks(&mut r, 12);
+        assert!(r.shots.is_empty());
+    }
+    #[test]
+    fn school_lens_accepts_only_actual_book_cast_and_applies_each_school_once() {
+        let expected = [2, 3, 1, 2, 1];
+        for (id, total) in expected.into_iter().enumerate() {
+            let mut r = duel(140);
+            r.set_spellbook([Some((id * 30) as u16), None, None, None, None]);
+            r.step(Input {
+                ax: 1,
+                spell: Some(1),
+                ..Default::default()
+            });
+            assert!(r.commitment_school().is_none());
+            r.step(Input {
+                ax: 1,
+                spell: Some(0),
+                ..Default::default()
+            });
+            assert_eq!(r.commitment_school(), Some(id as u8));
+            r.shots.clear(); // not counting any projectiles emitted by the verified spell itself
+            fire(&mut r);
+            assert!(r.commitment_school().is_none());
+            assert_eq!(r.shots.len() + r.queued_rays.len(), total, "school {id}");
+        }
+    }
+    #[test]
+    fn fatigue_uses_real_remaining_stamina_and_distinct_timed_origins() {
+        let mut r = duel(141);
+        r.stamina = 26.;
+        r.stamina_delay = 100;
+        fire(&mut r);
+        assert_eq!(r.shots[0].origin.1, 91.);
+        assert_eq!(r.queued_rays.len(), 1);
+        ticks(&mut r, 8);
+        assert_eq!(r.shots.len(), 2);
+        assert_eq!(r.shots[1].origin.1, 109.);
+        assert_eq!(r.shots[0].heading, r.shots[1].heading);
+        let mut r = duel(141);
+        fire(&mut r);
+        assert_eq!(r.shots.len(), 1);
+        assert_eq!(r.shots[0].origin.1, 100.);
+        assert!(r.queued_rays.is_empty());
+    }
+}

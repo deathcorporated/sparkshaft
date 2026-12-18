@@ -236,11 +236,19 @@ enum Form {
     GuardCase,
     CartTiller,
     TurnSocket,
+    PauseCage,
+    OrbitSeal,
+    IceBasin,
+    BrakeShoe,
+    ValveHarness,
+    StampedDie,
+    SchoolLens,
+    FatigueRails,
 }
 
 #[derive(Clone, Copy)]
 struct Spec(Form, u32, u32, u32);
-const SPECS: [Spec; 134] = [
+const SPECS: [Spec; 142] = [
     Spec(Form::Relay, 0xae663a, 0xf2bb72, 0xf9df9e),
     Spec(Form::Fan, 0x885795, 0xd899ce, 0xfcb8dc),
     Spec(Form::Drill, 0x8e744e, 0xe0b778, 0xa9d9cf),
@@ -375,6 +383,14 @@ const SPECS: [Spec; 134] = [
     Spec(Form::GuardCase, 0x5d735e, 0xa0bd9f, 0xdeefb8),
     Spec(Form::CartTiller, 0x775756, 0xbf908c, 0xf8baae),
     Spec(Form::TurnSocket, 0x5f587a, 0xa197c4, 0xdfcff5),
+    Spec(Form::PauseCage, 0x526b79, 0x8eafc0, 0xcbebf7),
+    Spec(Form::OrbitSeal, 0x6e5678, 0xb392c2, 0xefcfef),
+    Spec(Form::IceBasin, 0x4c7078, 0x88b9c5, 0xc4f5fa),
+    Spec(Form::BrakeShoe, 0x6d634e, 0xb5a187, 0xf2ddae),
+    Spec(Form::ValveHarness, 0x775750, 0xb9897d, 0xf7b5a5),
+    Spec(Form::StampedDie, 0x5d755f, 0x9ebda1, 0xdeedbc),
+    Spec(Form::SchoolLens, 0x655e78, 0xa49bc5, 0xdfd2f1),
+    Spec(Form::FatigueRails, 0x7a5c43, 0xbe9576, 0xffd09e),
 ];
 
 #[path = "ranged_profile_refinement.rs"]
@@ -1413,6 +1429,63 @@ fn legacy_stamp(mut s: &mut Stamp, id: usize, tick: u32) {
             s.line(19, -1, 24, -9, 2, hi);
             s.plate(24, -9, 5, 4, base, hi);
             s.plate(22, 0, 7, 5, STEEL, EDGE);
+        }
+        PauseCage => {
+            s.plate(5, -4, 11, 8, base, hi);
+            s.plate(16, -8, 3, 17, STEEL, EDGE);
+            s.plate(21, -7, 3, 15, STEEL, EDGE);
+            s.plate(25, -5, 4, 11, base, hi);
+            s.box_at(19, 0, 7, 1, glow);
+        }
+        OrbitSeal => {
+            s.plate(4, -3, 22, 7, base, hi);
+            s.spindle(18, 0, 7, STEEL, glow);
+            s.box_at(10, -5, 3, 3, hi);
+            s.box_at(24, -1, 5, 2, hi);
+        }
+        IceBasin => {
+            s.plate(3, -3, 17, 8, base, hi);
+            s.line(12, 2, 20, -7, 3, STEEL);
+            s.plate(19, -7, 7, 12, base, hi);
+            s.box_at(24, -2, 4, 3, glow);
+            s.line(14, 4, 20, 8, 1, glow);
+        }
+        BrakeShoe => {
+            s.plate(5, -3, 17, 7, base, hi);
+            s.plate(7, 3, 13, 5, STEEL, EDGE);
+            s.plate(22, -4, 7, 9, base, hi);
+            for x in [10, 14, 18] {
+                s.box_at(x, 4, 2, 2, glow);
+            }
+        }
+        ValveHarness => {
+            s.plate(5, -4, 13, 8, base, hi);
+            s.spindle(13, -6, 5, STEEL, glow);
+            s.spindle(21, 4, 4, base, hi);
+            s.line(14, -4, 21, 3, 2, STEEL);
+            s.plate(23, -3, 6, 6, base, hi);
+        }
+        StampedDie => {
+            s.plate(3, -4, 20, 8, base, hi);
+            s.plate(17, -7, 7, 14, STEEL, EDGE);
+            s.plate(21, -5, 7, 10, base, hi);
+            s.box_at(23, -1, 3, 3, glow);
+            s.box_at(12, 4, 5, 2, STEEL);
+        }
+        SchoolLens => {
+            s.plate(4, -2, 16, 6, base, hi);
+            s.spindle(18, -2, 7, base, glow);
+            s.plate(23, -3, 6, 8, STEEL, EDGE);
+            for x in [12, 16, 20] {
+                s.micro(x * Q, -17, 2, 6, glow);
+            }
+        }
+        FatigueRails => {
+            s.plate(3, -4, 15, 7, base, hi);
+            s.plate(18, -7, 11, 3, STEEL, glow);
+            s.plate(19, 3, 8, 5, base, hi);
+            s.line(14, 0, 19, 4, 2, STEEL);
+            s.box_at(26, 4, 3, 2, glow);
         }
         TurnSocket => {
             s.plate(5, -3, 15, 7, base, hi);

@@ -1021,6 +1021,45 @@ fn hazard_tiles(c: &mut Canvas<'_>, r: &Run) {
 }
 
 fn arena_props(c: &mut Canvas<'_>, r: &Run) {
+    for (cue, color, round) in [
+        (r.commitment_frost(), 0xc4f5fa, true),
+        (r.commitment_brake(), 0xf2ddae, false),
+    ] {
+        if let Some(q) = cue {
+            let (x, y) = (q.at.0.round() as i32, q.at.1.round() as i32);
+            if round {
+                c.circle(x, y, 10, color, true);
+                c.line((x - 5, y + 4), (x + 5, y - 4), color, false);
+            } else {
+                c.plate(x - 6, y - 4, 12, 8, 0x594936);
+                c.r(x - 3, y - 2, 6, 4, color);
+            }
+        }
+    }
+    if let Some(i) = r.commitment_orbit() {
+        if let Some(e) = r.enemies.get(i).filter(|e| e.hp > 0) {
+            let (x, y) = (e.x.round() as i32, e.y.round() as i32);
+            c.circle(x, y, 21, 0xefcfef, true);
+        }
+    }
+    if let Some((x, y)) = r.commitment_freeze() {
+        let (x, y) = (x.round() as i32, y.round() as i32);
+        c.r(x - 4, y - 6, 2, 12, 0xcbebf7);
+        c.r(x + 3, y - 6, 2, 12, 0xcbebf7);
+    }
+    if let Some((a, b)) = r.commitment_valve() {
+        let (x, y) = (a.0.round() as i32, a.1.round() as i32);
+        let (u, v) = (b.0.round() as i32, b.1.round() as i32);
+        c.line((x, y), (u, v), 0xf7b5a5, true);
+        c.circle(u, v, 4, 0xf7b5a5, false);
+    }
+    if let Some(i) = r.commitment_school() {
+        let (x, y) = (r.px.round() as i32, r.py.round() as i32);
+        let col = [0xb79ae9, 0xf3987a, 0xc4f5fa, 0xf2ddae, 0xc1e6a4][usize::from(i).min(4)];
+        c.r(x - 3, y + 12, 7, 2, col);
+        c.r(x - 1, y + 10, 3, 6, col);
+    }
+
     ranged_signal_paint::show(c.0, r);
     if let Some(q) = r.load_decoy() {
         let (x, y) = (q.at.0.round() as i32, q.at.1.round() as i32);

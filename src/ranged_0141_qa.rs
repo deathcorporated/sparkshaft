@@ -106,19 +106,39 @@ fn added_models_fabricate_via_real_seeded_workbench_keyboard() {
 }
 #[test]
 fn added_models_are_real_seeded_case_loot_and_are_saved() {
-    for id in 38u16..u16::try_from(GUNS.len()).unwrap() {
+    // Find actual seeded cases once for the entire catalog. Replaying the
+    // witness in the real App below tests the action, persisted ID and receipt.
+    // One pass scales to the full catalog without quadratic fixture searches.
+    use sparkshaft::gun_catalog::GunId;
+    const ROOM: usize = 44;
+    const FIRST: usize = 38;
+    let mut seeds = vec![None; GUNS.len()];
+    let mut unknown = GUNS.len() - FIRST;
+    let mut scout = load_play(&[], None).unwrap();
+    for seed in 1..150_000 {
+        scout.run.resume_seeded(ROOM, 0, 1, seed);
+        if scout.run.mode == Mode::Fork
+            && scout.run.has_case()
+            && let CaseReward::Gun(id) = choose_cache_reward(&scout)
+            && usize::from(id) >= FIRST
+            && seeds[usize::from(id)].is_none()
+        {
+            seeds[usize::from(id)] = Some(seed);
+            unknown -= 1;
+            if unknown == 0 {
+                break;
+            }
+        }
+    }
+    for num in FIRST..GUNS.len() {
+        let id = GunId::try_from(num).unwrap();
+        let seed = seeds[num].unwrap_or_else(|| panic!("no natural blue-case seed for weapon {num}"));
         let home = Profile::new();
         let mut a = app(&home.0);
         {
             let mut p = a.world_mut().resource_mut::<ArenaPlay>();
             p.home = false;
-            let seed = (1..20_000)
-                .find(|&seed| {
-                    p.run.resume_seeded(44, 0, 1, seed);
-                    p.run.has_case() && choose_cache_reward(&p) == CaseReward::Gun(id)
-                })
-                .expect("actual natural seed");
-            p.run.resume_seeded(44, 0, 1, seed);
+            p.run.resume_seeded(ROOM, 0, 1, seed);
             assert_eq!(choose_cache_reward(&p), CaseReward::Gun(id));
             assert_eq!(p.run.mode, Mode::Fork);
             (p.run.px, p.run.py) = p.run.case_spot();
@@ -305,7 +325,7 @@ fn production_composer_renders_reduced_motion_brace_and_then_the_live_pair_modal
 }
 
 #[test]
-fn twenty_six_specialty_rewards_use_physical_fixed_depth_refills_through_update() {
+fn twenty_eight_specialty_rewards_use_physical_fixed_depth_refills_through_update() {
     use sparkshaft::delve::ranged_wave_c::TRAINING_DEPTHS;
     let schedule = TRAINING_DEPTHS
         .into_iter()
@@ -330,6 +350,8 @@ fn twenty_six_specialty_rewards_use_physical_fixed_depth_refills_through_update(
             (45, 124),
             (23, 129),
             (47, 133),
+            (26, 136),
+            (46, 141),
         ]);
     for (depth, expected) in schedule {
         let home = Profile::new();
@@ -1153,4 +1175,91 @@ fn stormwork_keyboard_forges_the_gate_and_shows_its_physical_turn() {
     if let Some(dir) = std::env::var_os("SPARK_STORMWORK_FRAME_DIR") {
         fs::write(PathBuf::from(dir).join("stormwork-live-lintel.rgba"), frame).unwrap();
     }
+}
+
+#[test]
+fn real_held_flight_pause_has_native_marker_and_inventory_cancel_never_releases() {
+    let home = Profile::new();
+    let mut a = app(&home.0);
+    let mut physical = Assets::<Image>::default();
+    let mut image = Image::default();
+    image.data = Some(vec![0; 1536 * 864 * 4]);
+    let texture = physical.add(image);
+    a.insert_resource(physical).insert_resource(Display {
+        texture: texture.clone(),
+        target: None,
+    });
+    a.add_systems(Update, compose.after(update));
+    {
+        let mut v = a.world_mut().resource_mut::<ArenaPlay>();
+        v.home = false;
+        v.options.reduced = true;
+        v.options.auto_aim = false;
+        v.run.resume_seeded(0, 0, 1, 55);
+        v.run.layout.cover.clear();
+        v.run.props.clear();
+        for e in &mut v.run.enemies {
+            e.x = 320.;
+            e.y = 150.;
+        }
+        (v.run.px, v.run.py) = (170., 100.);
+        v.run.gun_ids[0] = 134;
+    }
+    key(&mut a, ArrowRight);
+    for _ in 0..12 {
+        key(&mut a, KeyJ);
+    }
+    let at = p(&a).run.commitment_freeze().unwrap();
+    let (x, y) = (at.0.round() as usize * 4, at.1.round() as usize * 4);
+    let images = a.world().resource::<Assets<Image>>();
+    let pix = images.get(&texture).unwrap().data.as_ref().unwrap();
+    assert!((y - 21..y + 21).any(|py| (x - 18..x + 18).any(|px| {
+        let j = (py * 1536 + px) * 4;
+        pix[j..j + 3] == [0xcb, 0xeb, 0xf7]
+    })));
+    key(&mut a, KeyI);
+    key(&mut a, KeyU);
+    key(&mut a, Escape);
+    key(&mut a, KeyU);
+    assert!(!p(&a).bag_open);
+    assert!(p(&a).run.commitment_freeze().is_none() && p(&a).run.shots.iter().all(|q| q.hostile));
+    assert_eq!(p(&a).run.attack_count, 1);
+}
+
+#[test]
+fn real_q_grimoire_cast_powers_exactly_one_school_specific_keyboard_pattern() {
+    let home = Profile::new();
+    let mut a = app(&home.0);
+    {
+        let mut v = a.world_mut().resource_mut::<ArenaPlay>();
+        v.home = false;
+        v.options.auto_aim = false;
+        v.run.resume_seeded(0, 0, 1, 55);
+        v.run.layout.cover.clear();
+        v.run.props.clear();
+        for e in &mut v.run.enemies {
+            e.x = 320.;
+            e.y = 150.;
+        }
+        (v.run.px, v.run.py) = (170., 100.);
+        v.run.gun_ids[0] = 140;
+        v.run.set_spellbook([Some(30), None, None, None, None]);
+    }
+    key(&mut a, ArrowRight);
+    key(&mut a, KeyQ);
+    assert!(p(&a).run.spell_cooldown[0] > 0);
+    assert_eq!(p(&a).run.commitment_school(), Some(1));
+    a.world_mut().resource_mut::<ArenaPlay>().run.shots.clear();
+    key(&mut a, KeyJ);
+    let mut dy = p(&a)
+        .run
+        .shots
+        .iter()
+        .filter(|s| !s.hostile)
+        .map(|s| s.vy)
+        .collect::<Vec<_>>();
+    dy.sort_by(f32::total_cmp);
+    assert_eq!(dy.len(), 3);
+    assert!(dy[0] < 0. && dy[1] == 0. && dy[2] > 0.);
+    assert!(p(&a).run.commitment_school().is_none());
 }
