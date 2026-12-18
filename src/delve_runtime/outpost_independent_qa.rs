@@ -76,23 +76,42 @@ fn remapped_outpost_lamp_after_real_v_victory_reload_and_full_reset_keeps_previo
     }
     fs::create_dir(&root).unwrap();
     let _cleanup = Clean(root.clone());
-    let src = PathBuf::from(std::env::var_os("SPARK_OLD_EPI_PROFILE").unwrap());
     let old_id = format!("{:056x}", 1);
-    let profile = root.join("profiles-v1").join(&old_id);
-    let original = src.join("profiles-v1").join(old_id);
+    let profile = root.join("profiles-v1").join(old_id);
     fs::create_dir_all(&profile).unwrap();
-    for n in ["active-game-v1.txt", "options-v1.txt"] {
-        fs::copy(src.join(n), root.join(n)).unwrap();
+    macro_rules! fixture {
+        ($name:literal) => {
+            include_bytes!(concat!("../../tests/fixtures/public-0.14-v8/", $name))
+        };
     }
-    for n in [
-        "arena-checkpoint-v8.txt",
-        "town-profile-v1.txt",
-        "checkpoint-v2.txt",
-        "story-act-v1.txt",
+    let src = std::env::var_os("SPARK_OLD_EPI_PROFILE").map(PathBuf::from);
+    let load = |name: &str, seeded: &[u8], per_profile: bool| -> Vec<u8> {
+        if let Some(src) = &src {
+            let path = if per_profile {
+                src.join("profiles-v1").join(format!("{:056x}", 1)).join(name)
+            } else {
+                src.join(name)
+            };
+            fs::read(path).expect("provided legacy sample exists")
+        } else {
+            seeded.to_vec()
+        }
+    };
+    for (n, bytes) in [
+        ("active-game-v1.txt", fixture!("active-game-v1.txt").as_slice()),
+        ("options-v1.txt", fixture!("options-v1.txt").as_slice()),
     ] {
-        fs::copy(original.join(n), profile.join(n)).unwrap();
+        fs::write(root.join(n), load(n, bytes, false)).unwrap();
     }
-    let mapped = fs::read_to_string(src.join("controls-v1.txt"))
+    for (n, bytes) in [
+        ("arena-checkpoint-v8.txt", fixture!("arena-checkpoint-v8.txt").as_slice()),
+        ("town-profile-v1.txt", fixture!("town-profile-v1.txt").as_slice()),
+        ("checkpoint-v2.txt", fixture!("checkpoint-v2.txt").as_slice()),
+        ("story-act-v1.txt", fixture!("story-act-v1.txt").as_slice()),
+    ] {
+        fs::write(profile.join(n), load(n, bytes, true)).unwrap();
+    }
+    let mapped = String::from_utf8(load("controls-v1.txt", fixture!("controls-v1.txt"), false))
         .unwrap()
         .replace("town-talk:F", "town-talk:N")
         .replace("fork-interact:F", "fork-interact:U");
