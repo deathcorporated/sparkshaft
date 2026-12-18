@@ -18,7 +18,7 @@ pub(super) fn controlled(m: Motion) -> bool {
         m,
         Motion::CycleTriplet
             | Motion::FollowMuzzle
-            | Motion::EllipseRail
+            | Motion::FigureEightExit
             | Motion::TrailingWake
             | Motion::ImpactFan
             | Motion::CrossCurrent
@@ -161,20 +161,37 @@ impl Run {
         }
         self.effect(at.0, at.1, 7., 12, 6);
     }
-    pub(super) fn wave_q_ellipse(&self, p: &mut Shot) -> bool {
-        if p.motion != Motion::EllipseRail {
+    pub(super) fn wave_q_figure_eight(&self, p: &mut Shot) -> bool {
+        if p.motion != Motion::FigureEightExit {
             return true;
         }
-        if p.elapsed >= 43 {
+        // Move from the muzzle to a real central crossing, go once around
+        // each lobe, then depart along the original aim. Both loops and their
+        // intersection are actual positions (including narrow cover sweeps).
+        const SPINE: f32 = 20.;
+        const STEM_TICKS: u16 = 4;
+        const LOOP_TICKS: u16 = 48;
+        if p.elapsed > STEM_TICKS + LOOP_TICKS {
             p.motion = Motion::Normal;
             (p.vx, p.vy) = mult(p.heading, p.speed);
             return true;
         }
-        let phase = f32::from(p.elapsed) * 0.1496;
-        let (s, c) = phase.sin_cos();
-        let f = p.heading;
-        let side = (-f.1, f.0);
-        let at = plus(p.origin, plus(mult(f, 19. * (1. - c)), mult(side, 12. * s)));
+        let forward = p.heading;
+        let side = (-forward.1, forward.0);
+        let on_path = if p.elapsed <= STEM_TICKS {
+            mult(
+                forward,
+                SPINE * f32::from(p.elapsed) / f32::from(STEM_TICKS),
+            )
+        } else {
+            let angle =
+                std::f32::consts::TAU * f32::from(p.elapsed - STEM_TICKS) / f32::from(LOOP_TICKS);
+            plus(
+                mult(forward, SPINE + 16. * angle.sin()),
+                mult(side, 10. * (2. * angle).sin()),
+            )
+        };
+        let at = plus(p.origin, on_path);
         if !inside(at) || !line_clear(&self.layout.cover, (p.x, p.y), at) {
             return false;
         }
@@ -419,17 +436,48 @@ mod tests {
         assert!(r.cadence_follow().is_none());
     }
     #[test]
-    fn ellipse_visits_both_halves_then_leaves_once_with_original_aim() {
+    fn figure_eight_physically_crosses_its_center_twice_then_exits_forward() {
         let mut r = duel(160);
         fire(&mut r);
-        ticks(&mut r, 10);
-        assert!(r.shots[0].y > 110.);
-        ticks(&mut r, 20);
-        assert!(r.shots[0].y < 90.);
+        ticks(&mut r, 3);
+        let center = (r.shots[0].x, r.shots[0].y);
+        assert_eq!(center, (190., 100.));
+        ticks(&mut r, 6);
+        assert!(r.shots[0].x > center.0 + 10. && r.shots[0].y > center.1 + 9.);
         ticks(&mut r, 12);
+        assert!(r.shots[0].x > center.0 + 10. && r.shots[0].y < center.1 - 9.);
+        ticks(&mut r, 6);
+        assert!((r.shots[0].x - center.0).abs() < 0.02);
+        assert!((r.shots[0].y - center.1).abs() < 0.02);
+        ticks(&mut r, 6);
+        assert!(r.shots[0].x < center.0 - 10. && r.shots[0].y > center.1 + 9.);
+        ticks(&mut r, 12);
+        assert!(r.shots[0].x < center.0 - 10. && r.shots[0].y < center.1 - 9.);
+        ticks(&mut r, 6);
+        assert!((r.shots[0].x - center.0).abs() < 0.02);
+        assert!((r.shots[0].y - center.1).abs() < 0.02);
+        ticks(&mut r, 1);
         assert_eq!(r.shots.len(), 1);
         assert_eq!(r.shots[0].motion, Motion::Normal);
-        assert!(r.shots[0].vx > 0. && r.shots[0].vy == 0.);
+        assert!(r.shots[0].x > center.0 && r.shots[0].vx > 0. && r.shots[0].vy == 0.);
+    }
+    #[test]
+    fn figure_eight_sweeps_a_one_pixel_wall_in_the_alternate_lobe() {
+        let mut r = duel(160);
+        r.layout.cover.push(crate::delve_layout::Rect {
+            x: 179,
+            y: 107,
+            w: 1,
+            h: 6,
+        });
+        fire(&mut r);
+        ticks(&mut r, 27);
+        assert_eq!(r.shots.len(), 1, "the forward lobe leaves the wall alone");
+        ticks(&mut r, 9);
+        assert!(
+            r.shots.is_empty(),
+            "late lobe must stop on a one-pixel plate"
+        );
     }
     #[test]
     fn live_tail_hits_where_its_harmless_front_just_passed() {

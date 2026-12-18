@@ -262,7 +262,7 @@ enum Form {
     TangentDial,
     TripletCam,
     HeelCylinder,
-    OvalGuide,
+    FigureEightGuide,
     WakeGroove,
     PivotPetals,
     CrossVane,
@@ -449,7 +449,7 @@ const SPECS: [Spec; 182] = [
     Spec(Form::TangentDial, 0x68577d, 0xa998ce, 0xe4d4ff),
     Spec(Form::TripletCam, 0x4d6e62, 0x8cb8a7, 0xbcf1dd),
     Spec(Form::HeelCylinder, 0x765e47, 0xba9e74, 0xffe0aa),
-    Spec(Form::OvalGuide, 0x73566a, 0xb391a9, 0xf9bfde),
+    Spec(Form::FigureEightGuide, 0x73566a, 0xb391a9, 0xf9bfde),
     Spec(Form::WakeGroove, 0x4f6578, 0x92b5cf, 0xb4dbf4),
     Spec(Form::PivotPetals, 0x79594d, 0xb98a76, 0xf1bba2),
     Spec(Form::CrossVane, 0x696e54, 0xabb68c, 0xe5eab8),
@@ -1696,7 +1696,18 @@ fn legacy_stamp(mut s: &mut Stamp, id: usize, tick: u32) {
         }
         TripletCam => { s.spindle(13,-4,6,STEEL,hi); s.plate(20,-5,8,9,base,hi); for i in 0..3 {s.box_at(9+i*3,-7+(i%2),2,3,glow);} }
         HeelCylinder => { s.plate(5,-5,13,8,base,hi);s.plate(19,-6,7,12,STEEL,hi);s.line(15,3,23,7,2,glow);s.box_at(24,0,5,3,lamp); }
-        OvalGuide => { s.plate(7,-4,10,8,base,hi);s.line(17,-1,21,-6,2,hi);s.line(21,-6,29,-3,2,glow);s.line(29,-3,29,3,2,hi);s.line(29,3,22,5,2,glow);s.line(22,5,17,-1,2,hi); }
+        FigureEightGuide => {
+            s.plate(4, -2, 18, 6, base, hi);
+            s.line(11, 0, 15, -6, 2, STEEL);
+            s.line(15, -6, 21, -6, 2, glow);
+            s.line(21, -6, 26, 0, 2, hi);
+            s.line(26, 0, 21, 6, 2, STEEL);
+            s.line(21, 6, 15, 6, 2, glow);
+            s.line(15, 6, 11, 0, 2, lamp);
+            s.line(15, 6, 21, -6, 2, glow);
+            s.line(15, -6, 21, 6, 1, hi);
+            s.plate(25, -2, 5, 4, STEEL, glow);
+        }
         WakeGroove => { s.plate(7,-2,20,5,base,hi);s.line(12,4,24,7,2,glow);s.line(10,-4,26,-4,1,hi);s.box_at(25,-2,4,6,STEEL); }
         PivotPetals => { s.spindle(17,0,5,STEEL,hi);s.line(17,-1,25,-7,3,glow);s.line(17,1,29,1,2,hi);s.line(17,2,25,7,3,glow); }
         CrossVane => { s.plate(10,-3,16,7,base,hi);s.line(16,-5,26,5,2,glow);s.line(16,5,26,-5,2,hi);s.box_at(27,-1,3,3,STEEL); }

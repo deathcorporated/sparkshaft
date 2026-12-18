@@ -183,7 +183,7 @@ fn motion_name(motion: Motion) -> &'static str {
         Motion::CenterTurn => "КАСАТЕЛЬНАЯ ЦЕНТРА",
         Motion::CycleTriplet => "ТРИ ТАКТА",
         Motion::FollowMuzzle => "ВТОРОЕ ДУЛО",
-        Motion::EllipseRail => "ЭЛЛИПС",
+        Motion::FigureEightExit => "ВЫХОДНАЯ ВОСЬМЁРКА",
         Motion::TrailingWake => "БОЕВОЙ ХВОСТ",
         Motion::ImpactFan => "ВЕЕР КАСАНИЯ",
         Motion::CrossCurrent => "ПЕРЕСЕЧЕНИЕ",

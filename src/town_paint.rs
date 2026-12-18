@@ -927,7 +927,7 @@ fn arsenal(c: &mut Canvas<'_>, h: &Town) {
             CenterTurn => 0xe4d4ff,
             CycleTriplet => 0xbcf1dd,
             FollowMuzzle => 0xffe0aa,
-            EllipseRail => 0xf9bfde,
+            FigureEightExit => 0xf9bfde,
             TrailingWake => 0xb4dbf4,
             ImpactFan => 0xf1bba2,
             CrossCurrent => 0xe5eab8,

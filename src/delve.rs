@@ -3089,7 +3089,7 @@ impl Run {
             self.wave_o_reload_ray(&mut p);
             self.wave_p_corner_step(&mut p);
             self.wave_p_center(&mut p);
-            if !self.wave_q_ellipse(&mut p) {
+            if !self.wave_q_figure_eight(&mut p) {
                 continue;
             }
             self.wave_q_wake(&mut p);
