@@ -48,9 +48,9 @@ fn key(a: &mut App, k: KeyCode) {
     a.update();
 }
 #[test]
-fn forty_eight_added_models_fabricate_via_real_seeded_workbench_keyboard() {
-    assert_eq!(GUNS.len(), 86);
-    for id in 38..86 {
+fn fifty_six_added_models_fabricate_via_real_seeded_workbench_keyboard() {
+    assert_eq!(GUNS.len(), 94);
+    for id in 38..94 {
         let home = Profile::new();
         let mut a = app(&home.0);
         {
@@ -81,8 +81,8 @@ fn forty_eight_added_models_fabricate_via_real_seeded_workbench_keyboard() {
     }
 }
 #[test]
-fn forty_eight_added_models_are_real_seeded_case_loot_and_are_saved() {
-    for id in 38u16..86 {
+fn fifty_six_added_models_are_real_seeded_case_loot_and_are_saved() {
+    for id in 38u16..94 {
         let home = Profile::new();
         let mut a = app(&home.0);
         {
@@ -281,13 +281,22 @@ fn production_composer_renders_reduced_motion_brace_and_then_the_live_pair_modal
 }
 
 #[test]
-fn fourteen_specialty_rewards_use_physical_fixed_depth_refills_through_update() {
+fn sixteen_specialty_rewards_use_physical_fixed_depth_refills_through_update() {
     use sparkshaft::delve::ranged_wave_c::TRAINING_DEPTHS;
     let schedule = TRAINING_DEPTHS
         .into_iter()
         .enumerate()
         .map(|(n, d)| (d, (46 + n) as u16))
-        .chain([(21, 64), (28, 65), (20, 72), (33, 74), (22, 81), (35, 83)]);
+        .chain([
+            (21, 64),
+            (28, 65),
+            (20, 72),
+            (33, 74),
+            (22, 81),
+            (35, 83),
+            (17, 86),
+            (38, 92),
+        ]);
     for (depth, expected) in schedule {
         let home = Profile::new();
         let mut a = app(&home.0);
@@ -504,5 +513,52 @@ fn native_reduced_composer_draws_directional_wave_g_curtain() {
     assert!((y - 40..y + 40).any(|py| (x - 8..x + 24).any(|px| {
         let j = (py * 1536 + px) * 4;
         pix[j..j + 3] == [0xdf, 0xed, 0xa9]
+    })));
+}
+
+#[test]
+fn real_native_reduced_pilot_accepts_remapped_manual_control_without_autofiring() {
+    let home = Profile::new();
+    let mut a = app(&home.0);
+    let mut assets = Assets::<Image>::default();
+    let mut image = Image::default();
+    image.data = Some(vec![0; 1536 * 864 * 4]);
+    let texture = assets.add(image);
+    a.insert_resource(assets).insert_resource(Display {
+        texture: texture.clone(),
+        target: None,
+    });
+    a.add_systems(Update, compose.after(update));
+    {
+        let mut v = a.world_mut().resource_mut::<ArenaPlay>();
+        v.home = false;
+        v.options.reduced = true;
+        v.options.auto_aim = false;
+        v.controls.set(Bind::AimDown, Some(KeyZ), None).unwrap();
+        v.run.resume_seeded(0, 0, 1, 55);
+        v.run.layout.cover.clear();
+        v.run.props.clear();
+        for e in &mut v.run.enemies {
+            e.x = 320.;
+            e.y = 154.;
+        }
+        (v.run.px, v.run.py) = (170., 100.);
+        v.run.gun_ids[0] = 88;
+    }
+    key(&mut a, ArrowRight);
+    key(&mut a, KeyJ);
+    let original = p(&a).run.workshop_pilot().unwrap();
+    for _ in 0..8 {
+        key(&mut a, KeyZ);
+    }
+    let at = p(&a).run.workshop_pilot().unwrap();
+    assert_eq!(p(&a).run.attack_count, 1);
+    assert!(at.0 > original.0 && at.1 > original.1 + 10.);
+    let (x, y) = (at.0.round() as usize * 4, at.1.round() as usize * 4);
+    let images = a.world().resource::<Assets<Image>>();
+    let buf = images.get(&texture).unwrap().data.as_ref().unwrap();
+    assert!((y - 16..y + 16).any(|py| (x - 36..x + 36).any(|px| {
+        let j = (py * 1536 + px) * 4;
+        buf[j..j + 3] == [0xb6, 0xeb, 0xf2]
     })));
 }

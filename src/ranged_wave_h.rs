@@ -15,7 +15,7 @@ const RELOAD: usize = 92;
 pub fn milestone_model(depth: usize) -> Option<u16> {
     match depth {
         17 => Some(86),
-        36 => Some(92),
+        38 => Some(92),
         _ => None,
     }
 }
@@ -326,5 +326,243 @@ impl Run {
         self.stamina = (self.stamina + 11.).min(STAMINA);
         self.effect(m.at.0, m.at.1, 9., 14, 6);
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::delve::{Enemy, Input, Mode, Prop, Rect};
+    fn enemy(x: f32, y: f32) -> Enemy {
+        Enemy {
+            x,
+            y,
+            kind: 0,
+            hp: 80,
+            max_hp: 80,
+            windup: 400,
+            recovery: 0,
+            cooldown: 0,
+            lunge: 0,
+            marked: 0,
+            attack_dir: (0., 0.),
+        }
+    }
+    fn run_with(id: u16) -> Run {
+        let mut r = Run::new();
+        r.mode = Mode::Fight;
+        r.layout.cover.clear();
+        r.props.clear();
+        r.enemies = vec![enemy(329., 168.)];
+        r.gun_ids[0] = id;
+        r.auto_aim = false;
+        (r.px, r.py) = (170., 100.);
+        r
+    }
+    fn rect(x: i32, y: i32, w: i32, h: i32) -> Rect {
+        Rect { x, y, w, h }
+    }
+    fn fire(r: &mut Run) {
+        r.step(Input {
+            ax: 1,
+            fire: true,
+            ..Default::default()
+        });
+    }
+    fn ticks(r: &mut Run, n: usize) {
+        for _ in 0..n {
+            r.step(Input::default());
+        }
+    }
+    fn prop(x: f32, y: f32, fuse: u16) -> Prop {
+        Prop {
+            x,
+            y,
+            kind: BARREL,
+            fuse,
+            spent: false,
+        }
+    }
+    #[test]
+    fn jack_moves_only_a_dormant_barrel_and_never_through_occupied_lanes() {
+        let mut r = run_with(86);
+        r.props = vec![prop(195., 100., 0)];
+        fire(&mut r);
+        ticks(&mut r, 9);
+        assert_eq!((r.props[0].x, r.props[0].fuse), (213., 0));
+        let mut blocked = run_with(86);
+        blocked.props = vec![prop(195., 100., 0)];
+        blocked.layout.cover.push(rect(206, 86, 3, 28));
+        fire(&mut blocked);
+        ticks(&mut blocked, 9);
+        assert_eq!((blocked.props[0].x, blocked.props[0].fuse), (195., 0));
+        let mut hot = run_with(86);
+        hot.props = vec![prop(195., 100., 24)];
+        fire(&mut hot);
+        ticks(&mut hot, 9);
+        assert_eq!((hot.props[0].x, hot.props[0].fuse), (195., 14));
+    }
+    #[test]
+    fn wire_reacts_to_one_actual_fixture_release_not_to_contact_or_warning() {
+        let mut r = run_with(87);
+        r.props = vec![prop(201., 100., 24)];
+        fire(&mut r);
+        ticks(&mut r, 6);
+        assert!(r.shots.is_empty());
+        assert_eq!(r.workshop_wire(), Some((201., 100.)));
+        let rest = r.props[0].fuse;
+        ticks(&mut r, usize::from(rest - 1));
+        assert!(r.shots.is_empty());
+        ticks(&mut r, 1);
+        assert!(r.props[0].spent);
+        assert!(r.workshop_wire().is_none());
+        assert_eq!(
+            r.shots
+                .iter()
+                .filter(|p| !p.hostile && p.subshot && p.origin.0 == 209.)
+                .count(),
+            1
+        );
+        ticks(&mut r, 4);
+        assert_eq!(
+            r.shots.iter().filter(|p| !p.hostile && p.subshot).count(),
+            1
+        );
+        let mut cold = run_with(87);
+        cold.props = vec![prop(201., 100., 0)];
+        fire(&mut cold);
+        ticks(&mut cold, 8);
+        assert!(cold.workshop_wire().is_none() && cold.props[0].fuse == 0);
+    }
+    #[test]
+    fn steering_needs_manual_input_and_allows_only_one_live_pilot() {
+        let mut r = run_with(88);
+        fire(&mut r);
+        ticks(&mut r, 4);
+        let init = r.workshop_pilot().unwrap();
+        assert!(init.0 > 170. && init.1 == 100.);
+        for _ in 0..7 {
+            r.shot_cd = 0;
+            r.step(Input {
+                fire: true,
+                ay: 1,
+                ..Default::default()
+            });
+        }
+        let end = r.workshop_pilot().unwrap();
+        assert!(end.1 > init.1 + 15.);
+        assert_eq!(r.attack_count, 1);
+        assert_eq!(
+            r.shots.iter().filter(|p| p.motion == Motion::Pilot).count(),
+            1
+        );
+    }
+    #[test]
+    fn recovery_trade_moves_the_existing_timer_without_damage_or_new_ticks() {
+        let mut r = run_with(89);
+        r.enemies = vec![enemy(200., 100.), enemy(221., 124.)];
+        r.enemies[0].windup = 0;
+        r.enemies[0].recovery = 40;
+        r.enemies[1].windup = 0;
+        r.enemies[1].cooldown = 200;
+        fire(&mut r);
+        ticks(&mut r, 7);
+        assert_eq!(r.enemies[0].recovery, 0);
+        assert_eq!(r.enemies[1].recovery, 32);
+        assert!(r.enemies.iter().all(|e| e.hp == 80));
+        let mut r = run_with(89);
+        r.enemies = vec![enemy(200., 100.), enemy(221., 124.)];
+        r.enemies[0].windup = 0;
+        r.enemies[0].recovery = 40;
+        fire(&mut r);
+        ticks(&mut r, 7);
+        assert_eq!((r.enemies[0].recovery, r.enemies[1].recovery), (32, 0));
+    }
+    #[test]
+    fn physical_recoil_needs_real_cover_and_obeys_body_collision() {
+        let mut r = run_with(90);
+        r.layout.cover.push(rect(211, 85, 6, 30));
+        fire(&mut r);
+        ticks(&mut r, 14);
+        assert!(r.px < 160.);
+        assert!(r.shots.is_empty());
+        let mut r = run_with(90);
+        r.layout.cover.push(rect(211, 85, 6, 30));
+        r.layout.cover.push(rect(153, 85, 10, 30));
+        fire(&mut r);
+        ticks(&mut r, 14);
+        assert!(r.px >= 163. + PLAYER_R);
+        let mut r = run_with(90);
+        fire(&mut r);
+        ticks(&mut r, 80);
+        assert_eq!(r.px, 170.);
+    }
+    #[test]
+    fn harness_only_turns_at_a_real_active_lunge_without_hitting_the_runner() {
+        let mut r = run_with(91);
+        r.enemies[0] = enemy(195., 93.);
+        let e = &mut r.enemies[0];
+        e.kind = 2;
+        e.windup = 1;
+        e.attack_dir = (0., 1.);
+        fire(&mut r);
+        ticks(&mut r, 7);
+        assert_eq!(r.enemies[0].hp, 80);
+        assert!(r.shots.iter().any(|p| p.motion == Motion::Normal
+            && p.vy > 2.
+            && p.vx.abs() < 0.01
+            && p.pair.is_none()));
+        let mut r = run_with(91);
+        r.enemies[0] = enemy(195., 100.);
+        fire(&mut r);
+        ticks(&mut r, 7);
+        assert_eq!(r.enemies[0].hp, 79);
+    }
+    #[test]
+    fn workshop_key_pays_a_real_walk_and_only_reduces_running_reload_once() {
+        let mut r = run_with(92);
+        fire(&mut r);
+        ticks(&mut r, 10);
+        assert!(r.workshop_key().is_some());
+        let start = r.shot_cd;
+        let mut walk = 0;
+        while r.workshop_key().is_some() && walk < 30 {
+            r.step(Input {
+                dx: 1,
+                ..Default::default()
+            });
+            walk += 1;
+        }
+        assert!((9..=30).contains(&walk));
+        assert!(r.workshop_key().is_none());
+        assert_eq!(r.shot_cd, start.saturating_sub(walk + 27));
+        let after = r.shot_cd;
+        ticks(&mut r, 3);
+        assert_eq!(r.shot_cd, after.saturating_sub(3));
+    }
+    #[test]
+    fn salvage_uses_legally_equipped_second_frame_and_spends_existing_curtain() {
+        let mut r = run_with(83);
+        assert_eq!(crate::gun_catalog::GUNS[93].chassis, 1);
+        r.gun_ids[1] = 93;
+        fire(&mut r);
+        ticks(&mut r, 9);
+        assert!(r.positional_curtain().is_some());
+        r.step(Input {
+            weapon_shift: 1,
+            ..Default::default()
+        });
+        assert_eq!(r.active_gun_id(), 93);
+        r.shot_cd = 0;
+        r.stamina = 29.;
+        r.stamina_delay = 100;
+        fire(&mut r);
+        ticks(&mut r, 12);
+        assert!(r.positional_curtain().is_none());
+        assert_eq!(r.stamina, 40.);
+        r.shot_cd = 0;
+        fire(&mut r);
+        ticks(&mut r, 12);
+        assert_eq!(r.stamina, 40., "no second harvest without a real curtain");
     }
 }

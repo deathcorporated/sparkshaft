@@ -86,6 +86,14 @@ fn motion_name(motion: Motion) -> &'static str {
         Motion::Curtain => "ОДНОСТОРОННИЙ ЭКРАН",
         Motion::Lure => "ПО СТАРОМУ СЛЕДУ",
         Motion::SideNotch => "УСТУП НА СТЕНЕ",
+        Motion::Mover => "СДВИГ БОЧКИ",
+        Motion::FuseWire => "ПОДПИТКА ВЗРЫВОМ",
+        Motion::Pilot => "РУЧНОЙ ПОВОРОТ",
+        Motion::RecoveryTrade => "ОБМЕН ВОССТАНОВЛЕНИЯ",
+        Motion::RecoilStep => "ОТХОД ОТ СТЕНЫ",
+        Motion::LungeHarness => "ПО КУРСУ РЫВКА",
+        Motion::CarryBack => "ПОДБОР КЛЮЧА",
+        Motion::CurtainSalvage => "РАЗБОР ШТОРКИ",
     }
 }
 

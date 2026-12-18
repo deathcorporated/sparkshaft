@@ -185,11 +185,19 @@ enum Form {
     ScreenRail,
     LeashHook,
     LateralJack,
+    ScrewJack,
+    FuseProng,
+    SteeringNozzle,
+    RecoveryScale,
+    ThrustPlate,
+    SprintSaddle,
+    KeyChamber,
+    SalvageGrip,
 }
 
 #[derive(Clone, Copy)]
 struct Spec(Form, u32, u32, u32);
-const SPECS: [Spec; 86] = [
+const SPECS: [Spec; 94] = [
     Spec(Form::Relay, 0xae663a, 0xf2bb72, 0xf9df9e),
     Spec(Form::Fan, 0x885795, 0xd899ce, 0xfcb8dc),
     Spec(Form::Drill, 0x8e744e, 0xe0b778, 0xa9d9cf),
@@ -276,6 +284,14 @@ const SPECS: [Spec; 86] = [
     Spec(Form::ScreenRail, 0x677d4e, 0xa6bc82, 0xe0f0ae),
     Spec(Form::LeashHook, 0x4b666e, 0x81adb5, 0xbedde3),
     Spec(Form::LateralJack, 0x815d48, 0xcd9d79, 0xffbc9f),
+    Spec(Form::ScrewJack, 0x7d6750, 0xbba58e, 0xe7d6b4),
+    Spec(Form::FuseProng, 0x764a53, 0xba7883, 0xfbb0a4),
+    Spec(Form::SteeringNozzle, 0x4d697d, 0x85a7bf, 0xb6ebf2),
+    Spec(Form::RecoveryScale, 0x675973, 0xa991b5, 0xefd1d7),
+    Spec(Form::ThrustPlate, 0x506961, 0x91b4a6, 0xc0edb7),
+    Spec(Form::SprintSaddle, 0x6e5550, 0xba8f78, 0xf4bf95),
+    Spec(Form::KeyChamber, 0x536785, 0x8dadd1, 0xd9edaf),
+    Spec(Form::SalvageGrip, 0x5e684e, 0xa5b894, 0xeff3ba),
 ];
 
 fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
@@ -989,6 +1005,67 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
             s.line(24, 6, 28, 3, 2, base);
             s.line(28, 3, 26, 0, 2, glow);
             s.plate(5, 4, 7, 3, STEEL, EDGE);
+        }
+        ScrewJack => {
+            s.plate(8, -7, 13, 4, base, hi);
+            s.plate(9, 4, 12, 4, base, hi);
+            s.plate(12, -4, 5, 9, STEEL, EDGE);
+            for y in [-3, 0, 3] {
+                s.box_at(13, y, 4, 1, glow);
+            }
+            s.plate(22, -3, 7, 7, base, hi);
+        }
+        FuseProng => {
+            s.plate(1, -5, 18, 10, base, hi);
+            s.plate(20, -7, 3, 13, STEEL, EDGE);
+            s.line(21, -6, 28, -2, 2, hi);
+            s.line(21, 4, 28, 0, 2, hi);
+            s.box_at(27, -2, 2, 3, glow);
+        }
+        SteeringNozzle => {
+            s.plate(8, -4, 9, 8, base, hi);
+            s.line(12, -4, 19, -9, 3, INK);
+            s.line(17, -2, 25, -7, 4, base);
+            s.line(17, 2, 25, 7, 4, base);
+            s.plate(18, -3, 9, 7, STEEL, EDGE);
+            s.box_at(25, -1, 3, 3, glow);
+        }
+        RecoveryScale => {
+            s.plate(5, -4, 18, 9, base, hi);
+            s.spindle(10, -5, 4, STEEL, glow);
+            s.spindle(18, 5, 4, STEEL, hi);
+            s.plate(22, -3, 7, 7, base, hi);
+            s.box_at(25, -2, 3, 2, glow);
+        }
+        ThrustPlate => {
+            s.plate(2, -6, 6, 13, STEEL, EDGE);
+            s.plate(8, -4, 6, 10, base, hi);
+            s.plate(14, -2, 11, 6, base, hi);
+            s.plate(24, -4, 4, 9, STEEL, EDGE);
+            s.micro(22 * Q, -4, 15, 2, glow);
+        }
+        SprintSaddle => {
+            s.plate(3, -1, 10, 5, base, hi);
+            s.plate(13, -5, 11, 10, STEEL, EDGE);
+            s.line(15, -4, 20, -8, 2, hi);
+            s.line(25, -3, 28, -6, 2, glow);
+            s.line(22, 4, 26, 8, 2, hi);
+            s.box_at(16, -1, 7, 2, glow);
+        }
+        KeyChamber => {
+            s.plate(7, -8, 13, 16, base, hi);
+            s.plate(10, -5, 7, 11, STEEL, EDGE);
+            s.box_at(12, -4, 2, 8, glow);
+            s.box_at(14, 2, 2, 2, glow);
+            s.plate(20, -2, 9, 6, base, hi);
+        }
+        SalvageGrip => {
+            s.plate(5, -5, 17, 11, base, hi);
+            s.plate(17, -9, 4, 4, STEEL, EDGE);
+            s.plate(17, 5, 4, 4, STEEL, EDGE);
+            s.line(22, -5, 29, -3, 2, hi);
+            s.line(22, 4, 29, 1, 2, hi);
+            s.box_at(24, -1, 4, 2, glow);
         }
         LateralJack => {
             s.plate(5, -3, 13, 8, base, hi);

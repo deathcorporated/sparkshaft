@@ -1030,6 +1030,26 @@ fn hazard_tiles(c: &mut Canvas<'_>, r: &Run) {
 }
 
 fn arena_props(c: &mut Canvas<'_>, r: &Run) {
+    if let Some((x, y)) = r.workshop_wire() {
+        let (x, y) = (x.round() as i32, y.round() as i32);
+        c.line((x - 8, y - 7), (x + 8, y - 7), 0xfbb0a4, false);
+        c.line((x - 8, y - 7), (x - 8, y - 3), 0xfbb0a4, false);
+        c.line((x + 8, y - 7), (x + 8, y - 3), 0xfbb0a4, false);
+        c.r(x - 1, y - 12, 3, 7, 0xfbb0a4);
+    }
+    if let Some((x, y)) = r.workshop_key() {
+        let (x, y) = (x.round() as i32, y.round() as i32);
+        c.r(x - 6, y - 4, 13, 9, INK);
+        c.circle(x - 3, y, 3, 0xd9edaf, false);
+        c.r(x, y - 1, 6, 3, 0xd9edaf);
+        c.r(x + 3, y + 1, 2, 3, 0xd9edaf);
+    }
+    if let Some((x, y)) = r.workshop_pilot() {
+        let (x, y) = (x.round() as i32, y.round() as i32);
+        c.line((x - 6, y - 5), (x - 6, y + 5), 0xb6ebf2, false);
+        c.line((x + 6, y - 5), (x + 6, y + 5), 0xb6ebf2, false);
+    }
+
     if let Some(m) = r.positional_curtain() {
         let (x, y) = (m.at.0.round() as i32, m.at.1.round() as i32);
         let d = ((m.dir.0 * 5.).round() as i32, (m.dir.1 * 5.).round() as i32);

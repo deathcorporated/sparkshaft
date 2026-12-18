@@ -801,6 +801,14 @@ fn arsenal(c: &mut Canvas<'_>, h: &Town) {
             Curtain => 0xe0f0ae,
             Lure => 0xbedde3,
             SideNotch => 0xffbc9f,
+            Mover => 0xe7d6b4,
+            FuseWire => 0xfbb0a4,
+            Pilot => 0xb6ebf2,
+            RecoveryTrade => 0xefd1d7,
+            RecoilStep => 0xc0edb7,
+            LungeHarness => 0xf4bf95,
+            CarryBack => 0xd9edaf,
+            CurtainSalvage => 0xeff3ba,
         };
         let x = 237 + i32::from(ray.delay).min(24) * 4;
         let y = 154 + (ray.angle * 5.0).round().clamp(-4., 4.) as i32;
