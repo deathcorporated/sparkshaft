@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 set -euo pipefail
 
-version=0.14.0
+version=0.14.0-hotfix.1
 sha256=f2b251c48ffeda5d428dfd31b628d05553368753dffe67f82f5d2517209a645f
 base="sparkshaft-${version}-linux-x86_64"
 url="https://github.com/deathcorporated/sparkshaft/releases/download/v${version}/${base}.tar.xz?download=1"
@@ -66,7 +66,7 @@ if [[ -e $launcher || -L $launcher ]]; then
     old_target="$(readlink -- "$launcher")"
     old_version="${old_target#"$root"/}"
     old_version="${old_version%/launch-sparkshaft}"
-    [[ $old_version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ &&
+    [[ $old_version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-hotfix\.[1-9][0-9]*)?$ &&
        $old_target == "$root/$old_version/launch-sparkshaft" ]] &&
         managed_release "$root/$old_version" ||
         die "Путь уже занят: $launcher. Установка его не изменит."
