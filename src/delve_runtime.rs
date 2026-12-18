@@ -103,6 +103,7 @@ struct ArenaPlay {
     inventory_smoke: bool,
     update_smoke: bool,
     story_trip_smoke: bool,
+    pairs_smoke: bool,
     permits_smoke: bool,
     aim_smoke: bool,
     feedback_smoke: bool,
@@ -755,6 +756,7 @@ fn reward_after_tick(p: &mut ArenaPlay, before: Mode) -> bool {
         .town
         .hero
         .award_campaign(depth, p.run.route == 1, p.run.layout.boss);
+    p.run.set_pair_unlocked(true);
     let final_campaign = p.run.mode == Mode::Won
         && p.run.is_campaign()
         && depth == sparkshaft::delve_layout::ROOM_COUNT
@@ -1340,6 +1342,7 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
     let inventory_smoke = args.iter().any(|a| a == "--inventory-render-smoke");
     let update_smoke = args.iter().any(|a| a == "--update-render-smoke");
     let story_trip_smoke = args.iter().any(|a| a == story_trip_smoke::FLAG);
+    let pairs_smoke = args.iter().any(|a| a == "--pairs-render-smoke");
     let permits_smoke = args.iter().any(|a| a == "--permits-render-smoke");
     let feedback_smoke = args.iter().any(|a| a == "--feedback-render-smoke");
     let smoke = feedback_smoke
@@ -1347,6 +1350,7 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         || inventory_smoke
         || update_smoke
         || story_trip_smoke
+        || pairs_smoke
         || permits_smoke
         || aim_smoke
         || town_smoke
@@ -1513,6 +1517,7 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         inventory_smoke,
         update_smoke,
         story_trip_smoke,
+        pairs_smoke,
         permits_smoke,
         aim_smoke,
         feedback_smoke,
@@ -1556,7 +1561,7 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
 pub fn run(args: &[String]) {
     if args.iter().any(|a| a == "--help") {
         println!(
-            "Искрошахта · Подземные узлы\nWASD движение | стрелки прицел | J огонь с автоприцелом | Space рывок | Tab/R оружие | Q E 1 2 3 способности\nEnter в город | F говорить / верстак | V аптечка | G снаряжение | L стойка / Y ближний бой | O настройки, C клавиши\n--classic: платформенный режим 0.2 | --arena-render-smoke / --town-render-smoke / --descent-render-smoke / --arcade-render-smoke / --permits-render-smoke / --inventory-render-smoke / --update-render-smoke / --story-acts-render-smoke: автопрогон"
+            "Искрошахта · Подземные узлы\nWASD движение | стрелки прицел | J огонь с автоприцелом | Space рывок | Tab/R оружие | Q E 1 2 3 способности\nEnter в город | F говорить / верстак | V аптечка | G снаряжение | L стойка / Y ближний бой / P стенд пар | O настройки, C клавиши\n--classic: платформенный режим 0.2 | --arena-render-smoke / --town-render-smoke / --descent-render-smoke / --arcade-render-smoke / --permits-render-smoke / --inventory-render-smoke / --update-render-smoke / --pairs-render-smoke / --story-acts-render-smoke: автопрогон"
         );
         return;
     }
@@ -1744,7 +1749,9 @@ fn update(
     p.shot = None;
     p.cues.clear();
     if p.smoke {
-        if p.story_trip_smoke {
+        if p.pairs_smoke {
+            pairs_smoke::advance(&mut p, &mut exit);
+        } else if p.story_trip_smoke {
             story_trip_smoke::advance(&mut p, &mut exit);
         } else if p.update_smoke {
             update_smoke::advance(&mut p, &mut exit);
@@ -4515,3 +4522,6 @@ mod story_trip_smoke;
 #[cfg(test)]
 #[path = "update_014_qa.rs"]
 mod update_014_qa;
+
+#[path = "pairs_smoke.rs"]
+mod pairs_smoke;
