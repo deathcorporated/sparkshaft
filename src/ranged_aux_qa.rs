@@ -92,7 +92,7 @@ fn independent_ranges_real_crafts_and_blue_cache_rewards_use_stable_relative_ids
                 .spare_guns
                 .contains(&Some(id as u16))
         );
-        if offset == COUNT - 1
+        if id == aux_id(COUNT - 1).expect("registered final auxiliary")
             && let Some(dir) = std::env::var_os("SPARK_AUX_TEST_FRAMES")
         {
             let p = game(&a);
