@@ -36,3 +36,29 @@ slot selection are unchanged. The sprites are native originals in
 variant. The browser can show truthful behavior groups using
 `ranged_aux_catalog::browser_tag` before falling back to its future-motion
 category. No changes to save schema, drop-category odds or existing IDs.
+
+## Second band (relative 8–15)
+
+A separate earliest catalog marker starts the second group. Other tested
+catalogs may go between the bands without moving any already published
+first-band ID; place each individual eight-record band contiguously.
+
+* **8 / Кирпичная нить:** an actual shot touching an interior plate fixes
+  one short-lived seam. One nearby follow-up on that same plate consumes
+  it and changes to a tangent. Arena rims and unrelated cover don't meet it.
+* **9 / Короткий ремень:** a landed hit on an ordinary lunge limits the
+  tail to two more ticks. It does not cancel a boss attack or stop a miss.
+* **10 / Отбойник обвала:** a projectile through an already active rubble
+  footprint shortens it by at most four ticks. An untouched warning never
+  changes and there is no effect on other event families.
+* **11 / Тихое клеймо:** instead of damage, sustained ordinary recovery
+  earns a long mark. An active attack or boss does not become a free tag.
+* **12 / Тонкое стекло:** the ray may leave one thin cover plate in its
+  forward direction with reduced speed. It cannot tunnel through a thick
+  plate, phase through the second one or jump the outer wall.
+* **13 / Двойной подхват:** a real delayed faster needle can spend the
+  slower needle of the same trigger to produce one stronger ray.
+* **14 / Корона отдачи:** actual HP loss redirects one previously
+  in-flight ray away from the hero, once. An absorbed hit doesn't count.
+* **15 / Фитильная коробка:** a real spent barrel or valve is a deflector
+  for one short perpendicular shard. It never restores the consumed prop.

@@ -108,6 +108,20 @@ pub enum Motion {
     AuxWaitLatched,
     AuxWaitReleased,
     AuxChargedRail,
+    AuxBrickStitch,
+    AuxShortBelt,
+    AuxRubbleBrake,
+    AuxQuietStamp,
+    AuxThinGlass,
+    AuxTwinLead,
+    AuxTwinCatch,
+    AuxCrown,
+    AuxSpentCapsule,
+    AuxBrickPinned,
+    AuxBrickSkim,
+    AuxThinSpent,
+    AuxTwinned,
+    AuxCrownSpent,
     CurtainSalvage,
     TetherAnchor,
     Listen,
@@ -483,6 +497,14 @@ pub const GUNS: [GunSpec; 126 + crate::ranged_aux_catalog::COUNT] = [
     crate::ranged_aux_catalog::AUX[5],
     crate::ranged_aux_catalog::AUX[6],
     crate::ranged_aux_catalog::AUX[7],
+    crate::ranged_aux_catalog::AUX[8],
+    crate::ranged_aux_catalog::AUX[9],
+    crate::ranged_aux_catalog::AUX[10],
+    crate::ranged_aux_catalog::AUX[11],
+    crate::ranged_aux_catalog::AUX[12],
+    crate::ranged_aux_catalog::AUX[13],
+    crate::ranged_aux_catalog::AUX[14],
+    crate::ranged_aux_catalog::AUX[15],
 ];
 
 #[cfg(test)]
@@ -529,6 +551,7 @@ mod tests {
                 && i != 110
                 && i != 118
                 && i != crate::ranged_aux_catalog::FIRST
+                && i != crate::ranged_aux_catalog::FIRST_NEXT
             {
                 assert!(spec.unlock > GUNS[i - 1].unlock);
             }

@@ -2,7 +2,7 @@
 use super::*;
 use sparkshaft::{
     gun_catalog::GUNS,
-    ranged_aux_catalog::{COUNT, FIRST},
+    ranged_aux_catalog::{COUNT, id as aux_id},
 };
 use std::time::Duration;
 fn app() -> App {
@@ -26,9 +26,10 @@ fn key(app: &mut App, k: KeyCode) {
     app.update();
 }
 #[test]
-fn auxiliary_all_eight_real_crafts_and_blue_cache_rewards_use_stable_relative_ids() {
+fn auxiliary_all_profiles_real_crafts_and_blue_cache_rewards_use_stable_relative_ids() {
     use KeyCode::*;
-    for id in FIRST..FIRST + COUNT {
+    for offset in 0..COUNT {
+        let id = aux_id(offset).unwrap();
         let mut a = app();
         {
             let mut p = a.world_mut().resource_mut::<ArenaPlay>();
@@ -85,20 +86,42 @@ fn auxiliary_all_eight_real_crafts_and_blue_cache_rewards_use_stable_relative_id
                 .spare_guns
                 .contains(&Some(id as u16))
         );
-        if id == FIRST + COUNT - 1
+        if offset == COUNT - 1
             && let Some(dir) = std::env::var_os("SPARK_AUX_TEST_FRAMES")
         {
+            let p = game(&a);
             let mut pixels = vec![0; 1536 * 864 * 4];
-            crate::ui_icons::draw(
-                &mut pixels,
-                crate::ui_icons::Icon::Gun(id),
-                180,
-                100,
-                4,
-                false,
-            );
-            assert!(pixels.iter().any(|&p| p != 0));
-            std::fs::write(PathBuf::from(dir).join("ranged-aux-card.rgba"), pixels).unwrap();
+            crate::delve_paint::paint(&mut pixels, &p.run);
+            crate::case_toast::paint(&mut pixels, &p.run, p.loot_toast.as_ref().unwrap(), true);
+            let path = PathBuf::from(dir);
+            std::fs::write(path.join("ranged-aux-case-receipt.rgba"), pixels).unwrap();
+            let mut atlas = vec![0; 1536 * 864 * 4];
+            crate::hi_canvas::Canvas::new(&mut atlas).rect(0, 0, 1536, 864, 0x1b2535);
+            for offset in 0..COUNT {
+                let id = aux_id(offset).unwrap();
+                let x = 10 + 93 * (offset % 4) as i32;
+                let y = 8 + 51 * (offset / 4) as i32;
+                crate::hi_canvas::Canvas::new(&mut atlas).rect(
+                    x * 4,
+                    y * 4,
+                    88 * 4,
+                    47 * 4,
+                    0x2c4053,
+                );
+                crate::gun_texture::draw(
+                    &mut atlas,
+                    id,
+                    (x as f32 + 20., y as f32 + 19.),
+                    (1., 0.),
+                    1.6,
+                    0,
+                    0,
+                );
+                crate::font::label(&mut atlas, &format!("{:03}", id), x + 3, y + 2, 1, 0xf2c788);
+                let short = GUNS[id].name.chars().take(13).collect::<String>();
+                crate::font::label(&mut atlas, &short, x + 3, y + 36, 1, 0xf3e0c6);
+            }
+            std::fs::write(path.join("ranged-aux-armory.rgba"), atlas).unwrap();
         }
     }
 }

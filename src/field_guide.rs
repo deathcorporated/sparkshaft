@@ -134,6 +134,14 @@ fn motion_name(motion: Motion) -> &'static str {
         Motion::AuxFalseReload | Motion::AuxWaitLatched | Motion::AuxWaitReleased => "ОЖИДАНИЕ ВРАГА",
         Motion::AuxCrossedRails | Motion::AuxChargedRail => "ПЕРЕКРЁСТНЫЙ ЗАРЯД",
         Motion::AuxLastEcho => "ОСКОЛОК НАЗАД",
+        Motion::AuxBrickStitch | Motion::AuxBrickPinned | Motion::AuxBrickSkim=>"ШОВ В СТЕНЕ",
+        Motion::AuxShortBelt=>"КОРОТКИЙ РЫВОК",
+        Motion::AuxRubbleBrake=>"ОТБОЙ ОБВАЛА",
+        Motion::AuxQuietStamp=>"МЕТКА В ПАУЗУ",
+        Motion::AuxThinGlass | Motion::AuxThinSpent=>"ТОНКИЙ ПРОБОЙ",
+        Motion::AuxTwinLead | Motion::AuxTwinCatch | Motion::AuxTwinned=>"ПОДХВАТ ИГЛЫ",
+        Motion::AuxCrown | Motion::AuxCrownSpent=>"ОТГОЛОСОК ОТДАЧИ",
+        Motion::AuxSpentCapsule=>"БОКОВОЙ ОСКОЛОК",
     }
 }
 

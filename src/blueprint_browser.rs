@@ -66,6 +66,10 @@ pub fn groups(g: &GunSpec) -> impl Iterator<Item = Group> {
         mask |= 8;
     }
     for b in g.pattern {
+        if let Some(tag) = crate::ranged_aux_catalog::browser_tag(b.motion) {
+            mask |= tag;
+            continue;
+        }
         // Later catalog waves may add semantics that this browser does not
         // yet know. Keep those visible and don't mislabel them as straight.
         #[allow(unreachable_patterns)]

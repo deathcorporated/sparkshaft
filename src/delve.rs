@@ -280,6 +280,7 @@ pub struct Run {
     ranged_e: ranged_wave_e::Kit,
     ranged_f: ranged_wave_f::Kit,
     ranged_g: ranged_wave_g::Kit,
+    aux_last_hp: u8,
     ranged_h: ranged_wave_h::Kit,
     ranged_i: ranged_wave_i::Kit,
     ranged_j: ranged_wave_j::Kit,
@@ -417,6 +418,7 @@ impl Run {
             ranged_e: Default::default(),
             ranged_f: Default::default(),
             ranged_g: Default::default(),
+            aux_last_hp: 0,
             ranged_h: Default::default(),
             ranged_i: Default::default(),
             ranged_j: Default::default(),
@@ -2703,6 +2705,7 @@ impl Run {
         self.wave_k_cross(&mut existing);
         self.wave_l_join(&mut existing);
         self.aux_cross(&mut existing);
+        self.aux_next_cross(&mut existing);
         let mut kept = Vec::with_capacity(existing.len());
         for mut p in existing.drain(..) {
             if p.age == 0 {
@@ -2785,6 +2788,10 @@ impl Run {
             if wall_x || wall_y || cx || cy || corner {
                 if !p.hostile && !wall_x && !wall_y && (cx || cy || corner) {
                     self.workshop_h_wall(&p, (px, py));
+                    if self.aux_next_wall(&mut p, (px, py), cx, cy) {
+                        kept.push(p);
+                        continue;
+                    }
                     if let Some(keep) = ranged_wave_c::glance(&mut p, cx, cy, corner) {
                         if keep {
                             self.effect(p.x, p.y, 5., 9, 0);
@@ -2861,6 +2868,7 @@ impl Run {
                 }
             } else {
                 self.aux_brush(&mut p, (px, py));
+                if self.aux_next_floor(&p,(px,py)) {continue;}
                 if self.wave_f_fan_lane(&mut p, (px, py)) {
                     kept.push(p);
                     continue;

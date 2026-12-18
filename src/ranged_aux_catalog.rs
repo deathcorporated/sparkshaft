@@ -2,27 +2,45 @@
 //! An append-only authored catalog block, numbered by relative offset. Append
 //! after the main waves, not between existing records.
 use crate::gun_catalog::{GunSpec, Motion, Ray};
-pub const COUNT: usize = 8;
-pub const FIRST: usize = {
+pub const COUNT: usize = 16;
+const BAND: usize = 8;
+/// Real catalog markers allow another wave between the two auxiliary bands.
+/// Therefore existing IDs never change when this second band ships later.
+pub const FIRST: usize = first_of(false);
+pub const FIRST_NEXT: usize = first_of(true);
+const fn first_of(second: bool) -> usize {
     let mut i = 0;
-    // The physical catalog is authoritative. Finding our unique positional
-    // marker keeps this block stable if another append-only block follows it.
     loop {
-        assert!(i < crate::gun_catalog::GUNS.len(), "auxiliary registration missing");
-        let g = &crate::gun_catalog::GUNS[i];
-        if let Some(ray) = g.pattern.first() {
-            if matches!(ray.motion, Motion::AuxTwoCount) {
-                break i;
+        assert!(
+            i < crate::gun_catalog::GUNS.len(),
+            "auxiliary registration missing"
+        );
+        if let Some(ray) = crate::gun_catalog::GUNS[i].pattern.first() {
+            if (second && matches!(ray.motion, Motion::AuxBrickStitch))
+                || (!second && matches!(ray.motion, Motion::AuxTwoCount))
+            {
+                return i;
             }
         }
         i += 1;
     }
-};
+}
 pub fn relative(id: usize) -> Option<usize> {
-    id.checked_sub(FIRST).filter(|&n| n < COUNT)
+    if let Some(n) = id.checked_sub(FIRST).filter(|&n| n < BAND) {
+        return Some(n);
+    }
+    id.checked_sub(FIRST_NEXT)
+        .filter(|&n| n < BAND)
+        .map(|n| n + BAND)
 }
 pub const fn id(n: usize) -> Option<usize> {
-    if n < COUNT { Some(FIRST + n) } else { None }
+    if n < BAND {
+        Some(FIRST + n)
+    } else if n < COUNT {
+        Some(FIRST_NEXT + n - BAND)
+    } else {
+        None
+    }
 }
 pub const fn browser_tag(m: Motion) -> Option<u8> {
     use Motion::*;
@@ -31,6 +49,10 @@ pub const fn browser_tag(m: Motion) -> Option<u8> {
         AuxExposeSiphon | AuxCrossedRails | AuxChargedRail | AuxEdgeBrush => 16,
         AuxShiftSeats => 2,
         AuxStillBore | AuxFalseReload | AuxWaitLatched | AuxWaitReleased => 8,
+        AuxBrickStitch | AuxBrickPinned | AuxBrickSkim | AuxRubbleBrake | AuxThinGlass
+        | AuxThinSpent => 4,
+        AuxShortBelt | AuxQuietStamp | AuxCrown | AuxCrownSpent | AuxSpentCapsule => 16,
+        AuxTwinLead | AuxTwinCatch | AuxTwinned => 8,
         _ => return None,
     })
 }
@@ -123,6 +145,90 @@ pub const AUX: [GunSpec; COUNT] = [
         33,
         AuxLastEcho,
         0.94
+    ),
+    gun!(
+        "КИРПИЧНАЯ НИТЬ",
+        "Повторный выстрел в шов на той же плите идёт вдоль её края.",
+        16,
+        0,
+        24,
+        AuxBrickStitch,
+        1.01
+    ),
+    gun!(
+        "КОРОТКИЙ РЕМЕНЬ",
+        "Попадание укорачивает рывок обычного врага до двух кадров.",
+        19,
+        1,
+        29,
+        AuxShortBelt,
+        1.01
+    ),
+    gun!(
+        "ОТБОЙНИК ОБВАЛА",
+        "Укорачивает уже начавшийся обвал. Не убирает предупреждение.",
+        22,
+        2,
+        31,
+        AuxRubbleBrake,
+        0.98
+    ),
+    gun!(
+        "ТИХОЕ КЛЕЙМО",
+        "Метка вместо урона, если враг долго восстанавливается.",
+        26,
+        0,
+        29,
+        AuxQuietStamp,
+        1.00
+    ),
+    gun!(
+        "ТОНКОЕ СТЕКЛО",
+        "Проходит одну тонкую стену и теряет часть скорости.",
+        30,
+        2,
+        32,
+        AuxThinGlass,
+        0.98
+    ),
+    GunSpec {
+        name: "ДВОЙНОЙ ПОДХВАТ",
+        desc: "Быстрая вторая игла догоняет первую и собирает один усиленный заряд.",
+        unlock: 34,
+        chassis: 1,
+        cooldown: 37,
+        pattern: &[
+            Ray {
+                angle: 0.,
+                delay: 0,
+                motion: Motion::AuxTwinLead,
+                speed: 0.72,
+            },
+            Ray {
+                angle: 0.,
+                delay: 6,
+                motion: Motion::AuxTwinCatch,
+                speed: 1.27,
+            },
+        ],
+    },
+    gun!(
+        "КОРОНА ОТДАЧИ",
+        "После потери ХП один уже выпущенный заряд отворачивает от тебя.",
+        38,
+        0,
+        29,
+        AuxCrown,
+        0.93
+    ),
+    gun!(
+        "ФИТИЛЬНАЯ КОРОБКА",
+        "Отработанный бак перенаправляет один осколок под прямым углом.",
+        42,
+        2,
+        34,
+        AuxSpentCapsule,
+        0.97
     ),
 ];
 #[cfg(test)]

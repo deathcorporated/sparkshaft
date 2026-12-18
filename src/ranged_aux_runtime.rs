@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Scoped fantasy projectile interactions. No new items, saves or currencies.
 use super::*;
+#[path = "ranged_aux_next_runtime.rs"]
+mod ranged_aux_next_runtime;
 type Point = (f32, f32);
 fn square(a: Point, b: Point) -> f32 {
     dist2(a.0 - b.0, a.1 - b.1)
@@ -57,6 +59,7 @@ impl Run {
             return false;
         }
         match p.motion {
+            Motion::AuxBrickPinned => return true,
             Motion::AuxFalseReload => {
                 let o = (p.x, p.y);
                 if let Some((i, _)) = self.enemies.iter().enumerate().take(64).find(|(_, e)| {
@@ -122,6 +125,16 @@ impl Run {
     pub(super) fn aux_pre_contact(&mut self, p: &mut Shot, n: usize) -> Option<bool> {
         if p.hostile {
             return None;
+        }
+        if p.motion == Motion::AuxQuietStamp
+            && !guardian(self.enemies[n].kind)
+            && self.enemies[n].recovery >= 14
+            && self.enemies[n].windup == 0
+        {
+            let e = &mut self.enemies[n];
+            e.marked = e.marked.max(132);
+            self.effect(p.x, p.y, 8., 11, 2);
+            return Some(false);
         }
         if p.motion == Motion::AuxTwoCount && p.hit_mask == 0 && n < 64 {
             let e = &mut self.enemies[n];
@@ -199,6 +212,9 @@ impl Run {
         if self.enemies[n].hp >= before {
             return;
         }
+        if p.motion == Motion::AuxShortBelt && !guardian(self.enemies[n].kind) {
+            self.enemies[n].lunge = self.enemies[n].lunge.min(2);
+        }
         if exposed {
             self.magic.aux_close_exposure(n);
         }
@@ -228,13 +244,13 @@ impl Run {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::{
         magic_catalog::{Effect, SPELLS},
         ranged_aux_catalog,
     };
-    fn foe(x: f32, y: f32) -> Enemy {
+    pub(super) fn foe(x: f32, y: f32) -> Enemy {
         Enemy {
             x,
             y,
@@ -249,7 +265,7 @@ mod tests {
             lunge: 0,
         }
     }
-    fn lab(relative: usize) -> Run {
+    pub(super) fn lab(relative: usize) -> Run {
         let mut r = Run::new();
         r.enter(1, 0);
         r.px = 180.;
@@ -261,14 +277,14 @@ mod tests {
         r.gun_ids[0] = ranged_aux_catalog::id(relative).unwrap() as u16;
         r
     }
-    fn fire(r: &mut Run) {
+    pub(super) fn fire(r: &mut Run) {
         r.step(Input {
             ax: 1,
             fire: true,
             ..Default::default()
         });
     }
-    fn tick(r: &mut Run, n: usize) {
+    pub(super) fn tick(r: &mut Run, n: usize) {
         for _ in 0..n {
             r.step(Input::default());
         }

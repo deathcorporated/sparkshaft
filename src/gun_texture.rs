@@ -360,6 +360,8 @@ const SPECS: [Spec; 126] = [
 
 #[path = "ranged_aux_art.rs"]
 mod ranged_aux_art;
+#[path = "ranged_aux_art_next.rs"]
+mod ranged_aux_art_next;
 fn legacy_stamp(mut s: &mut Stamp, id: usize, tick: u32) {
     let Spec(form, base, hi, glow) = SPECS[id.min(SPECS.len() - 1)];
     s.plate(-2, 1, 6, 6, STEEL, EDGE);
@@ -1405,9 +1407,13 @@ fn legacy_stamp(mut s: &mut Stamp, id: usize, tick: u32) {
 
 fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
     let mut s = Stamp([0; (SW * SH) as usize]);
-    if !sparkshaft::ranged_aux_catalog::relative(id)
-        .is_some_and(|i| ranged_aux_art::stamp(&mut s, i))
-    {
+    if !sparkshaft::ranged_aux_catalog::relative(id).is_some_and(|i| {
+        if i < 8 {
+            ranged_aux_art::stamp(&mut s, i)
+        } else {
+            ranged_aux_art_next::stamp(&mut s, i - 8)
+        }
+    }) {
         legacy_stamp(&mut s, id, tick);
     }
     // Same physical parts and positions on every weapon. These don't define weapon identity.
@@ -1438,7 +1444,11 @@ pub(super) fn aux_miniature(id: usize) -> Option<[u8; 7]> {
 }
 
 fn aux_sample(relative: usize) -> [u8; 7] {
-    let src = shape(relative + sparkshaft::ranged_aux_catalog::FIRST, 0, 0);
+    let src = shape(
+        sparkshaft::ranged_aux_catalog::id(relative).expect("validated auxiliary icon index"),
+        0,
+        0,
+    );
     std::array::from_fn(|y| {
         std::array::from_fn::<_, 7, _>(|x| {
             let (x0, x1) = (x * SW as usize / 7, (x + 1) * SW as usize / 7);
