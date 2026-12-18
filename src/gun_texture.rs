@@ -389,6 +389,8 @@ mod ranged_aux_art_next;
 mod ranged_spell_conduit_art;
 #[path = "ranged_signal_art.rs"]
 mod ranged_signal_art;
+#[path = "ranged_conduit_next_art.rs"]
+mod ranged_conduit_next_art;
 fn legacy_stamp(mut s: &mut Stamp, id: usize, tick: u32) {
     let Spec(form,base,hi,glow)=sparkshaft::delve::ranged_stormwork::index(id)
         .map(stormwork_art::spec).unwrap_or(SPECS[id.min(SPECS.len()-1)]);
@@ -1510,6 +1512,8 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
             .is_some_and(|i| ranged_spell_conduit_art::stamp(&mut s, i))
         && !id.checked_sub(sparkshaft::gun_catalog::SIGNAL_FIRST)
             .is_some_and(|i| ranged_signal_art::stamp(&mut s,i))
+        && !sparkshaft::ranged_conduit_next::relative(id)
+            .is_some_and(|i| ranged_conduit_next_art::stamp(&mut s, i))
     {
         legacy_stamp(&mut s, id, tick);
     }
@@ -1545,8 +1549,13 @@ pub(super) fn aux_miniature(id: usize) -> Option<[u8; 7]> {
     }
     use sparkshaft::ranged_spell_conduit as conduit;
     static CONDUITS: OnceLock<[[u8; 7]; conduit::COUNT]> = OnceLock::new();
-    let r = conduit::relative(id)?;
-    CONDUITS.get_or_init(|| std::array::from_fn(|i| miniature_sample(conduit::FIRST+i))).get(r).copied()
+    if let Some(r)=conduit::relative(id) {
+        return CONDUITS.get_or_init(|| std::array::from_fn(|i| miniature_sample(conduit::FIRST+i))).get(r).copied();
+    }
+    use sparkshaft::ranged_conduit_next as next;
+    static NEXT: OnceLock<[[u8; 7]; next::COUNT]> = OnceLock::new();
+    let r=next::relative(id)?;
+    NEXT.get_or_init(|| std::array::from_fn(|i| miniature_sample(next::FIRST+i))).get(r).copied()
 }
 
 fn miniature_sample(id: usize) -> [u8; 7] {

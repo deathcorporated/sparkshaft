@@ -912,6 +912,14 @@ fn arsenal(c: &mut Canvas<'_>, h: &Town) {
             StormSpan => 0xb7d090,
             StormWait => 0xe5bd83,
             StormGate => 0xb2dbda,
+            ConNextWard | ConNextScreen => 0xecc687,
+            ConNextBlink => 0x91dfff,
+            ConNextPush => 0xf5bc91,
+            ConNextPull => 0x89dbdb,
+            ConNextMend => 0xffaba5,
+            ConNextHaste => 0xf9d381,
+            ConNextDrain => 0xc6bcf8,
+            ConNextEcho | ConNextReleased => 0xaddcea,
         };
         let x = 237 + i32::from(ray.delay).min(24) * 4;
         let y = 154 + (ray.angle * 5.0).round().clamp(-4., 4.) as i32;

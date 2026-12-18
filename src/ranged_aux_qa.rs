@@ -28,9 +28,10 @@ fn key(app: &mut App, k: KeyCode) {
 #[test]
 fn independent_ranges_real_crafts_and_blue_cache_rewards_use_stable_relative_ids() {
     use KeyCode::*;
-    use sparkshaft::ranged_spell_conduit as conduit;
+    use sparkshaft::{ranged_spell_conduit as conduit,ranged_conduit_next as next};
     for id in (0..COUNT).map(|offset| aux_id(offset).unwrap())
-        .chain(conduit::FIRST..conduit::FIRST + conduit::COUNT) {
+        .chain(conduit::FIRST..conduit::FIRST + conduit::COUNT)
+        .chain(next::FIRST..next::FIRST + next::COUNT) {
         let mut a = app();
         {
             let mut p = a.world_mut().resource_mut::<ArenaPlay>();

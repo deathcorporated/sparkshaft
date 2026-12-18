@@ -16,13 +16,13 @@ impl Shot {
     }
 }
 impl Run {
-    pub(super) fn conduit_paid(&mut self, fx: Magic, center: XY, radius: f32) {
+    pub(super) fn conduit_paid(&mut self, fx: Magic, center: XY, radius: f32) -> bool {
         let motion = match fx {
             Magic::Burst | Magic::Burn => Motion::ConduitFlare,
             Magic::Chill | Magic::Freeze => Motion::ConduitIce,
             Magic::Frenzy => Motion::ConduitCounter,
             Magic::Mark => Motion::ConduitCrook,
-            _ => return,
+            _ => return false,
         };
         // Each purchased spell component can affect one real, existing, non-
         // reflected, non-echo ray. It never creates a projectile from nothing.
@@ -31,7 +31,7 @@ impl Run {
                 && near(center, (p.x, p.y)) < (radius.clamp(18., 104.) + 18.).powi(2)
                 && line_clear(&self.layout.cover, center, (p.x, p.y))
         }).map(|(i,p)| (i, (p.x,p.y)));
-        let Some((i, xy)) = offer else { return; };
+        let Some((i, xy)) = offer else { return false; };
         let visible_target = |pos: XY| {
             near(center,pos) < radius.clamp(16.,104.).powi(2)
                 && line_clear(&self.layout.cover, center, pos)
@@ -40,7 +40,7 @@ impl Run {
         match motion {
             Motion::ConduitFlare => {
                 let d = (center.0-xy.0, center.1-xy.1);
-                if near(center, xy) < 16. { return; }
+                if near(center, xy) < 16. { return false; }
                 let p = &mut self.shots[i];
                 head(p, unit(d.0,d.1));
                 p.motion = Motion::ConduitReleased;
@@ -52,7 +52,7 @@ impl Run {
                     let wait = self.magic.conduit_cold(n);
                     (e.hp>0 && !guardian(e.kind) && wait>0 && visible_target(at)
                        && near(xy,at)<32.*32.).then_some((n,wait))
-                }).min_by_key(|&(n,_)| n) else { return; };
+                }).min_by_key(|&(n,_)| n) else { return false; };
                 let p = &mut self.shots[i];
                 p.motion = Motion::ConduitLatched;
                 p.wave_b_slot = Some((n as u8, 0));
@@ -67,7 +67,7 @@ impl Run {
                     (p.vx-q.vx)*delta.0+(p.vy-q.vy)*delta.1>0.
                          && line_clear(&self.layout.cover, xy, (q.x,q.y))
                 }).min_by(|(_,a),(_,b)| near(xy,(a.x,a.y)).total_cmp(&near(xy,(b.x,b.y))))
-                    .map(|(a,b)|(a,(b.x,b.y,b.vx,b.vy))) else { return; };
+                    .map(|(a,b)|(a,(b.x,b.y,b.vx,b.vy))) else { return false; };
                 self.shots[other].age=0;
                 let p=&mut self.shots[i];
                 head(p,unit(-qvx,-qvy));
@@ -78,7 +78,7 @@ impl Run {
                 let Some((n,e))=self.enemies.iter().enumerate().find(|(n,e)| {
                     *n < 64 && e.hp>0 && !guardian(e.kind) && e.marked>0 && self.magic.exposed(*n)
                         && visible_target((e.x,e.y)) && near(xy,(e.x,e.y)) < 14.*14.
-                }) else { return; };
+                }) else { return false; };
                 let at=(e.x,e.y);
                 self.enemies[n].marked=0;
                 self.magic.aux_close_exposure(n);
@@ -89,8 +89,9 @@ impl Run {
                 p.motion=Motion::ConduitReleased;
                 self.effect(at.0,at.1,9.,11,2);
             }
-            _ => {}
+            _ => return false,
         }
+        true
     }
 
     pub(super) fn conduit_wants_wait(&self, p: &mut Shot) -> bool {

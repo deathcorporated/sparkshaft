@@ -81,6 +81,8 @@ pub mod ranged_wave_f;
 mod ranged_aux_runtime;
 #[path = "delve_conduit.rs"]
 mod delve_conduit;
+#[path = "delve_conduit_next.rs"]
+mod delve_conduit_next;
 #[path = "ranged_wave_g.rs"]
 pub mod ranged_wave_g;
 #[path = "ranged_wave_h.rs"]
@@ -1943,6 +1945,7 @@ impl Run {
                             || ranged_stormwork::controlled(ray.motion)
                             || crate::ranged_spell_conduit::motion(ray.motion)
                             || ranged_signal::controlled(ray.motion)
+                            || crate::ranged_conduit_next::physical(ray.motion)
                         {
                             Motion::Normal
                         } else {
@@ -2330,7 +2333,8 @@ impl Run {
                 || crate::ranged_aux_catalog::browser_tag(motion).is_some()
                 || crate::ranged_spell_conduit::motion(motion)
                 || ranged_stormwork::controlled(motion)
-                || ranged_signal::controlled(motion))
+                || ranged_signal::controlled(motion)
+                || crate::ranged_conduit_next::physical(motion))
         {
             Motion::Normal
         } else {
@@ -2414,6 +2418,7 @@ impl Run {
                 && !crate::ranged_spell_conduit::motion(motion)
                 && !ranged_signal::controlled(motion)
                 && !ranged_stormwork::controlled(motion)
+                && !crate::ranged_conduit_next::physical(motion)
                 && (echo
                     || matches!(motion, Motion::Ghost)
                     || (s.phase
@@ -2782,6 +2787,7 @@ impl Run {
         self.wave_k_cross(&mut existing);
         self.wave_l_join(&mut existing);
         self.aux_cross(&mut existing);
+        self.next_screen_collisions(&mut existing);
         self.aux_next_cross(&mut existing);
         self.aux_gear_cross(&mut existing);
         let mut kept = Vec::with_capacity(existing.len());
@@ -2814,7 +2820,7 @@ impl Run {
                 kept.push(p);
                 continue;
             }
-            if p.motion == Motion::TurnCock {
+            if matches!(p.motion, Motion::TurnCock | Motion::ConNextScreen) {
                 kept.push(p);
                 continue;
             }

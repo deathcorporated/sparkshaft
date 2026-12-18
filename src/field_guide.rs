@@ -179,6 +179,15 @@ fn motion_name(motion: Motion) -> &'static str {
         Motion::StormSpan => "ДВЕ СТЕНКИ",
         Motion::StormWait => "ПЕРЕЖДАТЬ КАМНЕПАД",
         Motion::StormGate => "РАЗВОРОТ У КАРНИЗА",
+        Motion::ConNextWard | Motion::ConNextScreen => "ОДНОРАЗОВАЯ СТАВНЯ",
+        Motion::ConNextBlink => "СНАРЯД УХОДИТ ЗА ТОБОЙ",
+        Motion::ConNextPush => "ОТДАЧА ОТ ЧАР",
+        Motion::ConNextPull => "ПОВОРОТ ВРАЖЕСКОЙ ПУЛИ",
+        Motion::ConNextMend => "ЗАЩИТА ПОСЛЕ ЛЕЧЕНИЯ",
+        Motion::ConNextHaste => "СМЕНА ТЕМПА",
+        Motion::ConNextDrain => "ОТВОД ЖИВОЙ ЦЕЛИ",
+        Motion::ConNextEcho => "ДВА КРАЯ ВЕЕРА",
+        Motion::ConNextReleased => "СНАРЯД ПОСЛЕ ЧАР",
     }
 }
 

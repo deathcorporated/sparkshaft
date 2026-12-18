@@ -142,6 +142,8 @@ pub enum Motion {
     AuxReceiptOut,
 
     ConduitFlare, ConduitIce, ConduitLatched, ConduitCounter, ConduitCrook, ConduitReleased,
+    ConNextWard, ConNextScreen, ConNextBlink, ConNextPush, ConNextPull, ConNextMend,
+    ConNextHaste, ConNextDrain, ConNextEcho, ConNextReleased,
     CurtainSalvage,
     TetherAnchor,
     Listen,
@@ -272,7 +274,7 @@ pub fn encode_slot(id: Option<GunId>) -> String {
     id.map_or_else(|| "-".into(), |id| id.to_string())
 }
 
-pub const GUNS: [GunSpec; 134 + crate::ranged_aux_catalog::COUNT + crate::ranged_spell_conduit::COUNT + crate::ranged_signal_catalog::COUNT + crate::delve::ranged_stormwork::COUNT] = [
+pub const GUNS: [GunSpec; 134 + crate::ranged_aux_catalog::COUNT + crate::ranged_spell_conduit::COUNT + crate::ranged_signal_catalog::COUNT + crate::delve::ranged_stormwork::COUNT + crate::ranged_conduit_next::COUNT] = [
     gun!("ИМПУЛЬС","Быстрый прямой одиночный выстрел.",0,0,13;
         ray(0.,0,Normal,1.0)),
     gun!("ВЕЕР","Прямой заряд и два боковых луча.",0,1,18;
@@ -605,6 +607,14 @@ pub const GUNS: [GunSpec; 134 + crate::ranged_aux_catalog::COUNT + crate::ranged
         ray(0.,0,StormWait,0.94)),
     gun!("КАРНИЗ","У закрытых верхних ворот заряд описывает дугу обратно в открытую камеру.",43,2,30;
         ray(0.,0,StormGate,0.94)),
+    crate::ranged_conduit_next::CATALOG[0],
+    crate::ranged_conduit_next::CATALOG[1],
+    crate::ranged_conduit_next::CATALOG[2],
+    crate::ranged_conduit_next::CATALOG[3],
+    crate::ranged_conduit_next::CATALOG[4],
+    crate::ranged_conduit_next::CATALOG[5],
+    crate::ranged_conduit_next::CATALOG[6],
+    crate::ranged_conduit_next::CATALOG[7],
 ];
 pub const SIGNAL_FIRST: usize = crate::ranged_signal_catalog::first(&GUNS);
 
@@ -656,8 +666,10 @@ mod tests {
                 && i != crate::ranged_aux_catalog::FIRST
                 && i != crate::ranged_aux_catalog::FIRST_NEXT
                 && i != crate::ranged_aux_catalog::FIRST_THIRD
+                && i != crate::ranged_spell_conduit::FIRST
                 && i != SIGNAL_FIRST
                 && i != crate::delve::ranged_stormwork::FIRST
+                && i != crate::ranged_conduit_next::FIRST
             {
                 assert!(spec.unlock > GUNS[i - 1].unlock);
             }

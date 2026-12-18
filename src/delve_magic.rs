@@ -164,6 +164,7 @@ impl Run {
         let power = f32::from(spec.potency);
         let target = self.magic_focus(radius, lock);
         let seal = self.workshop_j_spell([spec.primary, spec.secondary]);
+        let mut reacted = false;
         for fx in [spec.primary, spec.secondary] {
             let aimed = self.aim;
             if fx == Magic::Blink {
@@ -175,8 +176,17 @@ impl Run {
             } else {
                 target
             };
+            let hp_before = self.hp;
+            let drain = if !reacted && fx == Magic::Drain
+                && self.shots.iter().any(|p| !p.hostile && p.motion == Motion::ConNextDrain && p.age > 2)
+            {
+                self.next_drain_before(focus, radius)
+            } else { Vec::new() };
             self.magic_effect(fx, at, focus, radius, power, s);
-            self.conduit_paid(fx, if fx == Magic::Frenzy { at } else { focus }, radius);
+            if !reacted {
+                reacted = self.conduit_paid(fx, if fx == Magic::Frenzy { at } else { focus }, radius)
+                    || self.next_conduit_paid(fx, at, focus, radius, hp_before, &drain);
+            }
             self.aim = aimed;
         }
         self.aim = gun_aim;

@@ -2490,6 +2490,13 @@ pub fn paint_adjusted_bound(
     }
     stormwork_cues::render(c.0, r);
     for b in &r.shots {
+        if b.conduit_next_screen() {
+            let (x,y)=(b.x.round() as i32,b.y.round() as i32);
+            c.circle(x,y,5,0xf2cd91,false);
+            c.r(x-2,y-2,5,5,0x575d65);
+            c.p(x,y,PAPER);
+            continue;
+        }
         if b.conduit_held() {
             let (x,y)=(b.x.round() as i32,b.y.round() as i32);
             c.circle(x, y, 4, 0xa4e0fa, false);
