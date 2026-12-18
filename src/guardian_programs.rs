@@ -22,6 +22,14 @@ pub enum Mechanic {
     Watchglass,
     Tension,
     GravitySeal,
+    Orientation,
+    TwoFuses,
+    Dwell,
+    Baffle,
+    WeaponScan,
+    HaulTether,
+    SteppingStones,
+    BlueShift,
 }
 impl Mechanic {
     pub fn instruction(self) -> &'static str {
@@ -38,6 +46,14 @@ impl Mechanic {
             Self::Watchglass => "УЙДИ С ЛУЧА ИЛИ ЗА КАМЕНЬ",
             Self::Tension => "СОКРАТИ ДИСТАНЦИЮ ДО БОССА",
             Self::GravitySeal => "В КРУГЕ ИДИ, НО НЕ РЫВКОМ",
+            Self::Orientation => "СМОТРИ НА КОНТАКТ, ДАЖЕ ЕСЛИ УХОДИШЬ",
+            Self::TwoFuses => "F У ДВУХ ПРЕДОХРАНИТЕЛЕЙ ПО ПОРЯДКУ",
+            Self::Dwell => "ПОСТОЙ НА ПЛИТЕ, НЕ ПРОСТО ПРОБЕГИ",
+            Self::Baffle => "ПОПАДИ ИЗ ПУШКИ В ТЁМНУЮ КНОПКУ",
+            Self::WeaponScan => "TAB СМЕНИ СНАРЯЖЕНИЕ ДО ПРОВЕРКИ",
+            Self::HaulTether => "РАЗМОТАЙ КАНАТ, УХОДЯ ОТ КРЮКА",
+            Self::SteppingStones => "ДВА ИМПУЛЬСА: ПЛИТЫ НЕ В ОДНОМ МЕСТЕ",
+            Self::BlueShift => "ПРОСКОЧИ СИНИЙ ШОВ ИМЕННО РЫВКОМ",
         }
     }
 }
@@ -65,7 +81,7 @@ const fn a(mechanic: Mechanic, tell: u8, active: u8, rest: u8) -> Pattern {
     }
 }
 use Mechanic::*;
-pub const PROGRAMS: [Program; 12] = [
+pub const PROGRAMS: [Program; 20] = [
     Program {
         key: 14,
         title: "ОСЬ ЗАРИ",
@@ -148,6 +164,62 @@ pub const PROGRAMS: [Program; 12] = [
         title: "ТЯЖЕЛОВЕС ПЕЧАТИ",
         counter: "В ТЯЖЁЛОЙ ЗОНЕ ИДИ, НО НЕ ТРАТЬ РЫВОК",
         attacks: [a(GravitySeal, 52, 20, 58), a(Watchglass, 49, 21, 52)],
+        zone: 3,
+    },
+    Program {
+        key: 26,
+        title: "НАВОДЧИК ЗЕРКАЛА",
+        counter: "ЦЕЛЬСЯ В КОНТАКТ, НЕ В БОССА",
+        attacks: [a(Orientation, 64, 60, 55), a(Spokes, 58, 32, 63)],
+        zone: 2,
+    },
+    Program {
+        key: 27,
+        title: "ПРЕДОХРАНИТЕЛЬ",
+        counter: "ПОРЯДОК КОНТАКТОВ 1, ЗАТЕМ 2",
+        attacks: [a(TwoFuses, 64, 60, 55), a(Noise, 58, 32, 63)],
+        zone: 1,
+    },
+    Program {
+        key: 28,
+        title: "ДЕЖУРНЫЙ ПОДЪЁМНИКА",
+        counter: "НА ПЛИТЕ НУЖНО ЗАДЕРЖАТЬСЯ",
+        attacks: [a(Dwell, 64, 60, 55), a(GravitySeal, 58, 32, 63)],
+        zone: 0,
+    },
+    Program {
+        key: 29,
+        title: "СТРЕЛОЧНЫЙ БАРЬЕР",
+        counter: "ПОГАСИ КЛАПАН ПРЯМЫМ ПОПАДАНИЕМ",
+        attacks: [a(Baffle, 64, 60, 55), a(Counterflow, 58, 32, 63)],
+        zone: 3,
+    },
+    Program {
+        key: 30,
+        title: "РЕВИЗОР РЕЗЕРВА",
+        counter: "ПЕРЕКЛЮЧИ ОРУЖИЕ ДО СЪЁМА ПОКАЗАНИЙ",
+        attacks: [a(WeaponScan, 64, 60, 55), a(Memory, 58, 32, 63)],
+        zone: 2,
+    },
+    Program {
+        key: 31,
+        title: "ЛЕБЁДЧИК КРЮКА",
+        counter: "ОТОЙДИ ОТ КРЮКА И УДЕРЖИ ДИСТАНЦИЮ",
+        attacks: [a(HaulTether, 64, 60, 55), a(GateLatch, 58, 32, 63)],
+        zone: 0,
+    },
+    Program {
+        key: 32,
+        title: "КАМЕНЩИК ТОКА",
+        counter: "ПЕРЕХОДИ НА НОВУЮ ПЛИТУ ПОСЛЕ ПУЛЬСА",
+        attacks: [a(SteppingStones, 64, 60, 55), a(Tension, 58, 32, 63)],
+        zone: 1,
+    },
+    Program {
+        key: 33,
+        title: "К РЕЛЬСУ",
+        counter: "ПЕРЕСЕКИ ШОВ ИМЕННО В РЫВКЕ",
+        attacks: [a(BlueShift, 64, 60, 55), a(Cantilever, 58, 32, 63)],
         zone: 3,
     },
 ];
@@ -268,6 +340,8 @@ pub struct Cue {
     pub marked: bool,
     pub stroke: u32,
     pub moved: Point,
+    pub progress: u8,
+    pub item: usize,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Encounter {
@@ -325,6 +399,16 @@ fn reset_cue(r: &Run, e: &Encounter, kind: Mechanic) -> Cue {
                 (150., 107.)
             }
         }
+        Orientation => (246., 139.),
+        TwoFuses => (157., 154.),
+        Dwell => (213., 154.),
+        Baffle => (223., 134.),
+        HaulTether => (
+            point.0 + if point.0 < 192. { 25. } else { -25. },
+            point.1 - 20.,
+        ),
+        SteppingStones => (151., 150.),
+        BlueShift => (207., 166.),
         _ => point,
     };
     Cue {
@@ -338,12 +422,15 @@ fn reset_cue(r: &Run, e: &Encounter, kind: Mechanic) -> Cue {
         marked: false,
         stroke: r.attack_count,
         moved: (0., 0.),
+        progress: 0,
+        item: r.active_gun_id(),
     }
 }
 fn lock_for(kind: Mechanic, tick: u8) -> bool {
     match kind {
         Spokes => matches!(tick, 1 | 15),
         Memory => matches!(tick, 0 | 9 | 18),
+        SteppingStones => matches!(tick, 7 | 52),
         Airlock => tick == 6,
         _ => tick == 8,
     }
@@ -398,6 +485,17 @@ fn danger(r: &Run, c: Cue) -> bool {
         Watchglass => near_segment(q, c.pin, c.point, 11.) && line_clear(&r.layout.cover, c.pin, q),
         Tension => dist(q, base) > 87. && line_clear(&r.layout.cover, base, q),
         GravitySeal => r.dodge > 0 && inside(q, c.point, 47.),
+        Orientation => {
+            let v = diff(c.pin, q);
+            dot(r.aim, unit(v.0, v.1)) < 0.72
+        }
+        TwoFuses => c.progress < 2 && line_clear(&r.layout.cover, base, q),
+        Dwell => !c.marked,
+        Baffle => !c.marked && line_clear(&r.layout.cover, c.pin, q),
+        WeaponScan => r.active_gun_id() == c.item,
+        HaulTether => !c.marked || dist(q, c.pin) < 52.,
+        SteppingStones => !inside(q, if c.tick == 7 { c.pin } else { (224., 136.) }, 19.),
+        BlueShift => !c.marked && (q.0 - c.pin.0).abs() < 53.,
     }
 }
 impl Run {
@@ -435,6 +533,27 @@ impl Run {
     pub fn guardian_program_status(&self) -> Option<Status> {
         self.guardian_program.map(|p| p.status)
     }
+    pub(super) fn guardian_program_relay(&mut self, shot: &Shot, to: Point) -> bool {
+        if shot.hostile || shot.subshot {
+            return false;
+        }
+        let Some(e) = &mut self.guardian_program else {
+            return false;
+        };
+        let Some(c) = &mut e.cue else {
+            return false;
+        };
+        if c.kind != Baffle
+            || c.phase != Phase::Tell
+            || c.marked
+            || !inside(to, c.pin, 8.)
+            || !line_clear(&self.layout.cover, (shot.x, shot.y), c.pin)
+        {
+            return false;
+        }
+        c.marked = true;
+        true
+    }
     pub(super) fn step_guardian_program(&mut self, i: Input) -> bool {
         let Some(mut e) = self.guardian_program else {
             return false;
@@ -454,6 +573,9 @@ impl Run {
                 } else {
                     let old = p(self);
                     self.fight(i);
+                    // The relay can be struck by actual movement of a shot
+                    // inside fight(), prior to the phase bookkeeping below.
+                    e.cue = self.guardian_program.and_then(|live| live.cue);
                     let shape = spec.attacks[e.turn % 2];
                     let mut cue = e.cue.unwrap_or_else(|| reset_cue(self, &e, shape.mechanic));
                     if e.cue.is_some() {
@@ -486,6 +608,43 @@ impl Run {
                                     if (old.0 - cue.pin.0) * (self.px - cue.pin.0) <= 0.
                                         && self.py >= 149.
                                         && (self.px - old.0).abs() > 1. =>
+                                {
+                                    cue.marked = true
+                                }
+                                TwoFuses if i.forge && cue.progress < 2 => {
+                                    let nodes = [cue.pin, (227., 151.)];
+                                    if let Some(n) =
+                                        nodes.into_iter().position(|q| inside(p(self), q, 13.))
+                                    {
+                                        cue.progress = if n == usize::from(cue.progress) {
+                                            (cue.progress + 1).min(2)
+                                        } else if n == 0 {
+                                            1
+                                        } else {
+                                            0
+                                        };
+                                    }
+                                }
+                                Dwell => {
+                                    if inside(p(self), cue.pin, 15.) {
+                                        cue.progress = cue.progress.saturating_add(1);
+                                    } else if !cue.marked {
+                                        cue.progress = 0;
+                                    }
+                                    cue.marked |= cue.progress >= 18;
+                                }
+                                HaulTether => {
+                                    if dist(p(self), cue.pin) >= 54. {
+                                        cue.progress = cue.progress.saturating_add(1);
+                                    } else if !cue.marked {
+                                        cue.progress = 0;
+                                    }
+                                    cue.marked |= cue.progress >= 8;
+                                }
+                                BlueShift
+                                    if self.dodge > 0
+                                        && (old.0 - cue.pin.0) * (self.px - cue.pin.0) <= 0.
+                                        && (self.py - cue.pin.1).abs() <= 25. =>
                                 {
                                     cue.marked = true
                                 }

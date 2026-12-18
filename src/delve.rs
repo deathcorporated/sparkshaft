@@ -2354,6 +2354,9 @@ impl Run {
                 kept.push(p);
                 continue;
             }
+            if self.guardian_program_relay(&p, (px, py)) {
+                continue;
+            }
             let wall_x = px < X.0 || px > X.1;
             let wall_y = py < Y.0 || py > Y.1;
             let cx = (!p.ghost || p.bounce > 0) && inside_cover(&self.layout.cover, px, p.y, 0.);
