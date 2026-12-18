@@ -47,6 +47,8 @@ use std::time::Duration;
 mod guardian_desk_runtime;
 #[path = "master_wave_a_runtime.rs"]
 mod master_wave_a_runtime;
+#[path = "masterwork_c_runtime.rs"]
+mod masterwork_c_runtime;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StartScope {
@@ -60,6 +62,7 @@ struct ArenaPlay {
     run: Run,
     guardian_desk: guardian_desk_runtime::Session,
     master_wave_a: master_wave_a_runtime::Session,
+    master_c: masterwork_c_runtime::Session,
     file: Option<PathBuf>,
     profile_file: Option<PathBuf>,
     town: Town,
@@ -156,6 +159,7 @@ fn home(p: &mut ArenaPlay, message: Option<&'static str>) {
     p.home = true;
     p.pair_menu = None;
     master_wave_a_runtime::close(p);
+    p.master_c.close();
     p.story_page = None;
     p.story_save_error = false;
     p.watching = Observation::default();
@@ -544,6 +548,7 @@ fn start_full_game(p: &mut ArenaPlay) -> std::io::Result<()> {
     p.profile_file = Some(dir.join(crate::save_slots::TOWN));
     p.guardian_desk = guardian_desk_runtime::Session::load(p.file.as_deref(), false);
     p.master_wave_a = master_wave_a_runtime::Session::load(p.file.as_deref());
+    p.master_c = masterwork_c_runtime::Session::load(p.file.as_deref());
     p.town = Town::default();
     p.story = StoryAct::default();
     p.relay = Relay::default();
@@ -674,6 +679,7 @@ fn enter_run(p: &mut ArenaPlay, act: TownAction, write_checkpoint: bool) {
     pair_setup::prepare(p, act == TownAction::Resume);
     p.resumed_checkpoint = act == TownAction::Resume;
     p.master_wave_a.apply(&mut p.run);
+    p.master_c.apply(&mut p.run);
     p.last_permit = None;
     p.payout = false;
     p.pulse = Input::default();
@@ -1502,11 +1508,13 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         town.hero.has_campaign_clear() || town.profile.plot_depth() >= 2,
     );
     let master_wave_a = master_wave_a_runtime::Session::load(file.as_deref());
+    let master_c = masterwork_c_runtime::Session::load(file.as_deref());
     Ok(ArenaPlay {
         data_root,
         run: Run::new(),
         guardian_desk,
         master_wave_a,
+        master_c,
         file,
         profile_file,
         story,
@@ -1827,6 +1835,10 @@ fn update(
         p.lag = 0.;
         return;
     }
+    if p.master_c.open() && !p.settings_open && !p.controls.just(&keys, Bind::Settings) {
+        masterwork_c_runtime::route(&mut p, &keys, enter);
+        return;
+    }
     let pressed = p.controls.snapshot(&keys);
     let tap = |key| pressed.hit(key);
     let axis = |plus, minus| pressed.axis(plus, minus);
@@ -1968,6 +1980,9 @@ fn update(
         return;
     }
     if master_wave_a_runtime::route(&mut p, &keys, enter) {
+        return;
+    }
+    if masterwork_c_runtime::route(&mut p, &keys, enter) {
         return;
     }
     if pair_setup::controls(
@@ -3313,9 +3328,19 @@ fn compose(
             && p.guardian_desk.arena().is_none()
             && !p.guardian_desk.open
         {
-            master_wave_a_runtime::paint(out, &p);
+            if !p.master_c.open() {
+                master_wave_a_runtime::paint(out, &p);
+            }
+            if !p.master_c.open() {
+                masterwork_c_runtime::paint(out, &p);
+                if !p.bag_open && p.pair_menu.is_none() && p.story_page.is_none() {
+                    masterwork_c_runtime::combat(out, &p);
+                }
+            }
         }
-        if let Some(guide) = &p.field_guide {
+        if p.master_c.open() && !p.settings_open {
+            masterwork_c_runtime::paint(out, &p);
+        } else if let Some(guide) = &p.field_guide {
             crate::field_guide::paint(out, guide);
         } else if !p.settings_open
             && p.difficulty_open.is_none()

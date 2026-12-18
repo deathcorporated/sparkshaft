@@ -343,3 +343,7 @@ impl Run {
         }
     }
 }
+
+pub fn fabricate(fusion: &mut Fusion) -> Result<crate::delve_forge::FusionOutcome, FusionError> {
+    fusion.fabricate()
+}
