@@ -447,20 +447,25 @@ pub(super) fn route(p: &mut ArenaPlay, keys: &ButtonInput<KeyCode>, dt: f64, ent
     false
 }
 
+fn trial_interact_label(controls: &Controls) -> &'static str {
+    crate::controls::key_label(controls.binding(Bind::Interact).primary)
+}
+
 pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) -> bool {
     use crate::{
         font, guardian_trials_paint as a, guardian_wave_b_paint as b, guardian_wave_c_paint as c,
     };
     if let Some(run) = p.guardian_desk.arena() {
-        delve_paint::paint_adjusted(out, run, p.options.reduced);
+        delve_paint::paint_adjusted_bound(out, run, p.options.reduced, Some(&p.controls));
+        let interact = trial_interact_label(&p.controls);
         if run.guardian_trial.is_some() {
-            a::objective(out, run);
+            a::objective(out, run, interact);
         }
         if run.guardian_wave_b_trial.is_some() {
-            b::collector_hint(out, run);
+            b::collector_hint(out, run, interact);
         }
         if run.guardian_wave_c_trial.is_some() {
-            c::objective(out, run);
+            c::objective(out, run, interact);
         }
         if let Some(Status::Result(_)) = Session::status(run) {
             crate::hi_canvas::Canvas::new(out).rect(62 * 4, 132 * 4, 260 * 4, 18 * 4, 0x1e1927);
@@ -493,12 +498,19 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) -> bool {
         ),
     }
     crate::hi_canvas::Canvas::new(out).rect(38 * 4, 185 * 4, 308 * 4, 17 * 4, 0x1e1927);
+    let navigation = format!(
+        "{} / {}: РАЗДЕЛ   {} / {}: ВЫБОР",
+        crate::controls::key_label(p.controls.binding(Bind::MenuLeft).primary),
+        crate::controls::key_label(p.controls.binding(Bind::MenuRight).primary),
+        crate::controls::key_label(p.controls.binding(Bind::MenuUp).primary),
+        crate::controls::key_label(p.controls.binding(Bind::MenuDown).primary),
+    );
     font::label(
         out,
         d.warning.unwrap_or(if d.page == 3 {
             "PGUP/DN: ЛИСТ  HOME/END: КРАЙ  ENTER: БОЙ"
         } else {
-            "ВЛЕВО / ВПРАВО: СТРАНИЦА"
+            &navigation
         }),
         44,
         190,
@@ -970,6 +982,32 @@ mod tests {
                 .is_none()
         );
     }
+    #[test]
+    fn dispatcher_console_cue_and_live_action_share_the_remapped_key() {
+        use KeyCode::*;
+        let root = temp();
+        let mut p = migrated(root.clone());
+        let mut run = Run::from_guardian_trial(TrialId::Echo);
+        let pos = run.guardian_consoles().into_iter().find(|c| c.order == 1).unwrap().at;
+        (run.px, run.py) = pos;
+        p.guardian_desk.arena = Some(Box::new(run));
+        let mut a = vec![0; crate::hi_canvas::WIDTH * crate::hi_canvas::HEIGHT * 4];
+        assert!(paint(&mut a, &p));
+        p.controls.set(Bind::Interact, Some(F6), None).unwrap();
+        assert_eq!(trial_interact_label(&p.controls), "F6");
+        let mut b = vec![0; a.len()];
+        assert!(paint(&mut b, &p));
+        assert_ne!(a, b, "visible cue must change to the bound key");
+        let mut app = inputs(p);
+        let progress = |app: &App| app.world().resource::<ArenaPlay>()
+            .guardian_desk.arena().unwrap().guardian_trial.unwrap().progress();
+        tap(&mut app, KeyF);
+        assert_eq!(progress(&app), 0);
+        tap(&mut app, F6);
+        assert_eq!(progress(&app), 1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn malformed_sidecar_is_preserved_and_full_reset_picks_empty_generation() {
         let root = temp();

@@ -400,7 +400,7 @@ pub(crate) fn desk(out: &mut [u8], first: GuardianDesk, page: DeskC) {
     font::label(
         out,
         if first.unlocked() {
-            "СТРЕЛКИ / ENTER / ESC"
+            "ENTER ВХОД / ESC НАЗАД"
         } else {
             "ПОСЛЕ ПЕРВОЙ ЗАЧИСТКИ"
         },
@@ -410,7 +410,7 @@ pub(crate) fn desk(out: &mut [u8], first: GuardianDesk, page: DeskC) {
         TELL,
     );
 }
-pub(crate) fn objective(out: &mut [u8], r: &Run) {
+pub(crate) fn objective(out: &mut [u8], r: &Run, interact: &str) {
     if !hi_canvas::is_native(out) {
         return;
     }
@@ -430,10 +430,12 @@ pub(crate) fn objective(out: &mut [u8], r: &Run) {
     }) = e.cue
         && elapsed < 34
     {
+        let text = format!("{interact}: КЛАПАН");
+        let width = text.chars().count() as i32 * 6;
         font::label(
             out,
-            "F: КЛАПАН",
-            switch.0 as i32 - 25,
+            &text,
+            (switch.0 as i32 - width / 2).clamp(13, 371 - width),
             switch.1 as i32 - 18,
             1,
             CLEAR,

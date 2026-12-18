@@ -333,7 +333,7 @@ pub(crate) fn desk_page(out: &mut [u8], a: GuardianDesk, b: DeskB) {
     font::label(
         out,
         if a.unlocked() {
-            "СТРЕЛКИ / ENTER ВХОД / ESC НАЗАД"
+            "ENTER ВХОД / ESC НАЗАД"
         } else {
             "ПОСЛЕ ПЕРВОЙ ЗАЧИСТКИ"
         },
@@ -344,7 +344,7 @@ pub(crate) fn desk_page(out: &mut [u8], a: GuardianDesk, b: DeskB) {
     );
 }
 
-pub(crate) fn collector_hint(out: &mut [u8], run: &Run) {
+pub(crate) fn collector_hint(out: &mut [u8], run: &Run, interact: &str) {
     if !hi_canvas::is_native(out) {
         return;
     }
@@ -355,10 +355,12 @@ pub(crate) fn collector_hint(out: &mut [u8], run: &Run) {
         return;
     };
     if cue.phase == Phase::Tell && !drained {
+        let text = format!("{interact}: ГРОМООТВОД");
+        let width = text.chars().count() as i32 * 6;
         font::label(
             out,
-            "F: ГРОМООТВОД",
-            (rod.0 as i32 - 33).clamp(13, 295),
+            &text,
+            (rod.0 as i32 - width / 2).clamp(13, 371 - width),
             rod.1 as i32 - 22,
             1,
             SAFE,
@@ -426,7 +428,7 @@ mod tests {
         let a_desk = GuardianDesk::default();
         desk_page(&mut a, a_desk, DeskB::default());
         let r = Run::from_guardian_wave_b(GuardianB::Collector);
-        collector_hint(&mut b, &r);
+        collector_hint(&mut b, &r, "F");
         assert!(a.iter().any(|b| *b != 0));
         assert!(b.iter().all(|b| *b == 0));
         assert!(!a_desk.unlocked());

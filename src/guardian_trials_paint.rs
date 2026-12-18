@@ -63,7 +63,7 @@ pub(crate) fn desk_menu(out: &mut [u8], desk: GuardianDesk, menu: DispatcherMenu
     label(
         out,
         if desk.unlocked() {
-            "СТРЕЛКИ / ENTER ВХОД / ESC ГОРОД"
+            "ENTER ВХОД / ESC ГОРОД"
         } else {
             LOCKED_HINT
         },
@@ -72,7 +72,7 @@ pub(crate) fn desk_menu(out: &mut [u8], desk: GuardianDesk, menu: DispatcherMenu
         if desk.unlocked() { PAPER } else { MUTED },
     );
 }
-pub(crate) fn objective(out: &mut [u8], run: &Run) {
+pub(crate) fn objective(out: &mut [u8], run: &Run, interact: &str) {
     if !hi_canvas::is_native(out) {
         return;
     }
@@ -105,7 +105,8 @@ pub(crate) fn objective(out: &mut [u8], run: &Run) {
                     if m.lit { MINT } else { AMBER },
                 );
                 if (run.px - m.at.0).hypot(run.py - m.at.1) < 15. {
-                    label(out, "F", x - 2, y - 14, PAPER);
+                    let width = interact.chars().count() as i32 * 6;
+                    label(out, interact, (x - width / 2).clamp(12, 372 - width), y - 14, PAPER);
                 }
             }
         }
@@ -135,7 +136,7 @@ mod tests {
             GuardianDesk::default(),
             DispatcherMenu::default(),
         );
-        objective(&mut run_view, &Run::from_guardian_trial(TrialId::Echo));
+        objective(&mut run_view, &Run::from_guardian_trial(TrialId::Echo), "F");
         assert!(desk.chunks_exact(4).filter(|p| p[3] > 0).count() > 10000);
         assert!(run_view.chunks_exact(4).filter(|p| p[3] > 0).count() > 1200);
         assert_ne!(desk, run_view);
