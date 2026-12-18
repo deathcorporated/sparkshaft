@@ -131,6 +131,7 @@ impl Run {
         // the immediately drawn warning and its effect use exactly the same footprint.
         let mut hit = false;
         let insulation = self.counterplay_screen();
+        let gap = self.workshop_i_gap();
         for hazard in &mut self.hazards {
             if hazard.warn > 0 {
                 hazard.warn -= 1;
@@ -142,6 +143,7 @@ impl Run {
             }
             if hazard.active == 0
                 || !hazard.contains(self.px, self.py)
+                || super::masterwork_i::is_gap(gap, *hazard, (self.px, self.py))
                 || super::ranged_wave_f::blocks_hazard(insulation, *hazard, (self.px, self.py))
             {
                 continue;

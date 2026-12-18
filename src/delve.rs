@@ -38,6 +38,8 @@ pub mod masterwork_f;
 pub mod masterwork_g;
 #[path = "masterwork_h.rs"]
 pub mod masterwork_h;
+#[path = "masterwork_i.rs"]
+pub mod masterwork_i;
 #[path = "supercraft_wave_b.rs"]
 pub mod supercraft_wave_b;
 
@@ -250,6 +252,7 @@ pub struct Run {
     pub workshop_f: masterwork_f::State,
     pub workshop_g: masterwork_g::State,
     pub workshop_h: masterwork_h::State,
+    pub workshop_i: masterwork_i::State,
     pub wave_b: supercraft_wave_b::Combat,
     wave_b_hit_serial: u64,
     pub wave_a: supercraft_wave_a::WaveCombat,
@@ -419,6 +422,7 @@ impl Run {
             workshop_f: Default::default(),
             workshop_g: Default::default(),
             workshop_h: Default::default(),
+            workshop_i: Default::default(),
             wave_b: Default::default(),
             wave_b_hit_serial: 0,
             wave_a: Default::default(),
@@ -631,6 +635,7 @@ impl Run {
         self.workshop_f_enter();
         self.workshop_g_enter();
         self.workshop_h_enter();
+        self.workshop_i_enter();
         self.workshop_c_enter();
         self.extra_guardians = Default::default();
         self.melee = Default::default();
@@ -1723,6 +1728,7 @@ impl Run {
         self.workshop_d_step(i);
         self.workshop_e_step(i);
         self.workshop_g_step(i);
+        self.workshop_i_step(i);
         let haste = if self.magic.haste > 0 { 0.62 } else { 0. };
         let (direction, speed) = if self.dodge > 0 {
             self.wave_c_dash_motion(4.65)
@@ -1757,6 +1763,7 @@ impl Run {
         if i.dx != 0 || i.dy != 0 {
             self.workshop_e_walk(start_walk);
         }
+        self.workshop_i_walk(start_walk, i.dx != 0 || i.dy != 0);
         if was_dodging && self.dodge == 0 {
             self.wave_b_event(supercraft_wave_b::Event::DodgeEnded);
         }
@@ -1939,6 +1946,7 @@ impl Run {
                 continue;
             }
             if ray.frames <= 1 {
+                self.workshop_i_mount(&mut ray);
                 self.emit_ray(ray);
             } else {
                 ray.frames -= 1;

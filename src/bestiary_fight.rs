@@ -126,7 +126,7 @@ impl Run {
         }
 
         if e.windup > 0 {
-            let locked = self.workshop_d_lamp_keeps_lock(n);
+            let locked = self.workshop_d_lamp_keeps_lock(n) || self.workshop_i_keeps_vector(n);
             let e = &mut self.enemies[n];
             e.windup -= 1;
             if s.trick == 0 && e.windup == 10 && los && !locked {

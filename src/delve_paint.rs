@@ -957,7 +957,18 @@ fn hazard_tiles(c: &mut Canvas<'_>, r: &Run) {
         let live = h.active > 0;
         let fill = mix(DARK, edge, if live { 5 } else { 2 }, 9);
         if h.kind == 2 {
+            let gap = r
+                .workshop_i_gap()
+                .filter(|(center, _)| (*center - h.x).abs() < 0.25);
+            let in_gap = |v: i32| {
+                gap.is_some_and(|(_, y)| {
+                    (v as f32 - y).abs() <= sparkshaft::delve::masterwork_i::GAP_HALF
+                })
+            };
             for y in 62..196 {
+                if in_gap(y) {
+                    continue;
+                }
                 for xx in x - radius..=x + radius {
                     if (xx + y * 2).rem_euclid(if live { 5 } else { 9 }) == 0 {
                         c.p(xx, y, fill);
@@ -965,7 +976,14 @@ fn hazard_tiles(c: &mut Canvas<'_>, r: &Run) {
                 }
             }
             for e in [x - radius, x + radius] {
-                c.line((e, 61), (e, 196), edge, !live);
+                if let Some((_, y)) = gap {
+                    let start = (y - sparkshaft::delve::masterwork_i::GAP_HALF).ceil() as i32;
+                    let end = (y + sparkshaft::delve::masterwork_i::GAP_HALF).floor() as i32;
+                    c.line((e, 61), (e, (start - 1).max(61)), edge, !live);
+                    c.line((e, (end + 1).min(196)), (e, 196), edge, !live);
+                } else {
+                    c.line((e, 61), (e, 196), edge, !live);
+                }
             }
             c.center("!", x, 72, 1, edge);
         } else {
