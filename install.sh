@@ -66,7 +66,7 @@ if [[ -e $launcher || -L $launcher ]]; then
     old_target="$(readlink -- "$launcher")"
     old_version="${old_target#"$root"/}"
     old_version="${old_version%/launch-sparkshaft}"
-    [[ $old_version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ &&
+    [[ $old_version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-hotfix\.[1-9][0-9]*)?$ &&
        $old_target == "$root/$old_version/launch-sparkshaft" ]] &&
         managed_release "$root/$old_version" ||
         die "Путь уже занят: $launcher. Установка его не изменит."
