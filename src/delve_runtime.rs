@@ -3414,7 +3414,7 @@ fn compose(
                 Panel::Town
             }
         } else {
-            delve_paint::paint_adjusted(out, &p.run, p.options.reduced);
+            delve_paint::paint_adjusted_bound(out, &p.run, p.options.reduced, Some(&p.controls));
             accessibility_settings::paint_arena(out, &p);
             Panel::Arena
         };

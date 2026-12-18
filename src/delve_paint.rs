@@ -1335,7 +1335,17 @@ fn world_label(c: &mut Canvas<'_>, x: i32, y: i32, label: &str, ink: C) {
     c.center(label, x, y + 3, 1, ink);
 }
 
-fn world_fixtures(c: &mut Canvas<'_>, r: &Run, reduced: bool) {
+fn world_fixtures(
+    c: &mut Canvas<'_>, r: &Run, reduced: bool, controls: Option<&crate::controls::Controls>,
+) {
+    use crate::controls::{Action, key_label};
+    let key = |binding: Action| controls.map_or_else(
+        || key_label(binding.default_binding().primary),
+        |map| key_label(map.binding(binding).primary),
+    );
+    let interact = key(Action::ForkInteract);
+    let swap = key(Action::SwitchWeapon);
+    let bag = key(Action::Bag);
     let close = |x: f32, y: f32| (r.px - x).hypot(r.py - y) <= 24.;
     if r.forge_available() {
         let (x, y) = r.bench_spot();
@@ -1359,19 +1369,14 @@ fn world_fixtures(c: &mut Canvas<'_>, r: &Run, reduced: bool) {
                 0,
             );
         }
-        world_label(
-            c,
-            x as i32,
-            (y as i32 + 22).min(183),
-            if remaining == 0 {
-                "ВЕРСТАК ИСЧЕРПАН"
-            } else if close(x, y) {
-                "F ВЕРСТАК"
-            } else {
-                "ВЕРСТАК"
-            },
-            GOLD,
-        );
+        let label = if remaining == 0 {
+            "ВЕРСТАК ИСЧЕРПАН".to_owned()
+        } else if close(x, y) {
+            format!("{interact} ВЕРСТАК")
+        } else {
+            "ВЕРСТАК".to_owned()
+        };
+        world_label(c, x as i32, (y as i32 + 22).min(183), &label, GOLD);
     }
     if r.has_case() {
         let (x, y) = r.case_spot();
@@ -1393,19 +1398,14 @@ fn world_fixtures(c: &mut Canvas<'_>, r: &Run, reduced: bool) {
                 c.r(xx - 9, yy - 5, 18, 5, INK);
             }
         }
-        world_label(
-            c,
-            xx,
-            yy + 11,
-            if r.case_taken {
-                "КЕЙС ОТКРЫТ"
-            } else if close(x, y) {
-                "F ОТКРЫТЬ КЕЙС"
-            } else {
-                "КЕЙС С ДОБЫЧЕЙ"
-            },
-            ICE,
-        );
+        let label = if r.case_taken {
+            "КЕЙС ОТКРЫТ".to_owned()
+        } else if close(x, y) {
+            format!("{interact} ОТКРЫТЬ КЕЙС")
+        } else {
+            "КЕЙС С ДОБЫЧЕЙ".to_owned()
+        };
+        world_label(c, xx, yy + 11, &label, ICE);
     }
     use sparkshaft::delve::inventory_arena::FieldCrate;
     let offer = r.field_crate_offer();
@@ -1422,26 +1422,27 @@ fn world_fixtures(c: &mut Canvas<'_>, r: &Run, reduced: bool) {
         }
         let label = match offer {
             FieldCrate::Ready(id) if close(x, y) =>
-                format!("F: {}", sparkshaft::gun_catalog::GUNS[usize::from(id)].name),
+                format!("{interact}: {}", sparkshaft::gun_catalog::GUNS[usize::from(id)].name),
             FieldCrate::Ready(_) => "ЗАПАСНАЯ ПУШКА".into(),
             FieldCrate::Full => "СУМКА И РУКИ ПОЛНЫ".into(),
-            FieldCrate::InBag => "ЗАПАСНАЯ УЖЕ В I".into(),
+            FieldCrate::InBag => format!("ЗАПАСНАЯ УЖЕ В СУМКЕ · {bag}"),
             FieldCrate::Taken => "РЕЗЕРВ ЗАБРАН".into(),
             FieldCrate::Hidden => unreachable!("hidden crate has no label"),
         };
         world_label(c, xx, yy + 10, &label, if ready { GOLD } else { MUTE });
     }
     let message = match r.field_notice {
-        1 => Some("ВТОРАЯ ПУШКА ПОДОБРАНА · TAB СМЕНИТЬ"),
-        2 => Some("ПУШКА В СУМКЕ · I ОТКРЫТЬ"),
-        3 => Some("ЗАПАСНАЯ В СУМКЕ · I, ENTER В РУКИ"),
-        4 => Some("НЕТ МЕСТА · ПУШКА ОСТАЛАСЬ В СУНДУКЕ"),
-        5 => Some("РЕЗЕРВ УЖЕ ЗАБРАН"),
-        6 => Some("НЕ СОХРАНЕНО · ПУШКА ОСТАЛАСЬ В СУНДУКЕ"),
+        1 => Some(format!("ВТОРАЯ ПУШКА · {swap} СМЕНИТЬ")),
+        2 => Some(format!("ПУШКА В СУМКЕ · {bag} ОТКРЫТЬ")),
+        3 => Some(format!("ЗАПАСНАЯ В СУМКЕ · {bag}, ENTER В РУКИ")),
+        4 => Some("НЕТ МЕСТА · ПУШКА ОСТАЛАСЬ В СУНДУКЕ".to_owned()),
+        5 => Some("РЕЗЕРВ УЖЕ ЗАБРАН".to_owned()),
+        6 => Some("НЕ СОХРАНЕНО · ПУШКА ОСТАЛАСЬ В СУНДУКЕ".to_owned()),
         _ => None,
     };
     if let Some(label) = message {
-        world_label(c, 192, 185, label, GOLD);
+        let color = if matches!(r.field_notice, 4 | 6) { RED } else { GOLD };
+        world_label(c, 192, 185, &label, color);
     }
 }
 
@@ -1994,6 +1995,11 @@ pub fn paint(out: &mut [u8], r: &Run) {
     paint_adjusted(out, r, false);
 }
 pub fn paint_adjusted(out: &mut [u8], r: &Run, reduced: bool) {
+    paint_adjusted_bound(out, r, reduced, None);
+}
+pub fn paint_adjusted_bound(
+    out: &mut [u8], r: &Run, reduced: bool, controls: Option<&crate::controls::Controls>,
+) {
     let mut c = Canvas(out);
     if matches!(r.mode, Mode::Title) {
         title(&mut c, r);
@@ -2031,7 +2037,7 @@ pub fn paint_adjusted(out: &mut [u8], r: &Run, reduced: bool) {
     }
     if matches!(r.mode, Mode::Fork) && r.run_seed != 0 && !r.bench_ui {
         world_doors(&mut c, r, reduced);
-        world_fixtures(&mut c, r, reduced);
+        world_fixtures(&mut c, r, reduced, controls);
         world_contour(&mut c, r);
     }
     if let Some(encounter) = r.guardian_program {
