@@ -302,6 +302,14 @@ pub enum Motion {
     PagingWheel,
     SplitVein,
     SlipstreamCut,
+    PairedStaple,
+    LethalSplice,
+    TunnelRibs,
+    CoverDuplex,
+    SnapRail,
+    CounterWeight,
+    TellTrap,
+    RecoveryLatch,
     SignalBrace,
     SignalRetreat,
     SignalGate,
@@ -410,7 +418,7 @@ pub fn encode_slot(id: Option<GunId>) -> String {
     id.map_or_else(|| "-".into(), |id| id.to_string())
 }
 
-pub const GUNS: [GunSpec; 174 + crate::ranged_aux_catalog::COUNT + crate::ranged_spell_conduit::COUNT + crate::ranged_signal_catalog::COUNT + crate::delve::ranged_stormwork::COUNT + crate::ranged_conduit_next::COUNT + crate::ranged_tech_rack::COUNT + crate::ranged_threadwork_catalog::COUNT + crate::delve::ranged_rescue::COUNT + crate::ranged_guardrails::COUNT + crate::ranged_clearance_catalog::COUNT + crate::ranged_foundry_primer::COUNT + crate::ranged_apprentice::COUNT] = [
+pub const GUNS: [GunSpec; 182 + crate::ranged_aux_catalog::COUNT + crate::ranged_spell_conduit::COUNT + crate::ranged_signal_catalog::COUNT + crate::delve::ranged_stormwork::COUNT + crate::ranged_conduit_next::COUNT + crate::ranged_tech_rack::COUNT + crate::ranged_threadwork_catalog::COUNT + crate::delve::ranged_rescue::COUNT + crate::ranged_guardrails::COUNT + crate::ranged_clearance_catalog::COUNT + crate::ranged_foundry_primer::COUNT + crate::ranged_apprentice::COUNT] = [
     gun!("ИМПУЛЬС","Быстрый прямой одиночный выстрел.",0,0,13;
         ray(0.,0,Normal,1.0)),
     gun!("ВЕЕР","Прямой заряд и два боковых луча.",0,1,18;
@@ -771,6 +779,22 @@ pub const GUNS: [GunSpec; 174 + crate::ranged_aux_catalog::COUNT + crate::ranged
         ray(0.,0,SplitVein,1.00)),
     gun!("СКОС СТРУИ","На восьмом такте делает резкий диагональный переход к центру комнаты; не проходит сквозь стену.",44,0,33;
         ray(0.,0,SlipstreamCut,1.00)),
+    gun!("СДВОЕННАЯ СКОБА","Обе боковые лапки должны одновременно найти разные цели. Одна лапка и середина безвредны.",14,0,30;
+        ray(0.,0,PairedStaple,1.00)),
+    gun!("ПОСЛЕДНИЙ СТЫК","Только если первый удар добивает противника, из места контакта выходит один короткий прямой заряд.",19,0,30;
+        ray(0.,0,LethalSplice,1.00)),
+    gun!("РЁБРА ТОННЕЛЯ","Две близкие стенки и свободный центр превращают залп в три коротких прохода через щель.",24,0,34;
+        ray(0.,0,TunnelRibs,1.00)),
+    gun!("ОБХОДНОЙ ДУПЛЕКС","Если центр закрыт, а две боковые линии честно свободны, стреляет по ним вместо центрального пути.",28,0,32;
+        ray(0.,0,CoverDuplex,1.00)),
+    gun!("ВЫРАВНИВАТЕЛЬ","Косой заряд выравнивается по ближайшей оси, при равной диагонали выбирает ось ближе к центру.",31,0,32;
+        ray(0.,0,SnapRail,1.00)),
+    gun!("ЗЕРКАЛЬНЫЙ ОТВОД","Твоё реальное поперечное движение зеркально отводит ещё летящий заряд в пределах узкого коридора.",37,0,34;
+        ray(0.,0,CounterWeight,1.00)),
+    gun!("ЛОВУШКА ЗАМАХА","Кладёт датчик; выстрелит разок лишь после завершения замеченного замаха той же видимой цели.",41,0,85;
+        ray(0.,0,TellTrap,1.00)),
+    gun!("ЗАСОВ ВОССТАНОВЛЕНИЯ","Пролетает мимо тел, пока противник не закончит удар и не окажется в настоящем восстановлении.",44,0,33;
+        ray(0.,0,RecoveryLatch,1.00)),
     crate::ranged_aux_catalog::AUX[0],
     crate::ranged_aux_catalog::AUX[1],
     crate::ranged_aux_catalog::AUX[2],
@@ -960,6 +984,7 @@ mod tests {
                 && i != 150
                 && i != 158
                 && i != 166
+                && i != 174
                 && i != crate::ranged_aux_catalog::FIRST
                 && i != crate::ranged_aux_catalog::FIRST_NEXT
                 && i != crate::ranged_aux_catalog::FIRST_THIRD

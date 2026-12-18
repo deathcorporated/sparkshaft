@@ -123,6 +123,8 @@ pub mod ranged_wave_p;
 pub mod ranged_wave_q;
 #[path = "ranged_wave_r.rs"]
 pub mod ranged_wave_r;
+#[path = "ranged_wave_s.rs"]
+pub mod ranged_wave_s;
 #[path = "side_contour.rs"]
 pub mod side_contour;
 #[path = "weapon_profiles.rs"]
@@ -219,6 +221,7 @@ fn physical_ballistics(m: Motion) -> bool {
         || ranged_wave_p::controlled(m)
         || ranged_wave_q::controlled(m)
         || ranged_wave_r::controlled(m)
+        || ranged_wave_s::controlled(m)
         || crate::ranged_aux_catalog::browser_tag(m).is_some()
         || ranged_stormwork::controlled(m)
         || ranged_rescue::controlled(m)
@@ -370,6 +373,7 @@ pub struct Run {
     ranged_p: ranged_wave_p::Kit,
     ranged_q: ranged_wave_q::Kit,
     ranged_r: ranged_wave_r::Kit,
+    ranged_s: ranged_wave_s::Kit,
     ranged_storm: ranged_stormwork::Kit,
     rescue: ranged_rescue::Station,
     pub room: usize,
@@ -522,6 +526,7 @@ impl Run {
             ranged_p: Default::default(),
             ranged_q: Default::default(),
             ranged_r: Default::default(),
+            ranged_s: Default::default(),
             ranged_storm: Default::default(),
             rescue: Default::default(),
             contour: Default::default(),
@@ -775,6 +780,7 @@ impl Run {
         self.ranged_p = Default::default();
         self.ranged_q = Default::default();
         self.ranged_r = Default::default();
+        self.ranged_s = Default::default();
         self.storm_enter();
         self.aux_gear = Default::default();
         self.aux_last_hp = self.hp;
@@ -2097,6 +2103,7 @@ impl Run {
         self.wave_i_think_before();
         let h_before = self.workshop_h_watch();
         let gate_before = self.wave_o_before_foes();
+        self.wave_s_tell();
         self.wave_q_foe_snapshot();
         self.signal_before();
         self.clearance_before();
@@ -2196,6 +2203,7 @@ impl Run {
         let aim = self.wave_p_corner_aim(gun, echo, (x, y), aim);
         let aim = self.wave_r_aim(gun, echo, (x,y), aim);
         self.wave_r_side_muzzle(gun,echo,(x,y),aim,s);
+        if self.wave_s_ports(gun,echo,(x,y),aim,s) {return;}
         self.wave_q_place_follow(gun, echo, (x, y), aim, s, GUNS[gun].chassis);
         let pair = if echo || cross.is_some() {
             None
@@ -2560,6 +2568,7 @@ impl Run {
                 || ranged_wave_p::controlled(motion)
                 || ranged_wave_q::controlled(motion)
                 || ranged_wave_r::controlled(motion)
+                || ranged_wave_s::controlled(motion)
                 || crate::ranged_aux_catalog::browser_tag(motion).is_some()
                 || crate::ranged_spell_conduit::motion(motion)
                 || ranged_stormwork::controlled(motion)
@@ -3078,7 +3087,7 @@ impl Run {
             }
             self.wave_q_wake(&mut p);
             self.wave_q_cross(&mut p);
-            if !self.wave_r_move(&mut p) {continue;}
+            if !self.wave_r_move(&mut p) || !self.wave_s_path(&mut p) {continue;}
             if let Some(keep) = self.wave_p_rake(&mut p) {
                 if keep {
                     kept.push(p);
@@ -3113,7 +3122,7 @@ impl Run {
                 self.area(p.x, p.y, 18., 2, None);
                 continue;
             }
-            if self.wave_p_ring_plant(&p)
+            if self.wave_s_plant(&p) || self.wave_p_ring_plant(&p)
                 || self.wave_n_plant(&p)
                 || self.wave_m_place(&p)
                 || self.wave_k_plant_cart(&p)
@@ -3334,6 +3343,7 @@ impl Run {
                     continue;
                 }
             } else {
+                if self.wave_s_staple(&p) { continue; }
                 let hit = if p.motion==Motion::PrimerBeam {
                     self.primer_body(&p,(px,py))
                 } else if p.motion == Motion::ApprenticeRotor {
@@ -3344,6 +3354,7 @@ impl Run {
                         && !self.wave_p_dead_zone(&p)
                         && self.wave_q_sight(&p)
                         && Self::wave_r_contact(&p)
+                        && self.wave_s_contact(&p, n)
                         && p.motion != Motion::TrailingWake
                         && self.threadwork_contact_shape(&p, (e.x, e.y), e.radius())
                             .or_else(|| ranged_wave_p::frame_body(&self.layout.cover, &p, e))
@@ -3462,6 +3473,7 @@ impl Run {
                         self.wave_e_landed(&p, n, mark_before);
                         self.signal_landed(&p, n);
                         self.rescue_impact(&p);
+                        if self.wave_s_death(&p, n) { continue; }
                         if self.wave_p_rebound(&mut p, n) || self.clearance_landed(&mut p, n) {
                             kept.push(p);
                             continue;
