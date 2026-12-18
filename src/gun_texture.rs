@@ -374,6 +374,8 @@ const SPECS: [Spec; 134] = [
     Spec(Form::TurnSocket, 0x5f587a, 0xa197c4, 0xdfcff5),
 ];
 
+#[path = "ranged_profile_refinement.rs"]
+mod ranged_profile_refinement;
 #[path = "ranged_aux_art.rs"]
 mod ranged_aux_art;
 #[path = "ranged_aux_art_next.rs"]
@@ -1483,14 +1485,16 @@ fn legacy_stamp(mut s: &mut Stamp, id: usize, tick: u32) {
 
 fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
     let mut s = Stamp([0; (SW * SH) as usize]);
-    if !sparkshaft::ranged_aux_catalog::relative(id).is_some_and(|i| {
-        if i < 8 {
-            ranged_aux_art::stamp(&mut s, i)
-        } else {
-            ranged_aux_art_next::stamp(&mut s, i - 8)
-        }
-    }) && !sparkshaft::ranged_spell_conduit::relative(id)
-        .is_some_and(|i| ranged_spell_conduit_art::stamp(&mut s, i))
+    if !ranged_profile_refinement::stamp(&mut s, id)
+        && !sparkshaft::ranged_aux_catalog::relative(id).is_some_and(|i| {
+            if i < 8 {
+                ranged_aux_art::stamp(&mut s, i)
+            } else {
+                ranged_aux_art_next::stamp(&mut s, i - 8)
+            }
+        })
+        && !sparkshaft::ranged_spell_conduit::relative(id)
+            .is_some_and(|i| ranged_spell_conduit_art::stamp(&mut s, i))
     {
         legacy_stamp(&mut s, id, tick);
     }
