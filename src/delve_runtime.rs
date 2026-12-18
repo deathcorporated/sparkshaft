@@ -3529,6 +3529,18 @@ fn compose(
                         *channel /= 3;
                     }
                 }
+                if p.home {
+                    use crate::story_portrait_art as portraits;
+                    let portrait = match page {
+                        StoryPage::Foma => Some((Recipient::Foma, portraits::foma_act(p.story))),
+                        StoryPage::RelayFoma => Some((Recipient::Foma, portraits::foma_relay(p.relay))),
+                        StoryPage::RosterTown(person) => Some((person, portraits::speaker(p.roster, person))),
+                        _ => None,
+                    };
+                    if let Some((person, expression)) = portrait {
+                        portraits::draw(out, 39, 32, person, expression);
+                    }
+                }
                 if let StoryPage::BattleOffer(case) = page {
                     story_act_paint::battle_offer(out, case);
                 } else if matches!(

@@ -2,7 +2,7 @@
 //! Original hard-edged portraits drawn on a native subsample grid.
 //! All local coordinates below are at 4x density, not enlarged sprite pixels.
 use crate::font;
-use sparkshaft::story_act::Recipient;
+use sparkshaft::story_act::{Act, Choice, Recipient, Relay, Roster};
 
 pub const PANEL_W: i32 = 48;
 pub const PANEL_H: i32 = 43;
@@ -17,6 +17,31 @@ pub enum Expression {
     Tense,
     Working,
     Relieved,
+}
+
+pub fn foma_act(act: Act) -> Expression {
+    match act {
+        Act::Unheard => Expression::Tense,
+        Act::Searching | Act::HasMembrane | Act::Resolved(Choice::KeepIt) => Expression::Working,
+        Act::Resolved(Choice::SoundIt) => Expression::Relieved,
+    }
+}
+
+pub fn foma_relay(relay: Relay) -> Expression {
+    match relay {
+        Relay::Dormant | Relay::Seeking => Expression::Tense,
+        Relay::Returning | Relay::Grounded => Expression::Working,
+        Relay::Reported => Expression::Relieved,
+    }
+}
+
+pub fn speaker(roster: Roster, person: Recipient) -> Expression {
+    match roster {
+        Roster::Unheard | Roster::Observing => Expression::Tense,
+        Roster::Witnessed(_) | Roster::Decided(_, _) => Expression::Working,
+        Roster::Warned(_, reader) if reader == person => Expression::Relieved,
+        Roster::Warned(..) => Expression::Working,
+    }
 }
 
 struct Ink<'a> {

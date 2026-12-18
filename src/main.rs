@@ -32,6 +32,7 @@ mod save_slots;
 mod slot_grid;
 mod steam_chrome;
 mod story_act_paint;
+mod story_portrait_art;
 mod supercraft_wave_a_paint;
 mod supercraft_wave_b_paint;
 mod town_paint;
