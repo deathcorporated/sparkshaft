@@ -101,8 +101,6 @@ pub(super) fn solve(a: &mut App, id: u8) {
                         }
                         aim = towards(here, spec.lock, 0.5);
                     }
-
-                    x => panic!("unexpected archive seal {x:?}"),
                 },
                 _ => {}
             }

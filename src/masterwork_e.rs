@@ -96,10 +96,10 @@ pub(super) struct ShotState {
     slow: Option<u8>,
     pub(super) primary: bool,
     // Only one exact cover rectangle is suppressed. No global ghost flag.
-    bore: Option<(Rect, u8)>,
+    bore: Option<(Rect, u8, Pt, bool)>,
 }
 impl ShotState {
-    fn step(&mut self, v: &mut Pt) {
+    fn step(&mut self, at: Pt, v: &mut Pt) {
         if let Some(left) = self.slow {
             if left <= 1 {
                 *v = (v.0 / 0.35, v.1 / 0.35);
@@ -108,12 +108,20 @@ impl ShotState {
                 self.slow = Some(left - 1);
             }
         }
-        if let Some((wall, left)) = self.bore {
-            self.bore = (left > 1).then_some((wall, left.saturating_sub(1)));
+        if let Some((wall, left, axis, entered)) = self.bore {
+            let forward = v.0 * axis.0 + v.1 * axis.1 > 0.;
+            if left <= 1 || !forward || (entered && !in_wall(wall, at)) {
+                self.bore = None;
+            } else {
+                let steps = v.0.hypot(v.1).ceil().clamp(1., 32.) as u32;
+                let crossing =
+                    (0..=steps).any(|i| in_wall(wall, add(at, *v, i as f32 / steps as f32)));
+                self.bore = Some((wall, left - 1, axis, entered || crossing));
+            }
         }
     }
     pub(super) fn omit(self) -> Option<Rect> {
-        self.bore.map(|(w, _)| w)
+        self.bore.map(|(w, ..)| w)
     }
 }
 #[derive(Default)]
@@ -420,7 +428,7 @@ impl Run {
     }
     pub(super) fn workshop_e_projectile(&mut self, p: &mut Shot) {
         let mut v = (p.vx, p.vy);
-        p.master_e.step(&mut v);
+        p.master_e.step((p.x, p.y), &mut v);
         (p.vx, p.vy) = v;
         let a = (p.x, p.y);
         let b = add(a, v, 1.);
@@ -455,7 +463,7 @@ impl Run {
                     && (u.0 * axis.0 + u.1 * axis.1) > 0.975
                     && bore_at(&self.layout.cover, at, u) == Some(wall)
                 {
-                    p.master_e.bore = Some((wall, 17));
+                    p.master_e.bore = Some((wall, 17, u, false));
                     e.cue = None;
                     e.cooldown = 125;
                 }
