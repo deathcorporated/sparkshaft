@@ -325,7 +325,7 @@ fn production_composer_renders_reduced_motion_brace_and_then_the_live_pair_modal
 }
 
 #[test]
-fn twenty_eight_specialty_rewards_use_physical_fixed_depth_refills_through_update() {
+fn thirty_specialty_rewards_use_physical_fixed_depth_refills_through_update() {
     use sparkshaft::delve::ranged_wave_c::TRAINING_DEPTHS;
     let schedule = TRAINING_DEPTHS
         .into_iter()
@@ -352,6 +352,8 @@ fn twenty_eight_specialty_rewards_use_physical_fixed_depth_refills_through_updat
             (47, 133),
             (26, 136),
             (46, 141),
+            (27, 143),
+            (42, 148),
         ]);
     for (depth, expected) in schedule {
         let home = Profile::new();
@@ -1262,4 +1264,59 @@ fn real_q_grimoire_cast_powers_exactly_one_school_specific_keyboard_pattern() {
     assert_eq!(dy.len(), 3);
     assert!(dy[0] < 0. && dy[1] == 0. && dy[2] > 0.);
     assert!(p(&a).run.commitment_school().is_none());
+}
+
+#[test]
+fn native_r_switch_echo_moves_one_real_artifact_ray_to_the_previous_position() {
+    use sparkshaft::artifacts::Inventory;
+    let home = Profile::new();
+    let mut a = app(&home.0);
+    let mut physical = Assets::<Image>::default();
+    let mut image = Image::default();
+    image.data = Some(vec![0; 1536 * 864 * 4]);
+    let texture = physical.add(image);
+    a.insert_resource(physical).insert_resource(Display {
+        texture: texture.clone(),
+        target: None,
+    });
+    a.add_systems(Update, compose.after(update));
+    {
+        let mut v = a.world_mut().resource_mut::<ArenaPlay>();
+        v.home = false;
+        v.options.reduced = true;
+        v.options.auto_aim = false;
+        v.run.resume_seeded(0, 0, 1, 55);
+        v.run.layout.cover.clear();
+        v.run.props.clear();
+        for e in &mut v.run.enemies {
+            e.x = 325.;
+            e.y = 159.;
+        }
+        (v.run.px, v.run.py) = (170., 100.);
+        v.run.gun_ids[1] = 144;
+        v.run.equip_hero(Inventory {
+            owned: 1 << 5,
+            worn: [Some(5), None],
+            tiers: [0, 0, 0, 0, 0, 5],
+        });
+    }
+    key(&mut a, KeyR);
+    assert_eq!(p(&a).run.threshold_flank(), Some((170., 100.)));
+    for _ in 0..10 {
+        key(&mut a, KeyS);
+    }
+    assert!(p(&a).run.py > 114.);
+    let images = a.world().resource::<Assets<Image>>();
+    let pix = images.get(&texture).unwrap().data.as_ref().unwrap();
+    assert!((95 * 4..105 * 4).any(|y| (165 * 4..175 * 4).any(|x| {
+        let j = (y * 1536 + x) * 4;
+        pix[j..j + 3] == [0xe9, 0xca, 0xeb]
+    })));
+    key(&mut a, ArrowRight);
+    key(&mut a, KeyJ);
+    let p = &p(&a).run;
+    let own = p.shots.iter().filter(|q| !q.hostile).collect::<Vec<_>>();
+    assert_eq!(own.len(), 2);
+    assert!(own.iter().any(|q| q.y == 100.) && own.iter().any(|q| q.y > 114.));
+    assert!(p.threshold_flank().is_none());
 }

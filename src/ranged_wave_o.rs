@@ -9,7 +9,7 @@ pub const LAST: usize = 149;
 pub fn milestone_model(depth: usize) -> Option<u16> {
     match depth {
         27 => Some(143),
-        43 => Some(148),
+        42 => Some(148),
         _ => None,
     }
 }
@@ -423,5 +423,288 @@ impl Run {
         p.motion = Motion::Normal;
         p.age = p.age.min(38);
         self.effect(at.0, at.1, 8., 13, 6);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        artifacts::Inventory,
+        delve::{Enemy, Input, Mode, Rect},
+    };
+    fn target(x: f32, y: f32) -> Enemy {
+        Enemy {
+            x,
+            y,
+            kind: 0,
+            hp: 80,
+            max_hp: 80,
+            windup: 500,
+            recovery: 0,
+            cooldown: 0,
+            lunge: 0,
+            marked: 0,
+            attack_dir: (0., 0.),
+        }
+    }
+    fn duel(id: u16) -> Run {
+        let mut r = Run::new();
+        r.mode = Mode::Fight;
+        r.gun_ids[0] = id;
+        r.layout.cover.clear();
+        r.props.clear();
+        r.enemies = vec![target(330., 163.)];
+        r.auto_aim = false;
+        (r.px, r.py) = (170., 100.);
+        r
+    }
+    fn artifact(i: usize) -> Inventory {
+        let mut tiers = [0; 6];
+        tiers[i] = 5;
+        Inventory {
+            owned: 1 << i,
+            worn: [Some(i), None],
+            tiers,
+        }
+    }
+    fn fire(r: &mut Run) {
+        r.step(Input {
+            ax: 1,
+            fire: true,
+            ..Default::default()
+        });
+    }
+    fn ticks(r: &mut Run, n: usize) {
+        for _ in 0..n {
+            r.step(Input::default());
+        }
+    }
+    fn wall(x: i32, y: i32, w: i32, h: i32) -> Rect {
+        Rect { x, y, w, h }
+    }
+    fn bullet(r: &mut Run, x: f32, y: f32, d: Pos) {
+        r.friendly(x, y, d, r.build.stats(), false, false, 0);
+        r.shots.last_mut().unwrap().hostile = true;
+    }
+    #[test]
+    fn coal_carries_the_remaining_real_grimoire_burn_between_actual_bodies() {
+        use crate::magic_catalog::{Effect, spell};
+        let id = (30..60u16)
+            .find(|&id| spell(id).is_some_and(|s| [s.primary, s.secondary].contains(&Effect::Burn)))
+            .unwrap();
+        let mut r = duel(142);
+        r.enemies = vec![target(201., 100.), target(251., 150.)];
+        r.auto_aim = true;
+        r.set_spellbook([Some(id), None, None, None, None]);
+        r.step(Input {
+            ax: 1,
+            spell: Some(0),
+            ..Default::default()
+        });
+        assert!(r.spell_cooldown[0] > 0);
+        r.enemies[1].y = 100.;
+        fire(&mut r);
+        ticks(&mut r, 8);
+        assert!(r.shots.iter().any(|q| q.motion == Motion::LiveCoal));
+        assert_eq!(r.magic.reserve_coal(0), None);
+        ticks(&mut r, 11);
+        assert!(r.magic.reserve_coal(1).is_some());
+        assert!(r.shots.iter().all(|q| q.motion != Motion::LiveCoal));
+    }
+    #[test]
+    fn sweep_reply_only_exists_after_real_equipped_artifact_clears_one_hostile() {
+        let mut r = duel(143);
+        r.equip_hero(artifact(1));
+        bullet(&mut r, 192., 110., (-1., 0.));
+        r.step(Input {
+            dx: 1,
+            dodge: true,
+            ..Default::default()
+        });
+        assert!(r.threshold_sweep().is_some());
+        assert!(r.shots.is_empty());
+        ticks(&mut r, 14);
+        let foot = r.dodge_footprints[1].unwrap();
+        fire(&mut r);
+        assert!(r.threshold_sweep().is_none());
+        assert_eq!(r.shots.len(), 2);
+        assert!(r.shots.iter().all(|p| p.origin == foot && p.vx == 0.));
+        assert!(r.shots[0].vy * r.shots[1].vy < 0.);
+        let mut r = duel(143);
+        r.equip_hero(artifact(1));
+        r.step(Input {
+            dx: 1,
+            dodge: true,
+            ..Default::default()
+        });
+        ticks(&mut r, 14);
+        assert!(r.threshold_sweep().is_none());
+        fire(&mut r);
+        assert_eq!(r.shots.len(), 1);
+    }
+    #[test]
+    fn genuine_switch_signature_relocates_its_one_echo_after_actual_steps() {
+        let mut r = duel(0);
+        r.gun_ids[1] = 144;
+        r.equip_hero(artifact(5));
+        r.step(Input {
+            weapon_shift: 1,
+            ..Default::default()
+        });
+        assert_eq!(r.threshold_flank(), Some((170., 100.)));
+        for _ in 0..10 {
+            r.step(Input {
+                dy: 1,
+                ..Default::default()
+            });
+        }
+        fire(&mut r);
+        assert_eq!(r.shots.len(), 2);
+        assert!(
+            r.shots
+                .iter()
+                .any(|p| p.subshot && p.origin == (170., 100.))
+        );
+        assert!(r.shots.iter().any(|p| !p.subshot && p.origin.1 > 110.));
+        assert!(r.threshold_flank().is_none());
+    }
+    #[test]
+    fn perimeter_moves_on_actual_outer_edge_then_turns_at_second_real_rim() {
+        let mut r = duel(145);
+        (r.px, r.py) = (325., 108.);
+        r.step(Input {
+            ax: 1,
+            ay: -1,
+            fire: true,
+            ..Default::default()
+        });
+        let armed = (0..25).any(|_| {
+            ticks(&mut r, 1);
+            r.shots.iter().any(|p| p.motion == Motion::PerimeterRunning)
+        });
+        assert!(armed);
+        let seen = (0..30).any(|_| {
+            ticks(&mut r, 1);
+            r.shots
+                .iter()
+                .any(|p| p.motion == Motion::Normal && p.vx < 0. && p.vy > 0.)
+        });
+        assert!(seen);
+        let mut r = duel(145);
+        r.layout.cover.push(wall(190, 86, 5, 31));
+        fire(&mut r);
+        ticks(&mut r, 16);
+        assert!(
+            r.shots.is_empty(),
+            "ordinary cover is not an outer navigation edge"
+        );
+    }
+    #[test]
+    fn choke_requires_real_two_walls_and_cancels_one_crossing_step() {
+        let mut r = duel(146);
+        r.enemies[0] = target(225., 100.);
+        r.enemies[0].windup = 0;
+        r.enemies[0].cooldown = 160;
+        r.layout.cover = vec![wall(204, 86, 35, 6), wall(204, 109, 35, 6)];
+        fire(&mut r);
+        ticks(&mut r, 8);
+        assert!(r.threshold_gate().is_some());
+        let seen = (0..25).any(|_| {
+            let old = r.enemies[0].x;
+            ticks(&mut r, 1);
+            r.threshold_gate().is_none() && (old - r.enemies[0].x).abs() < 0.01
+        });
+        assert!(
+            seen,
+            "one actual crossing step is returned to the previous position"
+        );
+        assert_eq!(r.enemies[0].hp, 80);
+        let mut r = duel(146);
+        r.layout.cover.push(wall(204, 86, 35, 6));
+        fire(&mut r);
+        ticks(&mut r, 10);
+        assert!(r.threshold_gate().is_none());
+    }
+    #[test]
+    fn marked_hostile_bolt_pays_only_at_its_real_cover_collision_and_pickup() {
+        let mut r = duel(147);
+        r.layout.cover.push(wall(174, 116, 25, 5));
+        r.stamina = 30.;
+        r.stamina_delay = 100;
+        fire(&mut r);
+        bullet(&mut r, 211., 79., (-0.6, 0.8));
+        let seen = (0..16).any(|_| {
+            ticks(&mut r, 1);
+            r.shots.iter().any(|p| p.motion == Motion::ThreatStamped)
+        });
+        assert!(seen);
+        assert!(r.threshold_prize().is_none());
+        ticks(&mut r, 8);
+        let at = r.threshold_prize().unwrap().at;
+        (r.px, r.py) = at;
+        ticks(&mut r, 1);
+        assert!(r.threshold_prize().is_none());
+        assert_eq!(r.stamina, 40.);
+        ticks(&mut r, 1);
+        assert_eq!(r.stamina, 40.);
+    }
+    #[test]
+    fn rear_low_phase_actual_boss_tell_routes_side_spokes_without_harming_boss() {
+        let base = || {
+            let mut r = duel(148);
+            r.enemies[0] = target(205., 100.);
+            r.enemies[0].kind = 4;
+            r.enemies[0].attack_dir = (1., 0.);
+            r
+        };
+        let mut r = base();
+        r.enemies[0].hp = 30;
+        fire(&mut r);
+        ticks(&mut r, 8);
+        assert_eq!(r.enemies[0].hp, 30);
+        assert_eq!(
+            r.shots
+                .iter()
+                .filter(|p| p.subshot && p.origin.0 > 205.)
+                .count(),
+            2
+        );
+        let mut r = base();
+        fire(&mut r);
+        ticks(&mut r, 8);
+        assert_eq!(r.enemies[0].hp, 79);
+        assert!(r.shots.iter().all(|p| !p.subshot));
+    }
+    #[test]
+    fn completed_real_cooldown_turns_an_existing_round_without_new_fire() {
+        let mut r = duel(149);
+        fire(&mut r);
+        ticks(&mut r, 34);
+        assert_eq!(r.shot_cd, 1);
+        assert!(
+            r.shots
+                .iter()
+                .any(|p| p.motion == Motion::ReloadTurn && p.vx > 0.)
+        );
+        r.step(Input {
+            ay: -1,
+            ..Default::default()
+        });
+        assert_eq!(r.shot_cd, 0);
+        assert_eq!(r.attack_count, 1);
+        assert!(
+            r.shots
+                .iter()
+                .any(|p| p.motion == Motion::Normal && p.vy < 0.)
+        );
+        let mut r = duel(149);
+        fire(&mut r);
+        ticks(&mut r, 35);
+        assert!(
+            r.shots
+                .iter()
+                .any(|p| p.motion == Motion::ReloadTurn && p.vx > 0.)
+        );
     }
 }

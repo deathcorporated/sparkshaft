@@ -1021,6 +1021,41 @@ fn hazard_tiles(c: &mut Canvas<'_>, r: &Run) {
 }
 
 fn arena_props(c: &mut Canvas<'_>, r: &Run) {
+    if let Some(q) = r.threshold_gate() {
+        let (x, y) = (q.at.0.round() as i32, q.at.1.round() as i32);
+        let n = (
+            (-q.dir.1 * 10.).round() as i32,
+            (q.dir.0 * 10.).round() as i32,
+        );
+        let d = ((q.dir.0 * 3.).round() as i32, (q.dir.1 * 3.).round() as i32);
+        for sign in [-1, 1] {
+            let at = (x + d.0 * sign, y + d.1 * sign);
+            c.line(
+                (at.0 - n.0, at.1 - n.1),
+                (at.0 + n.0, at.1 + n.1),
+                0xbef0d9,
+                true,
+            );
+        }
+    }
+    if let Some(q) = r.threshold_prize() {
+        let (x, y) = (q.at.0.round() as i32, q.at.1.round() as i32);
+        c.circle(x, y, 6, 0xe2d3f3, false);
+        c.r(x - 4, y - 1, 9, 3, 0xe2d3f3);
+        c.r(x - 1, y - 4, 3, 9, 0xe2d3f3);
+    }
+    if let Some((x, y)) = r.threshold_flank() {
+        let (x, y) = (x.round() as i32, y.round() as i32);
+        c.circle(x, y, 5, 0xe9caeb, true);
+        c.r(x - 1, y - 1, 3, 3, 0xe9caeb);
+    }
+    if r.threshold_sweep().is_some() {
+        let (x, y) = (r.px.round() as i32, r.py.round() as i32);
+        c.line((x - 7, y + 11), (x + 7, y + 11), 0xd6e8f2, false);
+        c.line((x - 7, y + 11), (x - 4, y + 14), 0xd6e8f2, false);
+        c.line((x + 7, y + 11), (x + 4, y + 14), 0xd6e8f2, false);
+    }
+
     for (cue, color, round) in [
         (r.commitment_frost(), 0xc4f5fa, true),
         (r.commitment_brake(), 0xf2ddae, false),

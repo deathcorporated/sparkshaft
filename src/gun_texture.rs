@@ -244,11 +244,19 @@ enum Form {
     StampedDie,
     SchoolLens,
     FatigueRails,
+    CoalTong,
+    SweepComb,
+    EchoSleeve,
+    RimRail,
+    ChokeRack,
+    EdgeClamp,
+    RearSpokes,
+    ReloadPointer,
 }
 
 #[derive(Clone, Copy)]
 struct Spec(Form, u32, u32, u32);
-const SPECS: [Spec; 142] = [
+const SPECS: [Spec; 150] = [
     Spec(Form::Relay, 0xae663a, 0xf2bb72, 0xf9df9e),
     Spec(Form::Fan, 0x885795, 0xd899ce, 0xfcb8dc),
     Spec(Form::Drill, 0x8e744e, 0xe0b778, 0xa9d9cf),
@@ -391,6 +399,14 @@ const SPECS: [Spec; 142] = [
     Spec(Form::StampedDie, 0x5d755f, 0x9ebda1, 0xdeedbc),
     Spec(Form::SchoolLens, 0x655e78, 0xa49bc5, 0xdfd2f1),
     Spec(Form::FatigueRails, 0x7a5c43, 0xbe9576, 0xffd09e),
+    Spec(Form::CoalTong, 0x80594e, 0xbe887a, 0xffb58e),
+    Spec(Form::SweepComb, 0x5b6d77, 0x97adbb, 0xd6e8f2),
+    Spec(Form::EchoSleeve, 0x6e5874, 0xac90bc, 0xe9caeb),
+    Spec(Form::RimRail, 0x765e4c, 0xb79a84, 0xf6dcb0),
+    Spec(Form::ChokeRack, 0x526d67, 0x8bb5ad, 0xbef0d9),
+    Spec(Form::EdgeClamp, 0x6c617b, 0xaa9bc7, 0xe2d3f3),
+    Spec(Form::RearSpokes, 0x755650, 0xbf8982, 0xfbbc9d),
+    Spec(Form::ReloadPointer, 0x53677e, 0x92a9c8, 0xc8dfff),
 ];
 
 #[path = "ranged_profile_refinement.rs"]
@@ -1483,6 +1499,65 @@ fn legacy_stamp(mut s: &mut Stamp, id: usize, tick: u32) {
             for x in [12, 16, 20] {
                 s.micro(x * Q, -17, 2, 6, glow);
             }
+        }
+        CoalTong => {
+            s.plate(5, -4, 14, 9, base, hi);
+            s.line(16, -2, 24, -7, 3, STEEL);
+            s.line(16, 2, 24, 7, 3, STEEL);
+            s.plate(24, -7, 5, 4, base, glow);
+            s.plate(24, 4, 5, 4, base, glow);
+            s.box_at(18, -1, 3, 3, glow);
+        }
+        SweepComb => {
+            s.plate(4, -3, 15, 7, base, hi);
+            s.plate(18, -7, 11, 4, STEEL, EDGE);
+            s.plate(18, 4, 11, 4, STEEL, EDGE);
+            for x in [19, 22, 25, 28] {
+                s.box_at(x, -3, 1, 7, glow);
+            }
+        }
+        EchoSleeve => {
+            s.plate(0, -4, 15, 8, base, hi);
+            s.plate(14, -6, 12, 13, STEEL, EDGE);
+            s.plate(18, -4, 11, 8, base, hi);
+            s.micro(18 * Q, -11, 7 * Q, 2, glow);
+            s.micro(15 * Q, 10, 8 * Q, 2, glow);
+        }
+        RimRail => {
+            s.plate(5, -3, 16, 6, base, hi);
+            s.plate(13, -9, 4, 14, STEEL, EDGE);
+            s.line(14, -7, 25, -7, 2, hi);
+            s.plate(24, -6, 5, 10, base, hi);
+            s.box_at(27, -4, 2, 5, glow);
+        }
+        ChokeRack => {
+            s.plate(8, -4, 19, 9, base, hi);
+            for x in [10, 16, 22] {
+                s.plate(x, -7, 3, 14, STEEL, EDGE);
+                s.box_at(x + 1, -4, 1, 9, glow);
+            }
+            s.plate(25, -3, 4, 7, base, hi);
+        }
+        EdgeClamp => {
+            s.plate(4, -3, 20, 8, base, hi);
+            s.line(20, -4, 27, -7, 3, STEEL);
+            s.line(20, 4, 27, 7, 3, STEEL);
+            s.plate(24, -6, 5, 12, base, hi);
+            s.box_at(27, -4, 2, 8, glow);
+        }
+        RearSpokes => {
+            s.plate(2, -3, 25, 6, base, hi);
+            s.spindle(12, -2, 6, STEEL, glow);
+            s.line(13, 2, 22, 8, 2, hi);
+            s.line(14, -4, 22, -8, 2, hi);
+            s.plate(24, -4, 5, 9, base, hi);
+        }
+        ReloadPointer => {
+            s.plate(6, -4, 14, 8, base, hi);
+            s.spindle(18, -1, 6, STEEL, glow);
+            s.plate(22, -4, 7, 8, base, hi);
+            s.line(18, -2, 19, -7, 1, glow);
+            s.box_at(25, 0, 3, 2, glow);
         }
         FatigueRails => {
             s.plate(3, -4, 15, 7, base, hi);
