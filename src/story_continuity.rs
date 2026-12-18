@@ -30,18 +30,18 @@ pub(super) fn reply(at: Recipient, state: Roster, progress: Progress) -> Option<
         (
             voice,
             "У СРЕДНЕГО РЫЧАГА МОЖНО ПЕРЕКЛЮЧИТЬ СВЕТ.",
-            "ПОД НИМ ВИДНЫ СХЕМА ИЛИ ВЕРСТАК.",
+            "ОН ПОДСВЕТИТ СХЕМУ ИЛИ ВЕРСТАК.",
         )
     } else if progress.echo_done {
         let voice = match (at, target) {
             (Recipient::Sonya, Recipient::Sonya) => "ТЕПЕРЬ ЛИНИЯ ОТВЕЧАЕТ ТОЛЬКО ОДИН РАЗ.",
-            (Recipient::Foma, Recipient::Sonya) => "СОНЯ ВЕРНУЛА СВЯЗЬ. СЛЫШУ ОДИН УДАР.",
+            (Recipient::Foma, Recipient::Sonya) => "СОНЯ У СХЕМЫ. СЛЫШУ ОДИН УДАР.",
             (Recipient::Foma, Recipient::Foma) => "ОДИН УДАР. ТЕПЕРЬ ВЕРЮ, ЧТО ОН НАШ.",
             (Recipient::Sonya, Recipient::Foma) => "ФОМА ПЕРЕДАЛ: ЛИШНЕГО ОТКЛИКА НЕТ.",
         };
         (
             voice,
-            "ФОРПОСТ: ТОТ ЖЕ ЗНАК У ВХОДА В ШАХТУ.",
+            "ФОРПОСТ: ТОТ ЖЕ ЗНАК У ВХОДА В КОМНАТУ.",
             "ИЩИ ПОСЛЕ БОЯ В ОДНОЙ ИЗ ПЕРВЫХ КОМНАТ.",
         )
     } else {
@@ -55,7 +55,7 @@ pub(super) fn reply(at: Recipient, state: Roster, progress: Progress) -> Option<
             Witness::Lamp => "ЖДИ ДВОЙНОГО ОТКЛИКА, КАК У ТОЙ ЛАМПЫ.",
             Witness::Print => "ПОСТ ИЗНУТРИ НЕ БЫЛ ПУСТ. ПРОВЕРЬ СВЯЗЬ.",
         };
-        (voice, "ПОСЛЕ БОЯ ИЩИ ЗНАК У ВХОДА В ШАХТУ.", detail)
+        (voice, "ПОСЛЕ БОЯ ИЩИ ЗНАК У ВХОДА В КОМНАТУ.", detail)
     };
     Some(Reply {
         title,

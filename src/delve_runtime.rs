@@ -3566,7 +3566,16 @@ fn compose(
                     let portrait = match page {
                         StoryPage::Foma => Some((Recipient::Foma, portraits::foma_act(p.story))),
                         StoryPage::RelayFoma => Some((Recipient::Foma, portraits::foma_relay(p.relay))),
-                        StoryPage::RosterTown(person) => Some((person, portraits::speaker(p.roster, person))),
+                        StoryPage::RosterTown(person) => {
+                            let expression = if p.story_exp.outpost_done {
+                                portraits::Expression::Relieved
+                            } else if matches!(p.roster, Roster::Warned(..)) {
+                                portraits::Expression::Working
+                            } else {
+                                portraits::speaker(p.roster, person)
+                            };
+                            Some((person, expression))
+                        }
                         _ => None,
                     };
                     if let Some((person, expression)) = portrait {
