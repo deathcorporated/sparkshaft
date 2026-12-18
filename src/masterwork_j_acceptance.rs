@@ -152,3 +152,39 @@ fn j_requires_four_real_three_mechanic_archive_wins_before_paid_work() {
     assert!(root.join(late::FILE).is_file());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn forty_new_recipe_identities_keep_the_sixteen_late_slots_unique() {
+    use sparkshaft::delve::{
+        masterwork_c, masterwork_d, masterwork_e, masterwork_f, supercraft_wave_a,
+        supercraft_wave_b,
+    };
+    let sizes = [
+        supercraft_wave_a::RECIPES.len(),
+        supercraft_wave_b::Id::ALL.len(),
+        masterwork_c::Id::ALL.len(),
+        masterwork_d::Id::ALL.len(),
+        masterwork_e::Id::ALL.len(),
+        masterwork_f::Id::ALL.len(),
+        late::SHEET_G.len(),
+        late::SHEET_H.len(),
+        late::SHEET_I.len(),
+        late::SHEET_J.len(),
+    ];
+    assert_eq!(sizes, [4; 10]);
+    assert_eq!(sizes.into_iter().sum::<usize>(), 40);
+    let ids = <late::Id as Catalog>::ALL;
+    assert_eq!(ids.len(), 16);
+    assert_eq!(
+        ids.iter()
+            .enumerate()
+            .filter(|(n, id)| id.code() as usize == *n && id.spec().4 as usize == 46 + *n)
+            .count(),
+        16
+    );
+    assert!(
+        ids.iter().all(
+            |id| sparkshaft::delve::guardian_programs::program(u16::from(id.spec().4)).is_some()
+        )
+    );
+}
