@@ -7,6 +7,8 @@ use sparkshaft::delve::melee::MeleeId;
 
 pub(super) const NAME: &str = "melee-kit-v1.txt";
 const EMPTY: usize = MeleeId::ALL.len();
+const TOOLS_PER_PAGE: usize = 8;
+const PAGES: usize = EMPTY.div_ceil(TOOLS_PER_PAGE);
 const PAPER: u32 = 0xf5dfb5;
 const BRASS: u32 = 0xd8985e;
 const FIELD: u32 = 0x263342;
@@ -17,6 +19,7 @@ pub(super) struct Depot {
     pub equipped: Option<MeleeId>,
     pub secondary: Option<MeleeId>,
     pub lane: usize,
+    pub page: usize,
     pub focus: Option<usize>,
     pub error: bool,
 }
@@ -38,7 +41,10 @@ fn encode(tools: [Option<MeleeId>; 2]) -> String {
 fn decode(raw: &str) -> Option<[Option<MeleeId>; 2]> {
     let line = raw.strip_suffix('\n')?;
     if let Some(old) = line.strip_prefix("m1:") {
-        return Some([parse_slot(old)?, None]);
+        let first = parse_slot(old)?;
+        return first
+            .is_none_or(|id| (id as usize) < TOOLS_PER_PAGE)
+            .then_some([first, None]);
     }
     let (first, second) = line.strip_prefix("m2:")?.split_once(':')?;
     let kit = [parse_slot(first)?, parse_slot(second)?];
@@ -86,13 +92,63 @@ impl Depot {
 fn cell(n: usize) -> (i32, i32) {
     (43 + (n as i32 % 3) * 101, 54 + (n as i32 / 3) * 31)
 }
-fn hit(x: i32, y: i32) -> Option<usize> {
-    (0..=EMPTY).find(|&n| {
-        let (u, v) = cell(n);
-        (u..u + 95).contains(&x) && (v..v + 26).contains(&y)
+fn page_item(page: usize, local: usize) -> Option<usize> {
+    if page >= PAGES {
+        return None;
+    }
+    if local == TOOLS_PER_PAGE {
+        return Some(EMPTY);
+    }
+    let n = page * TOOLS_PER_PAGE + local;
+    (local < TOOLS_PER_PAGE && n < EMPTY).then_some(n)
+}
+fn local_id(focus: usize) -> usize {
+    if focus == EMPTY {
+        TOOLS_PER_PAGE
+    } else {
+        focus % TOOLS_PER_PAGE
+    }
+}
+fn hit(page: usize, x: i32, y: i32) -> Option<usize> {
+    (0..=TOOLS_PER_PAGE).find_map(|local| {
+        let (u, v) = cell(local);
+        ((u..u + 95).contains(&x) && (v..v + 26).contains(&y))
+            .then(|| page_item(page, local))
+            .flatten()
     })
 }
+fn change_page(page: &mut usize, focus: usize, step: i8) -> usize {
+    let candidate = page
+        .saturating_add_signed(isize::from(step))
+        .min(PAGES.saturating_sub(1));
+    if *page == candidate {
+        return focus;
+    }
+    *page = candidate;
+    page_item(*page, local_id(focus)).unwrap_or(*page * TOOLS_PER_PAGE)
+}
 
+fn move_focus(page: &mut usize, focus: usize, direction: Direction) -> usize {
+    let local = local_id(focus);
+    let (x, y) = (local % 3, local / 3);
+    if direction == Direction::Right && x == 2 && *page + 1 < PAGES {
+        *page += 1;
+        return page_item(*page, y * 3).unwrap_or(*page * TOOLS_PER_PAGE);
+    }
+    if direction == Direction::Left && x == 0 && *page > 0 {
+        *page -= 1;
+        return page_item(*page, y * 3 + 2).unwrap_or(*page * TOOLS_PER_PAGE);
+    }
+    let next = match direction {
+        Direction::Left => y * 3 + (x + 2) % 3,
+        Direction::Right => y * 3 + (x + 1) % 3,
+        Direction::Up => (y + 2) % 3 * 3 + x,
+        Direction::Down => (y + 1) % 3 * 3 + x,
+    };
+    page_item(*page, next).unwrap_or(focus)
+}
+
+// Keep the old internal entry point for the original pair smoke.
 pub(super) fn controls(
     p: &mut ArenaPlay,
     toggle: bool,
@@ -102,6 +158,19 @@ pub(super) fn controls(
     switch_lane: bool,
     pointer: inventory_pointer::PointerFrame,
 ) -> bool {
+    controls_paged(p, toggle, cancel, enter, dir, switch_lane, 0, pointer)
+}
+
+pub(super) fn controls_paged(
+    p: &mut ArenaPlay,
+    toggle: bool,
+    cancel: bool,
+    enter: bool,
+    dir: Option<Direction>,
+    switch_lane: bool,
+    page_step: i8,
+    pointer: inventory_pointer::PointerFrame,
+) -> bool {
     if let Some(mut focus) = p.melee_depot.focus {
         if toggle || cancel {
             p.melee_depot.close();
@@ -109,24 +178,40 @@ pub(super) fn controls(
         }
         if switch_lane {
             p.melee_depot.lane = 1 - p.melee_depot.lane.min(1);
-            focus = p.melee_depot.kits()[p.melee_depot.lane].map_or(0, |tool| tool as usize);
+            if let Some(tool) = p.melee_depot.kits()[p.melee_depot.lane] {
+                focus = tool as usize;
+                p.melee_depot.page = focus / TOOLS_PER_PAGE;
+            } else {
+                focus = p.melee_depot.page * TOOLS_PER_PAGE;
+            }
         }
-        let picked = if pointer.pressed {
-            pointer.point.and_then(|(x, y)| hit(x, y))
+        let page_click = if pointer.pressed {
+            pointer
+                .point
+                .filter(|(_, y)| (163..177).contains(y))
+                .map_or(0, |(x, _)| {
+                    if (265..284).contains(&x) {
+                        -1
+                    } else if (323..342).contains(&x) {
+                        1
+                    } else {
+                        0
+                    }
+                })
         } else {
-            None
+            0
         };
-        if let Some(n) = picked {
+        let page_step = page_step.signum().saturating_add(page_click).signum();
+        if page_step != 0 {
+            focus = change_page(&mut p.melee_depot.page, focus, page_step);
+        } else if pointer.pressed
+            && let Some(n) = pointer
+                .point
+                .and_then(|(x, y)| hit(p.melee_depot.page, x, y))
+        {
             focus = n;
-        }
-        if let Some(direction) = dir {
-            let (x, y) = (focus % 3, focus / 3);
-            focus = match direction {
-                Direction::Left => y * 3 + (x + 2) % 3,
-                Direction::Right => y * 3 + (x + 1) % 3,
-                Direction::Up => (y + 2) % 3 * 3 + x,
-                Direction::Down => (y + 1) % 3 * 3 + x,
-            };
+        } else if let Some(direction) = dir {
+            focus = move_focus(&mut p.melee_depot.page, focus, direction);
         }
         p.melee_depot.focus = Some(focus);
         if enter {
@@ -157,7 +242,9 @@ pub(super) fn controls(
     }
     if toggle && p.story_page.is_none() && p.loadout_menu.is_none() && field_loadout::free_walk(p) {
         p.melee_depot.lane = 0;
-        p.melee_depot.focus = Some(p.melee_depot.equipped.map_or(0, |v| v as usize));
+        let choice = p.melee_depot.equipped.map_or(0, |v| v as usize);
+        p.melee_depot.page = choice / TOOLS_PER_PAGE;
+        p.melee_depot.focus = Some(choice);
         p.pulse = Input::default();
         p.home_pulse = TownKeys::default();
         p.lag = 0.;
@@ -212,8 +299,11 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
         ICE,
     );
     let kits = p.melee_depot.kits();
-    for n in 0..=EMPTY {
-        let (x, y) = cell(n);
+    for local in 0..=TOOLS_PER_PAGE {
+        let (x, y) = cell(local);
+        let Some(n) = page_item(p.melee_depot.page, local) else {
+            continue;
+        };
         let mark = MeleeId::ALL
             .get(n)
             .and_then(|tool| kits.iter().position(|v| *v == Some(*tool)));
@@ -271,7 +361,41 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
         );
         font::label(out, &info, 43, 166, 1, ICE);
     }
+    font::rect(out, 265, 163, 77, 14, 0x263e49);
+    font::label(
+        out,
+        "←",
+        271,
+        167,
+        1,
+        if p.melee_depot.page > 0 {
+            ICE
+        } else {
+            0xaeb8c3
+        },
+    );
+    font::label(
+        out,
+        &format!("{}/{}", p.melee_depot.page + 1, PAGES),
+        286,
+        167,
+        1,
+        PAPER,
+    );
+    font::label(
+        out,
+        "→",
+        329,
+        167,
+        1,
+        if p.melee_depot.page + 1 < PAGES {
+            ICE
+        } else {
+            0xaeb8c3
+        },
+    );
     font::label(out, "ENTER: ВЗЯТЬ / ESC: НАЗАД", 43, 178, 1, PAPER);
+    font::label(out, "PGUP/PGDN: ЛИСТ", 244, 178, 1, PAPER);
     font::label(
         out,
         &format!(
@@ -289,7 +413,104 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
 mod tests {
     use super::*;
     #[test]
-    fn loadout_codec_is_canonical_for_all_nine_slots() {
+    fn actual_bevy_rack_pages_equips_and_uses_new_tool_without_replacing_guns() {
+        use KeyCode::*;
+        use sparkshaft::delve_layout::Rect;
+        fn frame(app: &mut App, keys: impl IntoIterator<Item = KeyCode>) {
+            let mut input = ButtonInput::default();
+            for key in keys {
+                input.press(key);
+            }
+            app.insert_resource(input);
+            app.update();
+        }
+        let root = std::env::temp_dir().join(format!("spark-melee-b-rack-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let checkpoint_path = root.join("arena-checkpoint-v8.txt");
+        std::fs::write(&checkpoint_path, b"unchanged test sentinel").unwrap();
+        let mut p = load_play(&[], None).unwrap();
+        home(&mut p, None);
+        p.file = Some(checkpoint_path.clone());
+        let mut time = Time::<()>::default();
+        time.advance_by(Duration::from_secs_f32(1. / 60.));
+        let mut app = App::new();
+        app.insert_resource(p)
+            .insert_resource(time)
+            .add_systems(Update, update);
+        frame(&mut app, [KeyL]);
+        frame(&mut app, [PageDown]);
+        {
+            let play = app.world().resource::<ArenaPlay>();
+            assert_eq!(play.melee_depot.page, 1);
+            assert_eq!(play.melee_depot.focus, Some(8));
+            let mut frame = vec![0; 1536 * 864 * 4];
+            paint(&mut frame, play);
+            assert_ne!(frame[(90 * 4 * 1536 + 45 * 4) * 4 + 3], 0);
+            if let Some(dir) = std::env::var_os("SPARK_MELEE_B_TEST_FRAMES") {
+                std::fs::write(std::path::PathBuf::from(dir).join("rack-b.rgba"), frame).unwrap();
+            }
+        }
+        frame(&mut app, [Enter]);
+        frame(&mut app, [Tab]); // Existing remappable lane action.
+        frame(&mut app, [ArrowRight]);
+        frame(&mut app, [Enter]);
+        assert_eq!(
+            std::fs::read_to_string(root.join(NAME)).unwrap(),
+            "m2:8:9\n"
+        );
+        assert_eq!(
+            std::fs::read(&checkpoint_path).unwrap(),
+            b"unchanged test sentinel"
+        );
+        let reloaded = Depot::load(Some(&checkpoint_path));
+        assert_eq!(
+            reloaded.kits(),
+            [Some(MeleeId::GroundAnchor), Some(MeleeId::EaveSpear)]
+        );
+        frame(&mut app, [Escape]);
+        let guns = {
+            let mut p = app.world_mut().resource_mut::<ArenaPlay>();
+            p.run.resume_seeded(0, 0, 1, 7);
+            enter_run(&mut p, TownAction::New, false);
+            p.run.px = 180.0;
+            p.run.py = 125.0;
+            p.run.layout.cover = vec![Rect {
+                x: 201,
+                y: 106,
+                w: 9,
+                h: 38,
+            }];
+            p.run.gun_ids
+        };
+        frame(&mut app, [KeyY]);
+        assert_eq!(
+            app.world().resource::<ArenaPlay>().run.selected_melee(),
+            Some(MeleeId::GroundAnchor)
+        );
+        frame(&mut app, [ArrowRight, KeyJ]);
+        {
+            let p = app.world().resource::<ArenaPlay>();
+            let cue = p
+                .run
+                .melee_wave_b_cue()
+                .expect("Y→J creates actual anchored windup pose");
+            assert!(cue.ready);
+            assert_eq!(p.run.gun_ids, guns);
+            let mut frame = vec![0; 1536 * 864 * 4];
+            crate::delve_paint::paint(&mut frame, &p.run);
+            if let Some(dir) = std::env::var_os("SPARK_MELEE_B_TEST_FRAMES") {
+                std::fs::write(std::path::PathBuf::from(dir).join("cue-b.rgba"), frame).unwrap();
+            }
+        }
+        frame(&mut app, [Tab]);
+        assert_eq!(
+            app.world().resource::<ArenaPlay>().run.selected_melee(),
+            Some(MeleeId::EaveSpear)
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn loadout_codec_is_canonical_for_all_items() {
         for picked in MeleeId::ALL.into_iter().map(Some).chain([None]) {
             assert_eq!(decode(&encode([picked, None])), Some([picked, None]));
         }
@@ -312,10 +533,20 @@ mod tests {
     }
     #[test]
     fn one_cell_hit_at_each_center_and_none_in_gaps() {
-        for i in 0..=EMPTY {
-            let (x, y) = cell(i);
-            assert_eq!(hit(x + 44, y + 11), Some(i));
-            assert_eq!(hit(x + 98, y + 11), None);
+        for page in 0..PAGES {
+            for i in 0..=TOOLS_PER_PAGE {
+                let (x, y) = cell(i);
+                assert_eq!(hit(page, x + 44, y + 11), page_item(page, i));
+                assert_eq!(hit(page, x + 98, y + 11), None);
+            }
         }
+        let mut page = 0;
+        assert_eq!(
+            move_focus(&mut page, 2, Direction::Right),
+            MeleeId::GroundAnchor as usize
+        );
+        assert_eq!(page, 1);
+        assert_eq!(move_focus(&mut page, 8, Direction::Left), 2);
+        assert_eq!(page, 0);
     }
 }

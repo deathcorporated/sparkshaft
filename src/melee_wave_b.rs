@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Wave B geometry. Scoped to the original melee simulation's confirmed windows.
 use super::*;
+use crate::synergy::EventKind;
 use MeleeId::*;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -111,6 +112,20 @@ pub(super) fn cue(r: &Run, s: &Swing) -> Option<WaveCue> {
     })
 }
 
+fn impact(r: &mut Run, s: &Swing, n: usize, damage: i16, event: EventKind, mark: bool) {
+    let before = r.enemies[n].hp;
+    r.damage(n, damage);
+    if r.enemies[n].hp >= before || r.enemies[n].hp <= 0 {
+        return;
+    }
+    if mark {
+        r.enemies[n].marked = r.enemies[n].marked.max(65);
+    }
+    if let Some(stamp) = s.pair {
+        r.pair_event(stamp, event, Some(n));
+    }
+}
+
 pub(super) fn active(r: &mut Run, s: &mut Swing, elapsed: u8) -> bool {
     let Some(shape) = cue(r, s) else {
         return false;
@@ -155,6 +170,7 @@ pub(super) fn active(r: &mut Run, s: &mut Swing, elapsed: u8) -> bool {
                 bolt.pierce = 0;
                 bolt.ghost = false;
                 bolt.subshot = true;
+                bolt.pair = None; // reflected damage is not a second primary pair hit
                 bolt.stats = Some(Build::default().stats());
                 bolt.motion = Motion::Normal;
                 bolt.damage = 2;
@@ -163,13 +179,18 @@ pub(super) fn active(r: &mut Run, s: &mut Swing, elapsed: u8) -> bool {
                 break;
             }
         }
+        if s.took_target
+            && let Some(stamp) = s.pair
+        {
+            r.pair_event(stamp, EventKind::Parried, None);
+        }
         return true;
     }
-    let impact = match s.id {
+    let impact_now = match s.id {
         EchoAnvil => elapsed == 7,
         _ => elapsed == 0,
     };
-    if !impact {
+    if !impact_now {
         return true;
     }
     if matches!(s.id, GroundAnchor | RetreatStake | EchoAnvil) {
@@ -218,12 +239,7 @@ pub(super) fn active(r: &mut Run, s: &mut Swing, elapsed: u8) -> bool {
             return true;
         };
         for n in [a, b] {
-            let before = r.enemies[n].hp;
-            r.damage(n, 2);
-            let e = &mut r.enemies[n];
-            if e.hp < before && e.hp > 0 {
-                e.marked = e.marked.max(65);
-            }
+            impact(r, s, n, 2, EventKind::LinkHit, true);
         }
         return true;
     }
@@ -232,7 +248,7 @@ pub(super) fn active(r: &mut Run, s: &mut Swing, elapsed: u8) -> bool {
         for (n, _) in hits {
             let e = &mut r.enemies[n];
             if guardian(e.kind) {
-                r.damage(n, 2);
+                impact(r, s, n, 2, EventKind::Hit, false);
                 continue;
             }
             let before = (e.x, e.y);
@@ -250,7 +266,7 @@ pub(super) fn active(r: &mut Run, s: &mut Swing, elapsed: u8) -> bool {
             }
             if dist2(e.x - before.0, e.y - before.1) >= 4. {
                 e.recovery = e.recovery.max(13);
-                r.damage(n, 3);
+                impact(r, s, n, 3, EventKind::Pushed, false);
             }
         }
         return true;
@@ -262,7 +278,12 @@ pub(super) fn active(r: &mut Run, s: &mut Swing, elapsed: u8) -> bool {
             RetreatStake | EchoAnvil => 3,
             _ => 0,
         };
-        r.damage(n, dmg);
+        let event = match s.id {
+            GroundAnchor | EaveSpear => EventKind::LinkHit,
+            RetreatStake | EchoAnvil | RatchetLoop => EventKind::TempoHit,
+            _ => EventKind::Hit,
+        };
+        impact(r, s, n, dmg, event, false);
     }
     true
 }
@@ -296,26 +317,26 @@ mod tests {
         r.py = 125.;
         r.aim = (1., 0.);
         r.aim_manual = (1., 0.);
+        r.auto_aim = false;
         r
     }
     fn start(r: &mut Run, id: MeleeId) {
-        assert!(r.melee_frame(
-            Some(id),
-            Input {
-                fire: true,
-                ..Input::default()
-            }
-        ));
+        r.melee_loadout = Some(id);
+        r.melee_active = true;
+        r.step(Input {
+            fire: true,
+            ax: 1,
+            ..Input::default()
+        });
+        assert_eq!(r.selected_melee(), Some(id));
     }
     fn tick(r: &mut Run, id: MeleeId, dx: i8, dy: i8) {
-        // Same input-routing contract as production: all movement uses
-        // Run::step; J is consumed by the weapon adapter, never a gun shot.
+        assert_eq!(r.selected_melee(), Some(id));
         r.step(Input {
             dx,
             dy,
             ..Input::default()
         });
-        r.melee_frame(Some(id), Input::default());
     }
     fn charge(r: &mut Run, id: MeleeId, n: usize) {
         for _ in 0..n {
@@ -324,6 +345,50 @@ mod tests {
     }
     fn ptr(x: i32, y: i32, w: i32, h: i32) -> Rect {
         Rect { x, y, w, h }
+    }
+
+    #[test]
+    fn new_pair_traits_open_only_on_a_real_parry_and_finish_with_real_volley() {
+        use super::super::weapon_profiles::WeaponUnit;
+        use crate::synergy::Effect;
+        let mut r = room();
+        r.enemies.push(foe(216., 125.));
+        r.enemies[1].windup = 200;
+        r.enemies[1].recovery = 0;
+        r.melee_loadout = Some(MirrorStamp);
+        r.set_pair_unlocked(true);
+        r.select_weapon_pair([WeaponUnit::Melee(MirrorStamp), WeaponUnit::Ranged(1)])
+            .unwrap();
+        start(&mut r, MirrorStamp);
+        charge(&mut r, MirrorStamp, 4);
+        assert!(r.weapon_pair_pending().is_none());
+        r.friendly(199., 125., (-1., 0.), r.build.stats(), false, false, 0);
+        r.shots.last_mut().unwrap().hostile = true;
+        tick(&mut r, MirrorStamp, 0, 0);
+        assert!(
+            r.weapon_pair_pending().is_some(),
+            "actual mirror contact must open parry rule"
+        );
+        r.step(Input {
+            melee_toggle: true,
+            ..Input::default()
+        });
+        r.step(Input {
+            weapon_shift: 1,
+            ..Input::default()
+        });
+        r.step(Input {
+            fire: true,
+            ax: 1,
+            ..Input::default()
+        });
+        for _ in 0..15 {
+            r.step(Input::default());
+        }
+        assert_eq!(
+            r.weapon_pair_receipt().map(|r| r.proc.effect),
+            Some(Effect::Stagger { ticks: 10 })
+        );
     }
 
     #[test]

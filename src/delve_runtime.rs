@@ -2044,13 +2044,14 @@ fn update(
     p.run.show_target = p.options.target_marker;
     p.run.ui_hints = p.options.hints;
     if p.home
-        && melee_depot::controls(
+        && melee_depot::controls_paged(
             &mut p,
             tap(Bind::TownArmory),
             keys.just_pressed(Escape),
             enter,
             menu_dir,
             tap(Bind::RackSlot),
+            i8::from(keys.just_pressed(PageDown)) - i8::from(keys.just_pressed(PageUp)),
             pointer,
         )
     {

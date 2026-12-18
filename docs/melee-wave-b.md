@@ -14,3 +14,17 @@ Suggested attainable unlocks without affecting existing first-page play: grant A
 - Ratchet: step laterally during the windup; the release cuts back across the movement, not toward an arbitrary auto-target.
 
 Continue calling Run::melee_frame once per Fight frame with ordinary walking and aim from the real controller. Render via melee_paint::draw; Wave B does not use the original generic arc. For a Wave B pose, obtain Run::melee_wave_b_cue and call melee_paint::wave_b_cue using the phase of Run::melee.pose. A dimmed outline means the location or movement condition has not yet been met; the active outline stays fixed. Rendering uses no timing-critical flashes, and tests use real movement and projectile updates with the shared melee controller. Bevy and the actual rack unlock still need product integration checks.
+
+Open the town rack with **L** (or the configured binding). **PgUp/PgDn**,
+clicks on the page arrows, or horizontal movement past a rack edge switch
+pages. The last cell clears the selected slot on either page. Switch slots
+with the existing configurable **Tab** action and commit with **Enter**.
+In the mine, **Y** toggles melee and the existing weapon-cycle action
+switches between equipped melee tools. Original wire IDs remain 0–7;
+the new IDs are 8–15.
+
+Fitted pairs use the actual resolved events, not just tool names: the
+mirror parries one genuine incoming bolt; the counterlever opens a push
+window only after measurable target displacement; anchor/eave/vice hits
+are Link tools; stake/anvil/ratchet resolve a committed Tempo hit.
+The reflected shot is not another primary pair trigger.
