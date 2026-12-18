@@ -48,9 +48,9 @@ fn key(a: &mut App, k: KeyCode) {
     a.update();
 }
 #[test]
-fn seventy_two_added_models_fabricate_via_real_seeded_workbench_keyboard() {
-    assert_eq!(GUNS.len(), 110);
-    for id in 38..110 {
+fn eighty_added_models_fabricate_via_real_seeded_workbench_keyboard() {
+    assert_eq!(GUNS.len(), 118);
+    for id in 38..118 {
         let home = Profile::new();
         let mut a = app(&home.0);
         {
@@ -90,8 +90,8 @@ fn seventy_two_added_models_fabricate_via_real_seeded_workbench_keyboard() {
     }
 }
 #[test]
-fn seventy_two_added_models_are_real_seeded_case_loot_and_are_saved() {
-    for id in 38u16..110 {
+fn eighty_added_models_are_real_seeded_case_loot_and_are_saved() {
+    for id in 38u16..118 {
         let home = Profile::new();
         let mut a = app(&home.0);
         {
@@ -290,7 +290,7 @@ fn production_composer_renders_reduced_motion_brace_and_then_the_live_pair_modal
 }
 
 #[test]
-fn twenty_specialty_rewards_use_physical_fixed_depth_refills_through_update() {
+fn twenty_two_specialty_rewards_use_physical_fixed_depth_refills_through_update() {
     use sparkshaft::delve::ranged_wave_c::TRAINING_DEPTHS;
     let schedule = TRAINING_DEPTHS
         .into_iter()
@@ -309,6 +309,8 @@ fn twenty_specialty_rewards_use_physical_fixed_depth_refills_through_update() {
             (40, 100),
             (13, 102),
             (41, 108),
+            (15, 110),
+            (44, 116),
         ]);
     for (depth, expected) in schedule {
         let home = Profile::new();
@@ -316,7 +318,14 @@ fn twenty_specialty_rewards_use_physical_fixed_depth_refills_through_update() {
         {
             let mut p = a.world_mut().resource_mut::<ArenaPlay>();
             p.home = false;
-            p.run.resume_seeded(depth - 1, 0, 1, 311);
+            assert!(
+                (311..511).any(|seed| {
+                    p.run.resume_seeded(depth - 1, 0, 1, seed);
+                    (p.run.mode == Mode::Fight && p.run.special_room == 0)
+                        || (p.run.mode == Mode::Fork && p.run.forge_available())
+                }),
+                "no room with physical refill at depth {depth}"
+            );
             p.run.enemies.clear();
         }
         key(&mut a, KeyU); // actual update advances the already cleared chamber
@@ -744,4 +753,63 @@ fn pivot_cock_shows_ready_marker_at_native_reduced_resolution_then_turns() {
     assert_eq!(p(&a).run.attack_count, 1);
     assert!(p(&a).run.pressure_pivot().is_none());
     assert!(p(&a).run.shots.iter().any(|s| !s.hostile && s.vy < 0.));
+}
+
+#[test]
+fn native_running_vent_shows_lift_and_real_interact_plus_direction_consumes_it() {
+    let home = Profile::new();
+    let mut a = app(&home.0);
+    let mut assets = Assets::<Image>::default();
+    let mut image = Image::default();
+    image.data = Some(vec![0; 1536 * 864 * 4]);
+    let texture = assets.add(image);
+    a.insert_resource(assets).insert_resource(Display {
+        texture: texture.clone(),
+        target: None,
+    });
+    a.add_systems(Update, compose.after(update));
+    {
+        let mut v = a.world_mut().resource_mut::<ArenaPlay>();
+        v.home = false;
+        v.options.reduced = true;
+        v.options.auto_aim = false;
+        v.run.resume_seeded(0, 0, 1, 55);
+        v.run.layout.cover.clear();
+        v.run.props = vec![sparkshaft::delve::Prop {
+            x: 204.,
+            y: 100.,
+            kind: 2,
+            fuse: 96,
+            spent: false,
+        }];
+        for e in &mut v.run.enemies {
+            e.x = 320.;
+            e.y = 154.;
+        }
+        (v.run.px, v.run.py) = (170., 100.);
+        v.run.gun_ids[0] = 110;
+    }
+    key(&mut a, ArrowRight);
+    key(&mut a, KeyJ);
+    for _ in 0..10 {
+        key(&mut a, KeyD);
+    }
+    assert!(p(&a).run.kinetic_lift().is_some());
+    let images = a.world().resource::<Assets<Image>>();
+    let buf = images.get(&texture).unwrap().data.as_ref().unwrap();
+    assert!((90 * 4..110 * 4).any(|py| (210 * 4..217 * 4).any(|px| {
+        let j = (py * 1536 + px) * 4;
+        buf[j..j + 3] == [0xbc, 0xf6, 0xe9]
+    })));
+    let mut keys = ButtonInput::default();
+    keys.press(KeyF);
+    keys.press(KeyS);
+    a.world_mut().insert_resource(keys);
+    a.world_mut()
+        .resource_mut::<Time>()
+        .advance_by(Duration::from_micros(16667));
+    a.update();
+    let run = &p(&a).run;
+    assert!(run.props[0].spent && run.kinetic_lift().is_none());
+    assert!(run.py > 115.);
 }

@@ -845,6 +845,14 @@ fn arsenal(c: &mut Canvas<'_>, h: &Town) {
             RewindBolt | Rewound => 0xccecfb,
             TurnCock => 0xffbaaa,
             ConvertBolt | Converted => 0xdcc1f3,
+            VentLift => 0xbcf6e9,
+            RollingCart => 0xf5d19f,
+            BootTrace => 0xe7d0f5,
+            SiblingLeft | SiblingRight => 0xf6b3a5,
+            BorrowLining => 0xe1f3b8,
+            ParallelRail => 0xc8e2f2,
+            BackDrive => 0xfcc994,
+            EnemyPincers => 0xd1c5ef,
         };
         let x = 237 + i32::from(ray.delay).min(24) * 4;
         let y = 154 + (ray.angle * 5.0).round().clamp(-4., 4.) as i32;

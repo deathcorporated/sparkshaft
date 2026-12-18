@@ -178,7 +178,11 @@ impl Run {
             return false;
         }
         let current = self.props[n];
-        if current.spent || current.fuse == 0 || current.fuse > VENT_ACTIVE {
+        if (current.x, current.y) != m.at
+            || current.spent
+            || current.fuse == 0
+            || current.fuse > VENT_ACTIVE
+        {
             return false;
         }
         if i.dy == 0 || self.dodge > 0 {
@@ -481,5 +485,232 @@ impl Run {
                 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::delve::{Enemy, Mode, Prop, Rect};
+    fn foe(x: f32, y: f32) -> Enemy {
+        Enemy {
+            x,
+            y,
+            kind: 0,
+            hp: 80,
+            max_hp: 80,
+            windup: 500,
+            recovery: 0,
+            cooldown: 0,
+            lunge: 0,
+            marked: 0,
+            attack_dir: (0., 0.),
+        }
+    }
+    fn duel(id: u16) -> Run {
+        let mut r = Run::new();
+        r.mode = Mode::Fight;
+        r.gun_ids[0] = id;
+        r.layout.cover.clear();
+        r.props.clear();
+        r.enemies = vec![foe(330., 160.)];
+        r.auto_aim = false;
+        (r.px, r.py) = (170., 100.);
+        r.trail = [(170., 100.); 4];
+        r
+    }
+    fn fire(r: &mut Run) {
+        r.step(Input {
+            fire: true,
+            ax: 1,
+            ..Default::default()
+        });
+    }
+    fn ticks(r: &mut Run, n: usize) {
+        for _ in 0..n {
+            r.step(Input::default());
+        }
+    }
+    fn rect(x: i32, y: i32, w: i32, h: i32) -> Rect {
+        Rect { x, y, w, h }
+    }
+    fn bullet(r: &mut Run, x: f32, y: f32, d: Pos) {
+        r.friendly(x, y, d, r.build.stats(), false, false, 0);
+        r.shots.last_mut().unwrap().hostile = true;
+    }
+    #[test]
+    fn vent_lift_needs_real_running_vent_intent_and_spends_that_fixture() {
+        let mut r = duel(110);
+        r.props = vec![Prop {
+            x: 204.,
+            y: 100.,
+            kind: VENT,
+            fuse: 95,
+            spent: false,
+        }];
+        fire(&mut r);
+        ticks(&mut r, 7);
+        assert!(r.kinetic_lift().is_some());
+        for _ in 0..10 {
+            r.step(Input {
+                dx: 1,
+                ..Default::default()
+            });
+        }
+        r.step(Input {
+            forge: true,
+            ..Default::default()
+        });
+        assert!(!r.props[0].spent);
+        assert!(r.kinetic_lift().is_some());
+        r.step(Input {
+            forge: true,
+            dy: 1,
+            ..Default::default()
+        });
+        assert!(r.py > 116.);
+        assert!(r.props[0].spent);
+        assert!(r.kinetic_lift().is_none());
+        assert_eq!(r.dodge, 0);
+        assert_eq!(r.invuln, 0);
+    }
+    #[test]
+    fn cart_pushes_a_real_enemy_along_floor_until_solid_cover() {
+        let mut r = duel(111);
+        r.layout.cover.push(rect(256, 88, 6, 24));
+        r.enemies[0] = foe(225., 100.);
+        fire(&mut r);
+        ticks(&mut r, 12);
+        assert!(r.kinetic_cart().is_some());
+        ticks(&mut r, 20);
+        assert!(r.kinetic_cart().is_none());
+        assert!(r.enemies[0].x > 228. && r.enemies[0].x < 250.);
+        assert_eq!(r.enemies[0].hp, 80);
+    }
+    #[test]
+    fn trace_replays_completed_footsteps_before_releasing_original_aim() {
+        let mut r = duel(112);
+        for _ in 0..4 {
+            r.step(Input {
+                dx: 1,
+                ..Default::default()
+            });
+        }
+        r.step(Input {
+            dy: -1,
+            ax: 1,
+            fire: true,
+            ..Default::default()
+        });
+        let head = r.shots[0].origin;
+        assert!(r.shots[0].y > head.1 + 0.8 && r.shots[0].motion == Motion::BootTrace);
+        ticks(&mut r, 2);
+        assert!(r.shots[0].x < head.0 - 1.);
+        ticks(&mut r, 5);
+        assert!(r.shots[0].motion == Motion::Normal && r.shots[0].vx > 0.);
+        let mut stand = duel(112);
+        fire(&mut stand);
+        assert!(stand.shots[0].motion == Motion::Normal && stand.shots[0].vx > 0.);
+    }
+    #[test]
+    fn first_sibling_wall_contact_turns_surviving_ray_without_new_ammo() {
+        let mut r = duel(113);
+        r.layout.cover.push(rect(199, 83, 7, 12));
+        fire(&mut r);
+        ticks(&mut r, 12);
+        assert_eq!(r.shots.len(), 1);
+        assert_eq!(r.shots[0].motion, Motion::Normal);
+        assert!(r.shots[0].heading.1 > 0.5);
+        let mut r = duel(113);
+        fire(&mut r);
+        ticks(&mut r, 12);
+        assert_eq!(r.shots.len(), 2);
+        assert!(r.shots.iter().all(|p| p.heading.1.abs() < 0.4));
+    }
+    #[test]
+    fn first_borrowed_ray_uses_actual_previous_relic_and_leaves_both_loadouts_unchanged() {
+        let mut r = duel(4);
+        r.gun_ids[1] = 114;
+        r.fusion.slots[0].as_mut().unwrap().relics = 2;
+        r.step(Input {
+            weapon_shift: 1,
+            ..Default::default()
+        });
+        assert_eq!(r.active_gun_id(), 114);
+        assert_eq!(r.kinetic_lining(), Some(2));
+        fire(&mut r);
+        assert!(r.shots[0].stats.is_some_and(|s| s.mark && s.chain));
+        assert!(r.kinetic_lining().is_none());
+        assert_eq!(r.fusion.slots[0].unwrap().relics, 2);
+        assert_eq!(r.fusion.slots[1].unwrap().relics, 0);
+        r.shot_cd = 0;
+        fire(&mut r);
+        assert!(r.shots[1].stats.is_some_and(|s| !s.mark && !s.chain));
+    }
+    #[test]
+    fn steady_parallel_rays_have_real_separate_origins_and_obey_cover() {
+        let mut r = duel(115);
+        ticks(&mut r, 17);
+        assert!(r.kinetic_steady());
+        fire(&mut r);
+        assert_eq!(r.shots.len(), 2);
+        assert_eq!(r.shots[0].heading, r.shots[1].heading);
+        assert_eq!((r.shots[0].origin.1, r.shots[1].origin.1), (89., 111.));
+        let mut r = duel(115);
+        r.layout.cover.push(rect(167, 88, 7, 6));
+        ticks(&mut r, 17);
+        fire(&mut r);
+        assert_eq!(r.shots.len(), 1);
+        assert_eq!(r.shots[0].origin.1, 111.);
+        let mut r = duel(115);
+        ticks(&mut r, 17);
+        r.step(Input {
+            dy: 1,
+            ax: 1,
+            fire: true,
+            ..Default::default()
+        });
+        assert_eq!(r.shots.len(), 1);
+        assert_eq!(r.shots[0].origin.1, r.py);
+    }
+    #[test]
+    fn backdrive_advances_only_during_actual_opposite_motion() {
+        let mut r = duel(116);
+        fire(&mut r);
+        ticks(&mut r, 5);
+        let x = r.shots[0].x;
+        assert_eq!(x, 170.);
+        r.step(Input {
+            dx: 1,
+            ..Default::default()
+        });
+        assert_eq!(r.shots[0].x, x);
+        r.step(Input {
+            dx: -1,
+            ..Default::default()
+        });
+        let moved = r.shots[0].x;
+        assert!(moved > x + 3.);
+        ticks(&mut r, 2);
+        assert_eq!(r.shots[0].x, moved);
+    }
+    #[test]
+    fn two_distinct_incoming_trajectories_unlock_exactly_two_fixed_spokes() {
+        let mut r = duel(117);
+        fire(&mut r);
+        bullet(&mut r, 208., 100., (-1., 0.));
+        ticks(&mut r, 4);
+        assert!(r.kinetic_crossed().is_some());
+        assert!(r.shots.iter().any(|p| p.motion == Motion::EnemyPincers));
+        bullet(&mut r, 224., 101., (-1., 0.));
+        ticks(&mut r, 5);
+        let real = r.shots.iter().filter(|p| !p.hostile).collect::<Vec<_>>();
+        assert_eq!(real.len(), 2);
+        assert!(
+            real.iter()
+                .all(|p| p.motion == Motion::Normal && p.subshot && p.pair.is_none())
+        );
+        assert!(real[0].vy * real[1].vy < 0.);
+        assert!(r.kinetic_crossed().is_none());
     }
 }

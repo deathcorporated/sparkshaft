@@ -1030,6 +1030,39 @@ fn hazard_tiles(c: &mut Canvas<'_>, r: &Run) {
 }
 
 fn arena_props(c: &mut Canvas<'_>, r: &Run) {
+    if let Some(q) = r.kinetic_lift() {
+        let (x, y) = (q.at.0.round() as i32, q.at.1.round() as i32);
+        c.line((x + 9, y - 9), (x + 9, y + 9), 0xbcf6e9, false);
+        for d in [-1, 1] {
+            c.line((x + 6, y + d * 6), (x + 9, y + d * 10), 0xbcf6e9, false);
+            c.line((x + 12, y + d * 6), (x + 9, y + d * 10), 0xbcf6e9, false);
+        }
+    }
+    if let Some(q) = r.kinetic_cart() {
+        let (x, y) = (q.at.0.round() as i32, q.at.1.round() as i32);
+        c.plate(x - 7, y - 4, 14, 8, 0x725a46);
+        c.line((x - 5, y - 2), (x + 5, y - 2), 0xf5d19f, false);
+        c.r(x - 5, y + 3, 3, 2, 0x302941);
+        c.r(x + 3, y + 3, 3, 2, 0x302941);
+    }
+    if let Some(at) = r.kinetic_crossed() {
+        let (x, y) = (at.0.round() as i32, at.1.round() as i32);
+        c.line((x - 5, y - 5), (x - 2, y - 2), 0xd1c5ef, false);
+        c.line((x + 5, y - 5), (x + 2, y - 2), 0xd1c5ef, false);
+        c.line((x - 5, y + 5), (x - 2, y + 2), 0xd1c5ef, false);
+        c.line((x + 5, y + 5), (x + 2, y + 2), 0xd1c5ef, false);
+    }
+    if r.kinetic_steady() || r.kinetic_lining().is_some() {
+        let (x, y) = (r.px.round() as i32, r.py.round() as i32);
+        let col = if r.kinetic_steady() {
+            0xc8e2f2
+        } else {
+            0xe1f3b8
+        };
+        c.r(x - 6, y + 11, 4, 2, col);
+        c.r(x + 3, y + 11, 4, 2, col);
+    }
+
     if let Some(p) = r.pressure_pad() {
         let (x, y) = (p.at.0.round() as i32, p.at.1.round() as i32);
         let along = (

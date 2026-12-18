@@ -110,6 +110,14 @@ fn motion_name(motion: Motion) -> &'static str {
         Motion::RewindBolt | Motion::Rewound => "НАЗАД ПО СЛЕДУ",
         Motion::TurnCock => "ПОВЕРНИ В ОКНЕ",
         Motion::ConvertBolt | Motion::Converted => "СМЕНА СТОРОНЫ",
+        Motion::VentLift => "ПОДХВАТ ВОЗДУХОМ",
+        Motion::RollingCart => "КАТУЧАЯ ПЛИТА",
+        Motion::BootTrace => "НАЗАД ПО ШАГАМ",
+        Motion::SiblingLeft | Motion::SiblingRight => "ПАРА ВЕТВЕЙ",
+        Motion::BorrowLining => "ВКЛАДЫШ СМЕНЫ",
+        Motion::ParallelRail => "СТОЙКА ПАРАЛЛЕЛЕЙ",
+        Motion::BackDrive => "ПОЛЁТ ПРИ ОТХОДЕ",
+        Motion::EnemyPincers => "ДВА ПЕРЕСЕЧЕНИЯ",
     }
 }
 

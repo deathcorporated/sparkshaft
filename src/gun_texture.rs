@@ -209,11 +209,19 @@ enum Form {
     RewindClock,
     PivotLatch,
     DefectorLens,
+    VentedWinch,
+    CartRoller,
+    BootSpur,
+    HalfSpindle,
+    LiningChamber,
+    OffsetRails,
+    BackCrank,
+    OpposedJaws,
 }
 
 #[derive(Clone, Copy)]
 struct Spec(Form, u32, u32, u32);
-const SPECS: [Spec; 110] = [
+const SPECS: [Spec; 118] = [
     Spec(Form::Relay, 0xae663a, 0xf2bb72, 0xf9df9e),
     Spec(Form::Fan, 0x885795, 0xd899ce, 0xfcb8dc),
     Spec(Form::Drill, 0x8e744e, 0xe0b778, 0xa9d9cf),
@@ -324,6 +332,14 @@ const SPECS: [Spec; 110] = [
     Spec(Form::RewindClock, 0x48647e, 0x86a8c1, 0xccecfb),
     Spec(Form::PivotLatch, 0x785754, 0xbd8a85, 0xffbaaa),
     Spec(Form::DefectorLens, 0x5d6276, 0x969dc9, 0xdcc1f3),
+    Spec(Form::VentedWinch, 0x4e6f71, 0x81b3b6, 0xbcf6e9),
+    Spec(Form::CartRoller, 0x725a46, 0xbc987a, 0xf5d19f),
+    Spec(Form::BootSpur, 0x665976, 0xa396c4, 0xe7d0f5),
+    Spec(Form::HalfSpindle, 0x715553, 0xba8580, 0xf6b3a5),
+    Spec(Form::LiningChamber, 0x5f765b, 0x9ec299, 0xe1f3b8),
+    Spec(Form::OffsetRails, 0x596979, 0x94adbe, 0xc8e2f2),
+    Spec(Form::BackCrank, 0x79573e, 0xb88b6b, 0xfcc994),
+    Spec(Form::OpposedJaws, 0x5c687b, 0xa0b0cd, 0xd1c5ef),
 ];
 
 fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
@@ -1195,6 +1211,65 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
             s.line(17, -4, 25, -8, 2, hi);
             s.plate(25, -6, 4, 6, base, glow);
             s.box_at(21, 3, 5, 3, hi);
+        }
+        VentedWinch => {
+            s.spindle(14, 1, 7, base, glow);
+            for y in [-4, -1, 2] {
+                s.line(12, y, 20, y + 2, 1, hi);
+            }
+            s.plate(21, -3, 8, 7, STEEL, EDGE);
+            s.box_at(25, -1, 3, 2, glow);
+        }
+        CartRoller => {
+            s.plate(3, -5, 20, 10, base, hi);
+            s.spindle(8, 4, 4, STEEL, glow);
+            s.spindle(18, 4, 4, STEEL, hi);
+            s.plate(22, -5, 6, 11, STEEL, EDGE);
+            s.box_at(26, -3, 3, 2, glow);
+        }
+        BootSpur => {
+            s.plate(4, -3, 22, 7, base, hi);
+            s.plate(10, 1, 7, 7, STEEL, EDGE);
+            s.plate(15, 6, 6, 2, base, hi);
+            for x in [9, 13, 17] {
+                s.box_at(x, -2, 2, 2, glow);
+            }
+            s.box_at(25, -2, 4, 3, hi);
+        }
+        HalfSpindle => {
+            s.plate(4, -4, 13, 8, base, hi);
+            s.spindle(17, 0, 6, STEEL, glow);
+            s.line(18, -4, 28, -7, 3, hi);
+            s.line(18, 3, 28, 6, 3, hi);
+            s.box_at(25, -6, 4, 2, glow);
+        }
+        LiningChamber => {
+            s.plate(3, -3, 9, 6, base, hi);
+            s.plate(10, -7, 10, 13, STEEL, EDGE);
+            s.plate(12, -5, 6, 9, base, hi);
+            s.box_at(15, -2, 3, 4, glow);
+            s.plate(20, -2, 9, 5, base, hi);
+        }
+        OffsetRails => {
+            s.plate(4, -3, 11, 6, base, hi);
+            s.line(13, -4, 17, -7, 2, STEEL);
+            s.line(13, 3, 17, 6, 2, STEEL);
+            s.plate(17, -8, 12, 3, base, glow);
+            s.plate(17, 6, 12, 3, base, glow);
+        }
+        BackCrank => {
+            s.plate(1, -5, 17, 9, base, hi);
+            s.plate(5, -8, 3, 15, STEEL, EDGE);
+            s.line(4, -7, 1, -9, 1, glow);
+            s.spindle(16, 0, 5, base, hi);
+            s.plate(21, -3, 8, 7, STEEL, EDGE);
+        }
+        OpposedJaws => {
+            s.plate(5, -5, 16, 10, base, hi);
+            s.line(17, -3, 26, -7, 4, STEEL);
+            s.line(19, 4, 25, 8, 2, hi);
+            s.line(26, -7, 29, -3, 2, glow);
+            s.line(25, 8, 28, 5, 2, glow);
         }
         DefectorLens => {
             s.plate(5, -3, 15, 7, base, hi);
