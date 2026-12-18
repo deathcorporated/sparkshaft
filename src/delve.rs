@@ -3184,3 +3184,7 @@ mod aim_assist_tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "guardian_stage_two_qa.rs"]
+mod guardian_stage_two_qa;
