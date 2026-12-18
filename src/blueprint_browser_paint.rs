@@ -172,7 +172,7 @@ pub(super) fn draw(c: &mut Canvas<'_>, r: &Run) {
             .collect::<Vec<_>>()
             .join(" / ");
         c.t(&clip(spec.name, 24), 201, 96, 1, PAPER);
-        crate::gun_texture::draw(c.0, r.atelier_sel, (225., 122.), (1., 0.), 2.7, 0, 0);
+        crate::gun_texture::draw(c.0, r.atelier_sel, (225., 122.), (1., 0.), 1.7, 0, 0);
         c.t(&format!("РУБЕЖ {}", spec.unlock), 284, 113, 1, MUTE);
         c.t(&format!("{} КАДР.", spec.cooldown), 284, 124, 1, MUTE);
         c.t(&g, 201, 140, 1, ICE);
@@ -274,6 +274,21 @@ pub fn route(
 mod tests {
     use super::*;
     use sparkshaft::delve::Input;
+    #[test]
+    fn catalog_weapon_profile_cannot_cross_the_stats_gutter() {
+        let mut raw = vec![0; 384 * 216 * 4];
+        for i in 0..GUNS.len() {
+            raw.fill(0);
+            crate::gun_texture::draw(&mut raw, i, (225., 122.), (1., 0.), 1.7, 0, 0);
+            let live = raw.chunks_exact(4).enumerate().filter(|(_, p)| p[3] != 0);
+            for (at, _) in live {
+                assert!(
+                    at % 384 < 284 && (102..140).contains(&(at / 384)),
+                    "gun {i} exceeds preview slot"
+                );
+            }
+        }
+    }
     #[test]
     fn half_open_chips_rows_and_explicit_click_only() {
         assert_eq!(hit(29, 68), Some(Hit::Group(Group::All)));
