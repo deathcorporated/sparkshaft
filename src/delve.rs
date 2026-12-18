@@ -91,6 +91,8 @@ pub mod ranged_wave_j;
 pub mod ranged_wave_k;
 #[path = "ranged_wave_l.rs"]
 pub mod ranged_wave_l;
+#[path = "ranged_wave_m.rs"]
+pub mod ranged_wave_m;
 #[path = "side_contour.rs"]
 pub mod side_contour;
 #[path = "weapon_profiles.rs"]
@@ -288,6 +290,7 @@ pub struct Run {
     ranged_j: ranged_wave_j::Kit,
     ranged_k: ranged_wave_k::Kit,
     ranged_l: ranged_wave_l::Kit,
+    ranged_m: ranged_wave_m::Kit,
     pub room: usize,
     pub route: u8,
     pub layout: Layout,
@@ -426,6 +429,7 @@ impl Run {
             ranged_j: Default::default(),
             ranged_k: Default::default(),
             ranged_l: Default::default(),
+            ranged_m: Default::default(),
             contour: Default::default(),
             mech: Default::default(),
             mech_wave_cd: 0,
@@ -666,6 +670,7 @@ impl Run {
         self.ranged_j = Default::default();
         self.ranged_k = Default::default();
         self.ranged_l = Default::default();
+        self.ranged_m = Default::default();
         self.aim_target = None;
         self.spell_lock = None;
         self.dodge = 0;
@@ -1656,6 +1661,7 @@ impl Run {
         self.wave_g_tick();
         self.wave_i_tick();
         self.wave_k_tick();
+        self.wave_m_tick();
         let mut pointing = unit(i.ax.signum() as f32, i.ay.signum() as f32);
         if pointing == (0., 0.)
             && let Some((x, y)) = i.pointer_aim
@@ -1856,6 +1862,7 @@ impl Run {
                 let aim = queued_dodge
                     .or_else(|| self.wave_f_release_aim(gun_id))
                     .or_else(|| self.wave_j_parry_aim(gun_id))
+                    .or_else(|| self.wave_m_guard_aim(gun_id))
                     .unwrap_or(self.aim);
                 self.shoot(aim, s, false, gun_id);
                 self.wave_c_counterweight(gun_id);
@@ -1912,6 +1919,7 @@ impl Run {
                             || ranged_wave_j::controlled(ray.motion)
                             || ranged_wave_k::controlled(ray.motion)
                             || ranged_wave_l::controlled(ray.motion)
+                            || ranged_wave_m::controlled(ray.motion)
                             || crate::ranged_aux_catalog::browser_tag(ray.motion).is_some()
                             || crate::ranged_spell_conduit::motion(ray.motion)
                         {
@@ -2290,6 +2298,7 @@ impl Run {
                 || ranged_wave_j::controlled(motion)
                 || ranged_wave_k::controlled(motion)
                 || ranged_wave_l::controlled(motion)
+                || ranged_wave_m::controlled(motion)
                 || crate::ranged_aux_catalog::browser_tag(motion).is_some()
                 || crate::ranged_spell_conduit::motion(motion))
         {
@@ -2321,11 +2330,12 @@ impl Run {
         } else {
             bounce_mod
         };
-        let bounce = bounce_mod.saturating_add(if matches!(motion, Motion::Reflect) {
-            2
-        } else {
-            0
-        });
+        let bounce =
+            bounce_mod.saturating_add(if matches!(motion, Motion::Reflect | Motion::CornerKey) {
+                2
+            } else {
+                0
+            });
         let pierce = s
             .pierce
             .saturating_add(u8::from(frame == 2))
@@ -2368,6 +2378,7 @@ impl Run {
                 && !ranged_wave_j::controlled(motion)
                 && !ranged_wave_k::controlled(motion)
                 && !ranged_wave_l::controlled(motion)
+                && !ranged_wave_m::controlled(motion)
                 && crate::ranged_aux_catalog::browser_tag(motion).is_none()
                 && !crate::ranged_spell_conduit::motion(motion)
                 && (echo
@@ -2442,6 +2453,8 @@ impl Run {
         }
 
         let near = (self.px, self.py);
+        let dummy = self.load_decoy();
+        let mut dummy_used = false;
         let mut fires = Vec::new();
         let mut hurt = false;
         let custom = self.extra_guardian_slot(0);
@@ -2559,6 +2572,17 @@ impl Run {
                 } else {
                     None
                 };
+                let decoy = decoy.or_else(|| {
+                    if e.kind != 1 || dummy_used {
+                        return None;
+                    }
+                    let cue = dummy.filter(|c| {
+                        dist2(c.at.0 - origin.0, c.at.1 - origin.1) <= range * range
+                            && line_clear(&self.layout.cover, origin, c.at)
+                    })?;
+                    dummy_used = true;
+                    Some(cue.at)
+                });
                 e.attack_dir = decoy.map_or(aim, |p| unit(p.0 - origin.0, p.1 - origin.1));
                 continue;
             }
@@ -2582,6 +2606,9 @@ impl Run {
                     r,
                 );
             }
+        }
+        if dummy_used {
+            self.wave_m_burn_decoy();
         }
         if hurt {
             self.hurt();
@@ -2729,6 +2756,7 @@ impl Run {
             self.wave_l_divert(&mut p);
             self.wave_k_trace(&mut p);
             self.wave_k_sibling(&mut p);
+            self.wave_m_dry(&mut p);
             if let Some(waiting) = self.wave_k_back_drive(&mut p) {
                 if waiting {
                     kept.push(p);
@@ -2747,7 +2775,8 @@ impl Run {
                 self.area(p.x, p.y, 18., 2, None);
                 continue;
             }
-            if self.wave_k_plant_cart(&p)
+            if self.wave_m_place(&p)
+                || self.wave_k_plant_cart(&p)
                 || self.wave_h_plant(&p)
                 || self.wave_g_plant(&p)
                 || self.wave_f_plant(&p)
@@ -2774,17 +2803,21 @@ impl Run {
             if self.guardian_program_relay(&p, (px, py)) {
                 continue;
             }
-            let wall_x = px < X.0 || px > X.1;
-            let wall_y = py < Y.0 || py > Y.1;
+            if ranged_wave_m::plate_edge(&self.layout.cover, &p, (px, py)) {
+                continue;
+            }
+            let fat = ranged_wave_m::mass_radius(&p);
+            let wall_x = px < X.0 + fat || px > X.1 - fat;
+            let wall_y = py < Y.0 + fat || py > Y.1 - fat;
             let inside = |x, y| {
                 if let Some(wall) = p.master_e.omit() {
                     self.layout
                         .cover
                         .iter()
                         .filter(|b| **b != wall)
-                        .any(|b| inside_cover(std::slice::from_ref(b), x, y, 0.))
+                        .any(|b| inside_cover(std::slice::from_ref(b), x, y, fat))
                 } else {
-                    inside_cover(&self.layout.cover, x, y, 0.)
+                    inside_cover(&self.layout.cover, x, y, fat)
                 }
             };
             let cx = (!p.ghost || p.bounce > 0) && inside(px, p.y);
@@ -2804,7 +2837,8 @@ impl Run {
                         }
                         continue;
                     }
-                    if self.wave_l_mirror(&p)
+                    if self.wave_m_corner(&mut p, cx, cy, corner)
+                        || self.wave_l_mirror(&p)
                         || self.wave_k_wall_sibling(&p)
                         || self.wave_j_cover_pad(&p, cx, cy, corner)
                         || self.wave_i_anchor_cover(&p)
@@ -2886,7 +2920,9 @@ impl Run {
                     }
                     ranged_wave_d::PropHit::None => {}
                 }
-                if self.wave_l_steam(&p, (px, py))
+                if self.wave_m_cart(&p, (px, py))
+                    || self.wave_m_relay(&p, (px, py))
+                    || self.wave_l_steam(&p, (px, py))
                     || self.wave_k_vent(&p, (px, py))
                     || self.wave_j_gap(&p, (px, py))
                     || self.wave_j_warning(&p, (px, py))
@@ -2912,14 +2948,20 @@ impl Run {
                     continue;
                 }
                 if dist2(p.x - self.px, p.y - self.py) <= 7. * 7. {
+                    let guard = self.hero_guard_ready;
                     self.hurt();
+                    if guard && !self.hero_guard_ready {
+                        self.wave_m_guard_block(p.heading);
+                    }
                     continue;
                 }
             } else {
                 let hit = self.enemies.iter().enumerate().find_map(|(n, e)| {
                     (e.hp > 0
                         && p.hit_mask & hit_bit(n) == 0
-                        && dist2(p.x - e.x, p.y - e.y) <= (e.radius() + 1.).powi(2))
+                        && ranged_wave_m::contact_shape(&self.layout.cover, &p, e).unwrap_or_else(
+                            || dist2(p.x - e.x, p.y - e.y) <= (e.radius() + 1.).powi(2),
+                        ))
                     .then_some(n)
                 });
                 if let Some(n) = hit {
@@ -2945,6 +2987,8 @@ impl Run {
                             | Motion::ScissorPort
                             | Motion::ScissorStar
                             | Motion::SteamSample
+                            | Motion::DecoyLamp
+                            | Motion::CartJunction
                     ) {
                         continue;
                     }

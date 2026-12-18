@@ -161,6 +161,17 @@ pub enum Motion {
     MarkedDetour,
     CatchFlight,
     SteamSample,
+    BroadPlate,
+    GrowingKernel,
+    CornerKey,
+    WarningVeer,
+    DecoyLamp,
+    GuardMemory,
+    CartJunction,
+    ReversalRelay,
+    /// Internal state after the first normal-axis cover impact.
+    CornerTaggedX,
+    CornerTaggedY,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -225,7 +236,7 @@ pub fn encode_slot(id: Option<GunId>) -> String {
     id.map_or_else(|| "-".into(), |id| id.to_string())
 }
 
-pub const GUNS: [GunSpec; 126 + crate::ranged_aux_catalog::COUNT + crate::ranged_spell_conduit::COUNT] = [
+pub const GUNS: [GunSpec; 134 + crate::ranged_aux_catalog::COUNT + crate::ranged_spell_conduit::COUNT] = [
     gun!("ИМПУЛЬС","Быстрый прямой одиночный выстрел.",0,0,13;
         ray(0.,0,Normal,1.0)),
     gun!("ВЕЕР","Прямой заряд и два боковых луча.",0,1,18;
@@ -490,6 +501,22 @@ pub const GUNS: [GunSpec; 126 + crate::ranged_aux_catalog::COUNT + crate::ranged
         ray(0.,0,CatchFlight,0.69)),
     gun!("МЕТЕОЗОНД","В действующем паре (сложность 7+) крадёт часть его времени и выпускает два боковых луча.",43,0,35;
         ray(0.,0,SteamSample,0.96)),
+    gun!("ПЛАСТИНА","В полёте поворачивается ребром и плашмя. Широкий удар задевает сбоку, но цепляет стены.",12,0,31;
+        ray(0.,0,BroadPlate,0.99)),
+    gun!("РАСТУЩЕЕ ЗЕРНО","Ядро физически растёт: достаёт дальше от оси, хуже проходит узкие места.",17,0,34;
+        ray(0.,0,GrowingKernel,0.95)),
+    gun!("ПАЗОВЫЙ КЛЮЧ","Два касания стен разных направлений открывают боковые осколки.",21,0,32;
+        ray(0.,0,CornerKey,1.00)),
+    gun!("СУХОХОД","Перед предупреждением об обвале или паре сам сворачивает в безопасную сторону.",23,0,29;
+        ray(0.,0,WarningVeer,0.96)),
+    gun!("ПОДСТАВНОЙ ОГОНЬ","Фонарь отвлекает одного обычного стрелка в момент его настоящего замаха.",27,0,35;
+        ray(0.,0,DecoyLamp,0.94)),
+    gun!("ПАМЯТЬ ЩИТА","Если щит героя действительно отбил пулю, следующий выстрел идёт назад по её курсу.",32,0,30;
+        ray(0.,0,GuardMemory,1.00)),
+    gun!("СТРЕЛКА КАТКА","Встречный удар сбоку поворачивает уже движущийся твой каток. Ход не продлевается.",38,1,28;
+        ray(0.,0,CartJunction,0.99)),
+    gun!("ОБРАТНАЯ РОЗЕТКА","Поставь розетку и зайди с другой стороны: второй встречный луч раскрывается веером.",43,0,34;
+        ray(0.,0,ReversalRelay,0.92)),
     crate::ranged_aux_catalog::AUX[0],
     crate::ranged_aux_catalog::AUX[1],
     crate::ranged_aux_catalog::AUX[2],
@@ -555,6 +582,7 @@ mod tests {
                 && i != 102
                 && i != 110
                 && i != 118
+                && i != 126
                 && i != crate::ranged_aux_catalog::FIRST
                 && i != crate::ranged_aux_catalog::FIRST_NEXT
             {

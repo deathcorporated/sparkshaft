@@ -98,6 +98,20 @@ impl Run {
     pub fn kinetic_cart(&self) -> Option<Cue> {
         self.ranged_k.cart
     }
+    pub(super) fn retarget_kinetic_cart(&mut self, d: Pos) -> bool {
+        let Some(c) = self.ranged_k.cart.as_mut() else {
+            return false;
+        };
+        let to = plus(c.at, mul(d, 2.1));
+        if !within(to, 8.)
+            || blocked(&self.layout.cover, to.0, to.1, 6.)
+            || !line_clear(&self.layout.cover, c.at, to)
+        {
+            return false;
+        }
+        c.dir = d;
+        true
+    }
     pub fn kinetic_lining(&self) -> Option<u8> {
         self.ranged_k.lining.map(|m| m.0)
     }
@@ -108,10 +122,11 @@ impl Run {
         self.ranged_k.intersection.map(|m| m.contact)
     }
     pub(super) fn wave_k_tick(&mut self) {
-        let cross_live = self
-            .shots
-            .iter()
-            .any(|p| p.age > 0 && p.motion == Motion::EnemyPincers);
+        let cross_live = self.ranged_k.intersection.is_none()
+            || self
+                .shots
+                .iter()
+                .any(|p| p.age > 0 && p.motion == Motion::EnemyPincers);
         let k = &mut self.ranged_k;
         if !cross_live {
             k.intersection = None;
