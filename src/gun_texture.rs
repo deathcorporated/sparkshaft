@@ -276,11 +276,19 @@ enum Form {
     PagingEscapement,
     VeinFork,
     BeveledSpout,
+    StapleCaliper,
+    SeamedSleeve,
+    RibbedCone,
+    DuplexCrown,
+    RailPointer,
+    MirrorLever,
+    TellFuse,
+    RecoveryLatch,
 }
 
 #[derive(Clone, Copy)]
 struct Spec(Form, u32, u32, u32);
-const SPECS: [Spec; 174] = [
+const SPECS: [Spec; 182] = [
     Spec(Form::Relay, 0xae663a, 0xf2bb72, 0xf9df9e),
     Spec(Form::Fan, 0x885795, 0xd899ce, 0xfcb8dc),
     Spec(Form::Drill, 0x8e744e, 0xe0b778, 0xa9d9cf),
@@ -455,6 +463,14 @@ const SPECS: [Spec; 174] = [
     Spec(Form::PagingEscapement, 0x696e54, 0xabb68c, 0xebc8eb),
     Spec(Form::VeinFork, 0x5a587b, 0xa49bbb, 0xf4bbad),
     Spec(Form::BeveledSpout, 0x496e75, 0x79b4be, 0xc9efab),
+    Spec(Form::StapleCaliper, 0x706456, 0xad9d85, 0xf3deb8),
+    Spec(Form::SeamedSleeve, 0x795d58, 0xb8918a, 0xffb8ab),
+    Spec(Form::RibbedCone, 0x4f6963, 0x84ab9d, 0xbcf3d7),
+    Spec(Form::DuplexCrown, 0x536777, 0x8ca8c0, 0xb4dbf7),
+    Spec(Form::RailPointer, 0x615b77, 0xa19bbe, 0xddd0ff),
+    Spec(Form::MirrorLever, 0x686c4a, 0xa5aa79, 0xe5edb0),
+    Spec(Form::TellFuse, 0x765a45, 0xbf9674, 0xffd09e),
+    Spec(Form::RecoveryLatch, 0x526b74, 0x87afba, 0xbaeaf0),
 ];
 
 #[path = "ranged_profile_refinement.rs"]
@@ -1692,6 +1708,14 @@ fn legacy_stamp(mut s: &mut Stamp, id: usize, tick: u32) {
         PagingEscapement => { s.plate(9,-4,17,8,base,hi);s.spindle(16,-2,5,STEEL,glow);s.spindle(23,3,4,base,lamp);s.box_at(27,1,3,3,hi); }
         VeinFork => { s.plate(8,-2,12,4,base,hi); s.line(15,-2,26,-7,3,hi);s.line(15,2,26,7,3,glow);s.plate(24,-7,5,3,STEEL,hi);s.plate(25,5,5,3,STEEL,glow); }
         BeveledSpout => { s.plate(6,-4,16,7,base,hi);s.line(13,3,23,-6,3,glow);s.plate(21,-7,7,4,STEEL,hi);s.line(22,5,29,-2,2,hi); }
+        StapleCaliper => { s.plate(8,-2,16,5,base,hi);s.line(16,-3,23,-7,2,hi);s.line(16,3,23,7,2,hi);s.plate(24,-7,6,4,STEEL,glow);s.plate(24,4,6,4,STEEL,lamp); }
+        SeamedSleeve => { s.plate(8,-5,12,10,base,hi);s.plate(19,-3,11,7,STEEL,EDGE);s.line(14,-6,17,5,2,glow);s.line(18,-6,21,5,1,lamp); }
+        RibbedCone => { s.plate(6,-5,15,10,base,hi);s.line(16,-5,28,-1,3,STEEL);s.line(16,5,28,2,3,STEEL);for t in 0..4 {s.box_at(10+t*4,-3+t/2,2,5-t,glow);} }
+        DuplexCrown => { s.plate(4,-4,16,8,base,hi);s.plate(17,-7,12,3,STEEL,hi);s.plate(17,5,12,3,STEEL,hi);s.line(19,-3,27,-5,1,glow);s.line(19,3,27,6,1,lamp); }
+        RailPointer => { s.plate(5,-4,16,7,base,hi);s.spindle(17,-3,5,STEEL,glow);s.line(18,-3,26,-7,2,hi);s.line(25,-7,25,5,2,STEEL);s.box_at(25,2,4,2,lamp); }
+        MirrorLever => { s.plate(7,-3,16,7,base,hi);s.spindle(17,0,5,STEEL,lamp);s.line(9,5,24,-6,3,glow);s.plate(25,-5,5,9,STEEL,hi); }
+        TellFuse => { s.plate(7,-3,15,7,base,hi);s.spindle(22,-3,5,STEEL,hi);s.line(19,5,25,-6,1,glow);s.box_at(26,-7,3,5,lamp); }
+        RecoveryLatch => { s.plate(8,-4,14,9,base,hi);s.plate(22,-6,7,12,STEEL,hi);s.line(21,-6,26,2,2,glow);s.box_at(28,-3,2,7,lamp); }
         ReloadPointer => {
             s.plate(6, -4, 14, 8, base, hi);
             s.spindle(18, -1, 6, STEEL, glow);

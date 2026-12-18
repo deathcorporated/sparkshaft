@@ -1494,3 +1494,42 @@ fn shutter_key_firing_shows_two_open_rails_after_closed_phase_in_reduced_native_
         })));
     }
 }
+
+#[test]
+fn staple_keyboard_draws_two_actual_contact_lobes_and_leaves_middle_foe_alone() {
+    let home=Profile::new();
+    let mut a=app(&home.0);
+    let mut physical=Assets::<Image>::default();
+    let mut image=Image::default();
+    image.data=Some(vec![0;1536*864*4]);
+    let texture=physical.add(image);
+    a.insert_resource(physical).insert_resource(Display{texture:texture.clone(),target:None});
+    a.add_systems(Update,compose.after(update));
+    {
+        let mut v=a.world_mut().resource_mut::<ArenaPlay>();
+        v.home=false;v.options.reduced=true;v.options.auto_aim=false;
+        v.run.resume_seeded(0,0,1,55);
+        (v.run.px,v.run.py)=(160.,100.);
+        v.run.layout.cover.clear();v.run.props.clear();
+        v.run.enemies.truncate(3);
+        for (n,e) in v.run.enemies.iter_mut().enumerate() {
+            (e.x,e.y,e.kind,e.windup,e.hp)=(196.,[87.,113.,100.][n],0,500,20);
+        }
+        assert_eq!(v.run.enemies.len(),3);
+        v.run.gun_ids[0]=174;
+    }
+    key(&mut a,ArrowRight);key(&mut a,KeyJ);
+    let (p0,p1)=p(&a).run.workshop_staples().next().unwrap();
+    let imgs=a.world().resource::<Assets<Image>>();
+    let pix=imgs.get(&texture).unwrap().data.as_ref().unwrap();
+    for (x,y) in [p0,p1] {
+        let x=x.round() as usize*4;let y=y.round() as usize*4;
+        assert!((y-8..y+12).any(|row|(x-4..x+8).any(|col|{
+            let i=(row*1536+col)*4;
+            pix[i..i+3]==[0xf3,0xde,0xb8]
+        })));
+    }
+    for _ in 0..7 {key(&mut a,KeyU);}
+    assert!(p(&a).run.enemies[..2].iter().all(|e|e.hp<20));
+    assert_eq!(p(&a).run.enemies[2].hp,20);
+}

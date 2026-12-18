@@ -1025,6 +1025,26 @@ fn hazard_tiles(c: &mut Canvas<'_>, r: &Run) {
 }
 
 fn arena_props(c: &mut Canvas<'_>, r: &Run) {
+    for (a,b) in r.workshop_staples() {
+        for (x,y) in [a,b] {
+            let (x,y)=(x.round() as i32,y.round() as i32);
+            c.r(x-1,y-2,3,1,0xf3deb8);
+            c.r(x-1,y+2,3,1,0xf3deb8);
+            c.p(x-2,y,0xa99779);
+            c.p(x+2,y,0xa99779);
+        }
+    }
+    if let Some(((x,y),watched))=r.workshop_trap() {
+        let (x,y)=(x.round() as i32,y.round() as i32);
+        c.r(x-4,y+3,9,2,0x765a45);
+        c.r(x-2,y+1,5,2,0xffd09e);
+        if watched {
+            c.line((x-5,y-3),(x,y-8),0xffd09e,false);
+            c.line((x,y-8),(x+5,y-3),0xffd09e,false);
+        } else {
+            c.p(x,y-2,0x8c725b);
+        }
+    }
     if let Some((at, origin, remaining)) = r.structure_pin() {
         let (x,y) = (at.0.round() as i32, at.1.round() as i32);
         c.r(x-4,y-4,9,2,0xf6d99d);
