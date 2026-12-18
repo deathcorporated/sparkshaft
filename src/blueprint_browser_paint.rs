@@ -15,7 +15,7 @@ pub enum Hit {
     Apply,
 }
 fn group(i: usize) -> (i32, i32, i32, i32) {
-    (29 + 47 * i as i32, 68, 44, 12)
+    (29 + 41 * i as i32, 68, 39, 12)
 }
 fn filter(i: usize) -> (i32, i32, i32, i32) {
     (29 + 62 * i as i32, 82, 59, 12)
@@ -282,7 +282,7 @@ mod tests {
     #[test]
     fn half_open_chips_rows_and_explicit_click_only() {
         assert_eq!(hit(29, 68), Some(Hit::Group(Group::All)));
-        assert_eq!(hit(73, 68), None);
+        assert_eq!(hit(68, 68), None);
         assert_eq!(hit(29, 82), Some(Hit::Filter(Filter::All)));
         assert_eq!(hit(29, 99), Some(Hit::Row(0)));
         assert_eq!(hit(194, 99), None);

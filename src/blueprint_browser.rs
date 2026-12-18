@@ -12,9 +12,10 @@ pub enum Group {
     Tempo,
     Support,
     Direct,
+    Special,
 }
 impl Group {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::All,
         Self::Volley,
         Self::Turn,
@@ -22,16 +23,18 @@ impl Group {
         Self::Tempo,
         Self::Support,
         Self::Direct,
+        Self::Special,
     ];
     pub fn label(self) -> &'static str {
         match self {
             Self::All => "ВСЕ",
             Self::Volley => "ЗАЛП",
             Self::Turn => "МАНЁВР",
-            Self::Cover => "УКРЫТИЯ",
+            Self::Cover => "СТЕНЫ",
             Self::Tempo => "ТАКТ",
             Self::Support => "СВЯЗКА",
             Self::Direct => "ПРЯМОЙ",
+            Self::Special => "ОСОБ.",
         }
     }
     pub fn title(self) -> &'static str {
@@ -43,6 +46,7 @@ impl Group {
             Self::Tempo => "Отложенные заряды и смена темпа",
             Self::Support => "Поддержка и сочетания с другими действиями",
             Self::Direct => "Прямой полёт и контакт",
+            Self::Special => "Особая траектория без более узкого тега",
         }
     }
 }
@@ -62,7 +66,10 @@ pub fn groups(g: &GunSpec) -> impl Iterator<Item = Group> {
         mask |= 8;
     }
     for b in g.pattern {
-        mask |= match b.motion {
+        // Later catalog waves may add semantics that this browser does not
+        // yet know. Keep those visible and don't mislabel them as straight.
+        #[allow(unreachable_patterns)]
+        let family = match b.motion {
             Swerve | Seek | Return | Switchback | Dogleg | Glider | Guide | Lantern | Sidecar
             | Arc | Trolley | Crosswind | Wye | Hub | Lure | Mover | Pilot | RecoilStep
             | CarryBack => 2,
@@ -75,7 +82,9 @@ pub fn groups(g: &GunSpec) -> impl Iterator<Item = Group> {
             | VentCall | Conductor | Disarm | Unison | Insulate | Retort | RecoveryMark
             | GuardOffer | PairNode | LungeHarness => 16,
             Normal | Burst | Released | United | FanLane => 32,
+            _ => 64,
         };
+        mask |= family;
     }
     Group::ALL
         .into_iter()
