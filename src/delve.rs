@@ -119,6 +119,8 @@ pub mod ranged_wave_o;
 pub mod ranged_wave_p;
 #[path = "ranged_wave_q.rs"]
 pub mod ranged_wave_q;
+#[path = "ranged_wave_r.rs"]
+pub mod ranged_wave_r;
 #[path = "side_contour.rs"]
 pub mod side_contour;
 #[path = "weapon_profiles.rs"]
@@ -214,6 +216,7 @@ fn physical_ballistics(m: Motion) -> bool {
         || ranged_wave_o::controlled(m)
         || ranged_wave_p::controlled(m)
         || ranged_wave_q::controlled(m)
+        || ranged_wave_r::controlled(m)
         || crate::ranged_aux_catalog::browser_tag(m).is_some()
         || ranged_stormwork::controlled(m)
         || ranged_rescue::controlled(m)
@@ -362,6 +365,7 @@ pub struct Run {
     ranged_o: ranged_wave_o::Kit,
     ranged_p: ranged_wave_p::Kit,
     ranged_q: ranged_wave_q::Kit,
+    ranged_r: ranged_wave_r::Kit,
     ranged_storm: ranged_stormwork::Kit,
     rescue: ranged_rescue::Station,
     pub room: usize,
@@ -513,6 +517,7 @@ impl Run {
             ranged_o: Default::default(),
             ranged_p: Default::default(),
             ranged_q: Default::default(),
+            ranged_r: Default::default(),
             ranged_storm: Default::default(),
             rescue: Default::default(),
             contour: Default::default(),
@@ -765,6 +770,7 @@ impl Run {
         self.ranged_o = Default::default();
         self.ranged_p = Default::default();
         self.ranged_q = Default::default();
+        self.ranged_r = Default::default();
         self.storm_enter();
         self.aux_gear = Default::default();
         self.aux_last_hp = self.hp;
@@ -1894,6 +1900,7 @@ impl Run {
         self.wave_k_move(before_motion);
         self.wave_o_pickup();
         self.wave_q_follow(pointing);
+        self.wave_r_step(before_motion);
 
         self.workshop_f_after_motion(start_walk, i.dx != 0 || i.dy != 0);
         if i.dx != 0 || i.dy != 0 {
@@ -2180,6 +2187,8 @@ impl Run {
         let cross = self.wave_g_pair_origin(gun, echo, aim);
         let (x, y) = cross.unwrap_or((x, y));
         let aim = self.wave_p_corner_aim(gun, echo, (x, y), aim);
+        let aim = self.wave_r_aim(gun, echo, (x,y), aim);
+        self.wave_r_side_muzzle(gun,echo,(x,y),aim,s);
         self.wave_q_place_follow(gun, echo, (x, y), aim, s, GUNS[gun].chassis);
         let pair = if echo || cross.is_some() {
             None
@@ -2538,6 +2547,7 @@ impl Run {
                 || ranged_wave_o::controlled(motion)
                 || ranged_wave_p::controlled(motion)
                 || ranged_wave_q::controlled(motion)
+                || ranged_wave_r::controlled(motion)
                 || crate::ranged_aux_catalog::browser_tag(motion).is_some()
                 || crate::ranged_spell_conduit::motion(motion)
                 || ranged_stormwork::controlled(motion)
@@ -3048,6 +3058,7 @@ impl Run {
             }
             self.wave_q_wake(&mut p);
             self.wave_q_cross(&mut p);
+            if !self.wave_r_move(&mut p) {continue;}
             if let Some(keep) = self.wave_p_rake(&mut p) {
                 if keep {
                     kept.push(p);
@@ -3150,6 +3161,9 @@ impl Run {
             let cy = (!p.ghost || p.bounce > 0) && inside(p.x, py);
             let corner = (!p.ghost || p.bounce > 0) && inside(px, py) && !cx && !cy;
             if wall_x || wall_y || cx || cy || corner {
+                if self.wave_r_wall(&mut p, wall_x || wall_y) {
+                    continue;
+                }
                 if self.wave_o_outer(&mut p, wall_x, wall_y) {
                     kept.push(p);
                     continue;
@@ -3304,6 +3318,7 @@ impl Run {
                         && p.hit_mask & hit_bit(n) == 0
                         && !self.wave_p_dead_zone(&p)
                         && self.wave_q_sight(&p)
+                        && Self::wave_r_contact(&p)
                         && p.motion != Motion::TrailingWake
                         && self.threadwork_contact_shape(&p, (e.x, e.y), e.radius())
                             .or_else(|| ranged_wave_p::frame_body(&self.layout.cover, &p, e))
@@ -3361,7 +3376,7 @@ impl Run {
                         }
                         continue;
                     }
-                    if self.wave_q_impact_fan(&p, n) || self.wave_o_boss_body(&p, n) {
+                    if self.wave_r_split(&p,n) || self.wave_q_impact_fan(&p, n) || self.wave_o_boss_body(&p, n) {
                         continue;
                     }
                     if self.wave_n_thaw(&p, n) {

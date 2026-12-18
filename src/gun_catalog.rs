@@ -280,6 +280,14 @@ pub enum Motion {
     SpeedSwap,
     SightOnly,
     SpeedTagged,
+    CopperCross,
+    TriageLens,
+    RoofPin,
+    FoldJoint,
+    LandingGate,
+    PagingWheel,
+    SplitVein,
+    SlipstreamCut,
     SignalBrace,
     SignalRetreat,
     SignalGate,
@@ -388,7 +396,7 @@ pub fn encode_slot(id: Option<GunId>) -> String {
     id.map_or_else(|| "-".into(), |id| id.to_string())
 }
 
-pub const GUNS: [GunSpec; 166 + crate::ranged_aux_catalog::COUNT + crate::ranged_spell_conduit::COUNT + crate::ranged_signal_catalog::COUNT + crate::delve::ranged_stormwork::COUNT + crate::ranged_conduit_next::COUNT + crate::ranged_tech_rack::COUNT + crate::ranged_threadwork_catalog::COUNT + crate::delve::ranged_rescue::COUNT + crate::ranged_guardrails::COUNT + crate::ranged_clearance_catalog::COUNT + crate::ranged_foundry_primer::COUNT] = [
+pub const GUNS: [GunSpec; 174 + crate::ranged_aux_catalog::COUNT + crate::ranged_spell_conduit::COUNT + crate::ranged_signal_catalog::COUNT + crate::delve::ranged_stormwork::COUNT + crate::ranged_conduit_next::COUNT + crate::ranged_tech_rack::COUNT + crate::ranged_threadwork_catalog::COUNT + crate::delve::ranged_rescue::COUNT + crate::ranged_guardrails::COUNT + crate::ranged_clearance_catalog::COUNT + crate::ranged_foundry_primer::COUNT] = [
     gun!("ИМПУЛЬС","Быстрый прямой одиночный выстрел.",0,0,13;
         ray(0.,0,Normal,1.0)),
     gun!("ВЕЕР","Прямой заряд и два боковых луча.",0,1,18;
@@ -733,6 +741,22 @@ pub const GUNS: [GunSpec; 166 + crate::ranged_aux_catalog::COUNT + crate::ranged
         ray(0.,0,SpeedSwap,0.72)),
     gun!("ВИДИМЫЙ РИКОШЕТ","Может рикошетить, но ранит только там, где ты действительно видишь сам заряд.",43,0,34;
         ray(0.,0,SightOnly,0.98)),
+    gun!("МЕДНЫЙ КРЕСТ","Стреляй на ходу поперёк шага: второе короткое дуло стреляет по направлению движения.",12,0,30;
+        ray(0.,0,CopperCross,1.00)),
+    gun!("ЛИНЗА СКОЛА","Слегка тянется к ближайшей раненой видимой цели внутри выбранного тобой сектора.",17,0,32;
+        ray(0.,0,TriageLens,1.00)),
+    gun!("ВОЗВРАТНЫЙ ШТИФТ","Упрись в реальное укрытие, затем вернись к месту выстрела: штифт даст две короткие обратные спицы.",22,0,108;
+        ray(0.,0,RoofPin,1.00)),
+    gun!("СКЛАДНОЙ ШАРНИР","Проводит цельный зигзаг: середина маршрута идёт строго поперёк, затем снова прямо.",28,0,36;
+        ray(0.,0,FoldJoint,1.00)),
+    gun!("ПРОСВЕТ ЗАТВОРА","Чередует открытый и закрытый режим удара на лету. Закрытый просвет проходит мимо тел.",33,0,32;
+        ray(0.,0,LandingGate,1.00)),
+    gun!("КОЛЕСО ПАУЗ","Дважды задерживает заряд прямо в его физическом следе. Задевает только во время стоянок.",36,0,35;
+        ray(0.,0,PagingWheel,1.00)),
+    gun!("ДВОЙНАЯ ЖИЛА","Первое тело не получает урона: удар превращается в два независимых параллельных пути по обеим его сторонам.",39,0,32;
+        ray(0.,0,SplitVein,1.00)),
+    gun!("СКОС СТРУИ","На восьмом такте делает резкий диагональный переход к центру комнаты; не проходит сквозь стену.",44,0,33;
+        ray(0.,0,SlipstreamCut,1.00)),
     crate::ranged_aux_catalog::AUX[0],
     crate::ranged_aux_catalog::AUX[1],
     crate::ranged_aux_catalog::AUX[2],
@@ -909,6 +933,7 @@ mod tests {
                 && i != 142
                 && i != 150
                 && i != 158
+                && i != 166
                 && i != crate::ranged_aux_catalog::FIRST
                 && i != crate::ranged_aux_catalog::FIRST_NEXT
                 && i != crate::ranged_aux_catalog::FIRST_THIRD
