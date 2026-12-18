@@ -2,8 +2,9 @@
 //! Transactional, versioned blueprint shelf used by independently authored D/E/F catalogs.
 use super::{Debit, Run};
 use std::path::{Path, PathBuf};
-pub(super) trait Catalog: Copy + Eq {
-    const ALL: [Self; 4];
+pub(super) trait Catalog: Copy + Eq + 'static {
+    const ALL: &'static [Self];
+    const ROWS: usize = 4;
     const FILE: &'static str;
     const HEADER: &'static str;
     const CREDIT: u16;
@@ -13,17 +14,17 @@ pub(super) trait Catalog: Copy + Eq {
     fn price(self) -> u16;
     fn depth(self) -> usize;
     fn equipment(r: &mut Run, id: Option<Self>);
-    fn bit(self) -> u8 {
+    fn bit(self) -> u32 {
         1 << self.code()
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Ledger<T: Catalog> {
-    proof: u8,
-    schematic: u8,
-    built: u8,
+    proof: u32,
+    schematic: u32,
+    built: u32,
     selected: Option<T>,
-    debts: [Option<Debit>; 4],
+    debts: [Option<Debit>; 16],
 }
 impl<T: Catalog> Default for Ledger<T> {
     fn default() -> Self {
@@ -32,7 +33,7 @@ impl<T: Catalog> Default for Ledger<T> {
             schematic: 0,
             built: 0,
             selected: None,
-            debts: [None; 4],
+            debts: [None; 16],
         }
     }
 }
@@ -40,7 +41,8 @@ impl<T: Catalog> Ledger<T> {
     fn purse(&self) -> u16 {
         self.proof.count_ones() as u16 * T::CREDIT
             - T::ALL
-                .into_iter()
+                .iter()
+                .copied()
                 .filter(|id| self.schematic & id.bit() != 0)
                 .map(|id| id.price())
                 .sum::<u16>()
@@ -54,7 +56,7 @@ impl<T: Catalog> Ledger<T> {
             self.built,
             self.selected.map_or(255, |id| id.code())
         );
-        for d in self.debts {
+        for d in self.debts.into_iter().take(T::ROWS) {
             if let Some(d) = d {
                 out.push_str(&format!("{},{},{}\n", d.seed, d.depth, d.used));
             } else {
@@ -68,7 +70,7 @@ impl<T: Catalog> Ledger<T> {
         if lines.next()? != T::HEADER {
             return None;
         }
-        let [proof, schematic, built, slot]: [u8; 4] = lines
+        let [proof, schematic, built, slot]: [u32; 4] = lines
             .next()?
             .split_ascii_whitespace()
             .map(str::parse)
@@ -76,12 +78,14 @@ impl<T: Catalog> Ledger<T> {
             .ok()?
             .try_into()
             .ok()?;
+        let slot = u8::try_from(slot).ok()?;
+        let defined = T::ALL.iter().fold(0, |bits, &id| bits | id.bit());
         let selected = if slot == 255 {
             None
         } else {
             Some(T::from_code(slot)?)
         };
-        if proof > 15
+        if proof & !defined != 0
             || schematic & !proof != 0
             || built & !schematic != 0
             || selected.is_some_and(|id| built & id.bit() == 0)
@@ -93,10 +97,16 @@ impl<T: Catalog> Ledger<T> {
             schematic,
             built,
             selected,
-            debts: [None; 4],
+            debts: [None; 16],
         };
-        for id in T::ALL {
+        for i in 0..T::ROWS {
             let row = lines.next()?;
+            let Some(id) = T::from_code(i as u8) else {
+                if row != "-" {
+                    return None;
+                }
+                continue;
+            };
             if row == "-" {
                 if built & id.bit() != 0 {
                     return None;
@@ -167,15 +177,16 @@ impl<T: Catalog> Shelf<T> {
         self.ledger = next;
         Ok(())
     }
-    pub(super) fn observe(&mut self, proof: u8) -> Result<(), &'static str> {
+    pub(super) fn observe(&mut self, proof: impl Into<u32>) -> Result<(), &'static str> {
         if self.blocked {
             return Err(T::DISABLED);
         }
+        let proof = proof.into() & T::ALL.iter().fold(0, |bits, &id| bits | id.bit());
         if proof & !self.ledger.proof == 0 {
             return Ok(());
         }
         let mut next = self.ledger.clone();
-        next.proof |= proof & 15;
+        next.proof |= proof;
         self.commit(next)
     }
     pub(super) fn purse(&self) -> u16 {

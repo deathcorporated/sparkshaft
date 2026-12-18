@@ -7,7 +7,7 @@ use sparkshaft::delve::masterwork_d::{Cue, Id};
 pub(super) const FILE: &str = "master-wave-d-v1.txt";
 pub(super) type Shelf = Kernel<Id>;
 impl Catalog for Id {
-    const ALL: [Self; 4] = Self::ALL;
+    const ALL: &'static [Self] = &Id::ALL;
     const FILE: &'static str = FILE;
     const HEADER: &'static str = "sparkshaft-master-wave-d-v1";
     const CREDIT: u16 = 30;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Displacement, counterfire, and collision mechanisms using existing bodies.
 use super::*;
+use crate::delve_layout;
 use std::collections::VecDeque;
 type Pt = (f32, f32);
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -574,7 +575,7 @@ mod tests {
             if obstruction {
                 r.enemies.push(foe(223., 103.));
             }
-            let before = line_clear(&r.layout.cover, (203., 105.), (241., 105.));
+            let before = line_clear(&r.layout.cover, (203., 107.), (241., 107.));
             assert!(before);
             f(&mut r);
             assert_eq!(
@@ -582,7 +583,7 @@ mod tests {
                 if obstruction { slab } else { rotated(slab) }
             );
             assert_eq!(
-                line_clear(&r.layout.cover, (203., 105.), (241., 105.)),
+                line_clear(&r.layout.cover, (203., 107.), (241., 107.)),
                 obstruction
             );
         }
