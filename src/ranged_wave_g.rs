@@ -94,6 +94,27 @@ impl Run {
     pub fn positional_lure(&self) -> Option<(usize, Marker)> {
         self.ranged_g.lure
     }
+    pub(super) fn retarget_positional_lure(&mut self, to: Pos, dir: Pos) -> bool {
+        let Some((n, m)) = self.ranged_g.lure.as_mut() else {
+            return false;
+        };
+        let Some(e) = self.enemies.get(*n) else {
+            return false;
+        };
+        if e.hp <= 0
+            || e.windup > 0
+            || e.lunge > 0
+            || e.recovery > 0
+            || !line_clear(&self.layout.cover, m.at, to)
+            || !line_clear(&self.layout.cover, (e.x, e.y), to)
+            || super::blocked(&self.layout.cover, to.0, to.1, e.radius())
+        {
+            return false;
+        }
+        m.at = to;
+        m.dir = dir;
+        true
+    }
     pub fn positional_hub(&self) -> Option<Pos> {
         self.ranged_g.hub
     }

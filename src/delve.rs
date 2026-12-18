@@ -69,6 +69,8 @@ pub mod ranged_wave_g;
 pub mod ranged_wave_h;
 #[path = "ranged_wave_i.rs"]
 pub mod ranged_wave_i;
+#[path = "ranged_wave_j.rs"]
+pub mod ranged_wave_j;
 #[path = "side_contour.rs"]
 pub mod side_contour;
 #[path = "weapon_profiles.rs"]
@@ -255,6 +257,7 @@ pub struct Run {
     ranged_g: ranged_wave_g::Kit,
     ranged_h: ranged_wave_h::Kit,
     ranged_i: ranged_wave_i::Kit,
+    ranged_j: ranged_wave_j::Kit,
     pub room: usize,
     pub route: u8,
     pub layout: Layout,
@@ -388,6 +391,7 @@ impl Run {
             ranged_g: Default::default(),
             ranged_h: Default::default(),
             ranged_i: Default::default(),
+            ranged_j: Default::default(),
             contour: Default::default(),
             mech: Default::default(),
             mech_wave_cd: 0,
@@ -612,6 +616,7 @@ impl Run {
         self.ranged_g = Default::default();
         self.ranged_h = Default::default();
         self.ranged_i = Default::default();
+        self.ranged_j = Default::default();
         self.aim_target = None;
         self.spell_lock = None;
         self.dodge = 0;
@@ -1617,6 +1622,7 @@ impl Run {
         // particular a stationary dodge never lunges toward a locked enemy.
         self.aim = self.aim_manual;
         self.wave_h_tick(pointing);
+        self.wave_j_tick(pointing);
 
         self.invuln = self.invuln.saturating_sub(1);
         let was_dodging = self.dodge > 0;
@@ -1708,6 +1714,7 @@ impl Run {
             PLAYER_R,
         );
         self.wave_f_dash_crossover(before_motion);
+        self.wave_j_slide(before_motion, (direction.0 * speed, direction.1 * speed));
         self.wave_h_retrieve();
         self.wave_i_movement(before_motion);
 
@@ -1776,11 +1783,13 @@ impl Run {
             && self.wave_c_can_fire(gun_id)
             && self.wave_d_can_fire(gun_id)
             && self.wave_h_can_fire(gun_id)
+            && self.wave_j_can_fire(gun_id)
         {
             self.attack_count = self.attack_count.saturating_add(1);
             if !self.wave_b_signal(gun_id) {
                 let aim = queued_dodge
                     .or_else(|| self.wave_f_release_aim(gun_id))
+                    .or_else(|| self.wave_j_parry_aim(gun_id))
                     .unwrap_or(self.aim);
                 self.shoot(aim, s, false, gun_id);
                 self.wave_c_counterweight(gun_id);
@@ -1834,6 +1843,7 @@ impl Run {
                             || ranged_wave_g::controlled(ray.motion)
                             || ranged_wave_h::controlled(ray.motion)
                             || ranged_wave_i::controlled(ray.motion)
+                            || ranged_wave_j::controlled(ray.motion)
                         {
                             Motion::Normal
                         } else {
@@ -2129,7 +2139,8 @@ impl Run {
                 || ranged_wave_f::controlled(motion)
                 || ranged_wave_g::controlled(motion)
                 || ranged_wave_h::controlled(motion)
-                || ranged_wave_i::controlled(motion))
+                || ranged_wave_i::controlled(motion)
+                || ranged_wave_j::controlled(motion))
         {
             Motion::Normal
         } else {
@@ -2198,6 +2209,7 @@ impl Run {
                 && !ranged_wave_g::controlled(motion)
                 && !ranged_wave_h::controlled(motion)
                 && !ranged_wave_i::controlled(motion)
+                && !ranged_wave_j::controlled(motion)
                 && (echo
                     || matches!(motion, Motion::Ghost)
                     || (s.phase
@@ -2525,6 +2537,7 @@ impl Run {
         self.wave_e_collisions(&mut existing);
         self.wave_f_redirect_retort(&mut existing);
         self.wave_i_intercepts(&mut existing);
+        self.wave_j_intercept(&mut existing);
         let mut kept = Vec::with_capacity(existing.len());
         for mut p in existing.drain(..) {
             if p.age == 0 {
@@ -2533,7 +2546,11 @@ impl Run {
             p.age -= 1;
             let s = p.stats.unwrap_or(s);
             self.wave_h_steer(&mut p);
-            if !self.projectile_motion(&mut p) {
+            if !self.projectile_motion(&mut p) || !self.wave_j_pivot(&mut p) {
+                continue;
+            }
+            if p.motion == Motion::TurnCock {
+                kept.push(p);
                 continue;
             }
             if !p.hostile && p.motion == Motion::TimedPulse && p.elapsed == 11 {
@@ -2581,7 +2598,10 @@ impl Run {
                         }
                         continue;
                     }
-                    if self.wave_i_anchor_cover(&p) || self.wave_h_recoil(&p) {
+                    if self.wave_j_cover_pad(&p, cx, cy, corner)
+                        || self.wave_i_anchor_cover(&p)
+                        || self.wave_h_recoil(&p)
+                    {
                         continue;
                     }
                     if self.wave_g_notch(&mut p, cx, cy, corner) {
@@ -2656,7 +2676,10 @@ impl Run {
                     }
                     ranged_wave_d::PropHit::None => {}
                 }
-                if self.wave_i_prop(&p, (px, py))
+                if self.wave_j_gap(&p, (px, py))
+                    || self.wave_j_warning(&p, (px, py))
+                    || self.wave_j_lure(&p, (px, py))
+                    || self.wave_i_prop(&p, (px, py))
                     || self.wave_h_salvage(&p, (px, py))
                     || self.wave_h_fixture(&p, (px, py))
                     || self.wave_g_curtain(&p, (px, py))
@@ -2697,7 +2720,13 @@ impl Run {
                     }
                     if matches!(
                         p.motion,
-                        Motion::SpellDebt | Motion::Listen | Motion::TetherAnchor
+                        Motion::SpellDebt
+                            | Motion::Listen
+                            | Motion::TetherAnchor
+                            | Motion::SplayGap
+                            | Motion::WarningShift
+                            | Motion::LureUpdate
+                            | Motion::DashPad
                     ) {
                         continue;
                     }

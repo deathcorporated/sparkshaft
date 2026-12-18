@@ -1286,6 +1286,9 @@ impl Run {
                 }
             });
             if bank != s.bank {
+                if self.wave_j_bank(dir) {
+                    bank -= 1;
+                }
                 self.wave_a_signal(super::supercraft_wave_a::Signal::Parried);
                 self.effect(origin.0, origin.1, 22., 12, 5);
                 if let Some(stamp) = s.pair {

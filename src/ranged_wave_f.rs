@@ -264,6 +264,7 @@ impl Run {
     pub fn cancel_counterplay_charge(&mut self, held: bool) {
         self.wave_g_cancel_fire(held);
         self.wave_i_cancel_fire(held);
+        self.wave_j_cancel_pending();
         self.ranged_f.held = held;
         self.ranged_f.charge = None;
         self.ranged_f.discharge = None;
