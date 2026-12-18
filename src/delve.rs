@@ -83,6 +83,8 @@ pub mod ranged_wave_i;
 pub mod ranged_wave_j;
 #[path = "ranged_wave_k.rs"]
 pub mod ranged_wave_k;
+#[path = "ranged_wave_l.rs"]
+pub mod ranged_wave_l;
 #[path = "side_contour.rs"]
 pub mod side_contour;
 #[path = "weapon_profiles.rs"]
@@ -277,6 +279,7 @@ pub struct Run {
     ranged_i: ranged_wave_i::Kit,
     ranged_j: ranged_wave_j::Kit,
     ranged_k: ranged_wave_k::Kit,
+    ranged_l: ranged_wave_l::Kit,
     pub room: usize,
     pub route: u8,
     pub layout: Layout,
@@ -413,6 +416,7 @@ impl Run {
             ranged_i: Default::default(),
             ranged_j: Default::default(),
             ranged_k: Default::default(),
+            ranged_l: Default::default(),
             contour: Default::default(),
             mech: Default::default(),
             mech_wave_cd: 0,
@@ -650,6 +654,7 @@ impl Run {
         self.ranged_i = Default::default();
         self.ranged_j = Default::default();
         self.ranged_k = Default::default();
+        self.ranged_l = Default::default();
         self.aim_target = None;
         self.spell_lock = None;
         self.dodge = 0;
@@ -1659,6 +1664,7 @@ impl Run {
         self.aim = self.aim_manual;
         self.wave_h_tick(pointing);
         self.wave_j_tick(pointing);
+        self.wave_l_tick(pointing);
 
         self.invuln = self.invuln.saturating_sub(1);
         let was_dodging = self.dodge > 0;
@@ -1831,6 +1837,7 @@ impl Run {
             && self.wave_h_can_fire(gun_id)
             && self.wave_j_can_fire(gun_id)
             && self.wave_k_can_fire(gun_id)
+            && self.wave_l_can_fire(gun_id)
         {
             self.attack_count = self.attack_count.saturating_add(1);
             if !self.wave_b_signal(gun_id) {
@@ -1892,6 +1899,7 @@ impl Run {
                             || ranged_wave_i::controlled(ray.motion)
                             || ranged_wave_j::controlled(ray.motion)
                             || ranged_wave_k::controlled(ray.motion)
+                            || ranged_wave_l::controlled(ray.motion)
                         {
                             Motion::Normal
                         } else {
@@ -2061,6 +2069,44 @@ impl Run {
             ))
         };
         self.wave_k_start_trace(gun, echo, (x, y), aim);
+        if gun == 118 && !echo {
+            if let Some(ports) = self.wave_l_scissors(gun, echo, (x, y), aim) {
+                for (n, (origin, dir, motion)) in ports.into_iter().enumerate() {
+                    self.emit_ray(QueuedRay {
+                        frames: 1,
+                        origin,
+                        dir,
+                        stats: s,
+                        frame: GUNS[gun].chassis,
+                        motion,
+                        speed: 5.1,
+                        echo: false,
+                        subshot: n != 0,
+                        charge: self.charged(s),
+                        pair,
+                    });
+                }
+            }
+            return;
+        }
+        if let Some(dirs) = self.wave_l_axes(gun, echo, aim) {
+            for (n, dir) in dirs.into_iter().enumerate() {
+                self.emit_ray(QueuedRay {
+                    frames: 1,
+                    origin: (x, y),
+                    dir,
+                    stats: s,
+                    frame: GUNS[gun].chassis,
+                    motion: Motion::AxisPair,
+                    speed: 5.2,
+                    echo: false,
+                    subshot: n != 0,
+                    charge: self.charged(s),
+                    pair,
+                });
+            }
+            return;
+        }
         if let Some(ports) = self.wave_k_parallel(gun, echo, (x, y), aim) {
             for (n, origin) in ports.into_iter().flatten().enumerate() {
                 self.emit_ray(QueuedRay {
@@ -2227,7 +2273,8 @@ impl Run {
                 || ranged_wave_h::controlled(motion)
                 || ranged_wave_i::controlled(motion)
                 || ranged_wave_j::controlled(motion)
-                || ranged_wave_k::controlled(motion))
+                || ranged_wave_k::controlled(motion)
+                || ranged_wave_l::controlled(motion))
         {
             Motion::Normal
         } else {
@@ -2244,7 +2291,7 @@ impl Run {
             | Motion::FaultPulse
             | Motion::Fracture
             | Motion::Skim => 60,
-            Motion::TimedPulse => 20,
+            Motion::TimedPulse | Motion::ScissorPort | Motion::ScissorStar => 21,
             _ => [85, 33, 78][frame],
         };
         let bounce_mod = if matches!(motion, Motion::Glance | Motion::Arc) {
@@ -2265,7 +2312,7 @@ impl Run {
         let pierce = s
             .pierce
             .saturating_add(u8::from(frame == 2))
-            .saturating_add(if matches!(motion, Motion::Pierce) {
+            .saturating_add(if matches!(motion, Motion::Pierce | Motion::RibbonArc) {
                 2
             } else {
                 0
@@ -2298,6 +2345,7 @@ impl Run {
                 && !ranged_wave_i::controlled(motion)
                 && !ranged_wave_j::controlled(motion)
                 && !ranged_wave_k::controlled(motion)
+                && !ranged_wave_l::controlled(motion)
                 && (echo
                     || matches!(motion, Motion::Ghost)
                     || (s.phase
@@ -2631,6 +2679,7 @@ impl Run {
         self.wave_i_intercepts(&mut existing);
         self.wave_j_intercept(&mut existing);
         self.wave_k_cross(&mut existing);
+        self.wave_l_join(&mut existing);
         let mut kept = Vec::with_capacity(existing.len());
         for mut p in existing.drain(..) {
             if p.age == 0 {
@@ -2642,6 +2691,11 @@ impl Run {
             if !self.projectile_motion(&mut p) || !self.wave_j_pivot(&mut p) {
                 continue;
             }
+            if !self.wave_l_ribbon(&mut p) {
+                continue;
+            }
+            self.wave_l_catch(&mut p);
+            self.wave_l_divert(&mut p);
             self.wave_k_trace(&mut p);
             self.wave_k_sibling(&mut p);
             if let Some(waiting) = self.wave_k_back_drive(&mut p) {
@@ -2711,7 +2765,8 @@ impl Run {
                         }
                         continue;
                     }
-                    if self.wave_k_wall_sibling(&p)
+                    if self.wave_l_mirror(&p)
+                        || self.wave_k_wall_sibling(&p)
                         || self.wave_j_cover_pad(&p, cx, cy, corner)
                         || self.wave_i_anchor_cover(&p)
                         || self.wave_h_recoil(&p)
@@ -2790,7 +2845,8 @@ impl Run {
                     }
                     ranged_wave_d::PropHit::None => {}
                 }
-                if self.wave_k_vent(&p, (px, py))
+                if self.wave_l_steam(&p, (px, py))
+                    || self.wave_k_vent(&p, (px, py))
                     || self.wave_j_gap(&p, (px, py))
                     || self.wave_j_warning(&p, (px, py))
                     || self.wave_j_lure(&p, (px, py))
@@ -2845,7 +2901,14 @@ impl Run {
                             | Motion::VentLift
                             | Motion::RollingCart
                             | Motion::EnemyPincers
+                            | Motion::ScissorPort
+                            | Motion::ScissorStar
+                            | Motion::SteamSample
                     ) {
+                        continue;
+                    }
+                    if self.wave_l_marked(&mut p, n) {
+                        kept.push(p);
                         continue;
                     }
                     if let Some(retain) = self.wave_h_body(&mut p, n) {
@@ -2864,6 +2927,7 @@ impl Run {
                     let mark_before = self.enemies[n].marked;
                     self.impact(&p, n, s);
                     if before > self.enemies[n].hp {
+                        self.wave_l_after_hit(&p, n);
                         self.wave_e_landed(&p, n, mark_before);
                     }
                     if before > self.enemies[n].hp && self.wave_b_hit(&mut p, n) {
