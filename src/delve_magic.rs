@@ -61,6 +61,9 @@ impl ActiveMagic {
         self.ailments[target].burn = duration;
         self.ailments[target].next_burn = next;
     }
+    pub(super) fn conduit_cold(&self, n:usize) -> u16 {
+        self.ailments.get(n).map_or(0, |a| a.chill.max(a.frozen))
+    }
     pub(super) fn aux_chill(&mut self,n:usize,ticks:u16) {
         if let Some(a)=self.ailments.get_mut(n) {a.chill=a.chill.max(ticks);}
     }
@@ -173,6 +176,7 @@ impl Run {
                 target
             };
             self.magic_effect(fx, at, focus, radius, power, s);
+            self.conduit_paid(fx, if fx == Magic::Frenzy { at } else { focus }, radius);
             self.aim = aimed;
         }
         self.aim = gun_aim;

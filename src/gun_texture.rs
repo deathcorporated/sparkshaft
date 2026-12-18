@@ -362,6 +362,8 @@ const SPECS: [Spec; 126] = [
 mod ranged_aux_art;
 #[path = "ranged_aux_art_next.rs"]
 mod ranged_aux_art_next;
+#[path = "ranged_spell_conduit_art.rs"]
+mod ranged_spell_conduit_art;
 fn legacy_stamp(mut s: &mut Stamp, id: usize, tick: u32) {
     let Spec(form, base, hi, glow) = SPECS[id.min(SPECS.len() - 1)];
     s.plate(-2, 1, 6, 6, STEEL, EDGE);
@@ -1413,7 +1415,9 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
         } else {
             ranged_aux_art_next::stamp(&mut s, i - 8)
         }
-    }) {
+    }) && !sparkshaft::ranged_spell_conduit::relative(id)
+        .is_some_and(|i| ranged_spell_conduit_art::stamp(&mut s, i))
+    {
         legacy_stamp(&mut s, id, tick);
     }
     // Same physical parts and positions on every weapon. These don't define weapon identity.

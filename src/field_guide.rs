@@ -142,6 +142,11 @@ fn motion_name(motion: Motion) -> &'static str {
         Motion::AuxTwinLead | Motion::AuxTwinCatch | Motion::AuxTwinned=>"ПОДХВАТ ИГЛЫ",
         Motion::AuxCrown | Motion::AuxCrownSpent=>"ОТГОЛОСОК ОТДАЧИ",
         Motion::AuxSpentCapsule=>"БОКОВОЙ ОСКОЛОК",
+        Motion::ConduitFlare => "ФОКУС ОГНЕННЫХ ЧАР",
+        Motion::ConduitIce | Motion::ConduitLatched => "ВЫСТРЕЛ ПОСЛЕ ОТТЕПЕЛИ",
+        Motion::ConduitCounter => "ОТБОЙ ОПЛАЧЕННОЙ ЯРОСТЬЮ",
+        Motion::ConduitCrook => "ОБРАТНЫЙ ХОД ОТ МЕТКИ",
+        Motion::ConduitReleased => "ПЕРЕНАПРАВЛЕННЫЙ СНАРЯД",
     }
 }
 

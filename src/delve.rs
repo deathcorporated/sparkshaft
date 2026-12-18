@@ -77,6 +77,8 @@ pub mod ranged_wave_e;
 pub mod ranged_wave_f;
 #[path = "ranged_aux_runtime.rs"]
 mod ranged_aux_runtime;
+#[path = "delve_conduit.rs"]
+mod delve_conduit;
 #[path = "ranged_wave_g.rs"]
 pub mod ranged_wave_g;
 #[path = "ranged_wave_h.rs"]
@@ -1911,6 +1913,7 @@ impl Run {
                             || ranged_wave_k::controlled(ray.motion)
                             || ranged_wave_l::controlled(ray.motion)
                             || crate::ranged_aux_catalog::browser_tag(ray.motion).is_some()
+                            || crate::ranged_spell_conduit::motion(ray.motion)
                         {
                             Motion::Normal
                         } else {
@@ -2287,7 +2290,8 @@ impl Run {
                 || ranged_wave_j::controlled(motion)
                 || ranged_wave_k::controlled(motion)
                 || ranged_wave_l::controlled(motion)
-                || crate::ranged_aux_catalog::browser_tag(motion).is_some())
+                || crate::ranged_aux_catalog::browser_tag(motion).is_some()
+                || crate::ranged_spell_conduit::motion(motion))
         {
             Motion::Normal
         } else {
@@ -2365,6 +2369,7 @@ impl Run {
                 && !ranged_wave_k::controlled(motion)
                 && !ranged_wave_l::controlled(motion)
                 && crate::ranged_aux_catalog::browser_tag(motion).is_none()
+                && !crate::ranged_spell_conduit::motion(motion)
                 && (echo
                     || matches!(motion, Motion::Ghost)
                     || (s.phase
@@ -2730,7 +2735,7 @@ impl Run {
                 }
                 continue;
             }
-            if self.aux_wait(&mut p) {
+            if self.aux_wait(&mut p) || self.conduit_wants_wait(&mut p) {
                 kept.push(p);
                 continue;
             }

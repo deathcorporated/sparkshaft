@@ -62,3 +62,17 @@ first-band ID; place each individual eight-record band contiguously.
   in-flight ray away from the hero, once. An absorbed hit doesn't count.
 * **15 / Фитильная коробка:** a real spent barrel or valve is a deflector
   for one short perpendicular shard. It never restores the consumed prop.
+
+## Four paid spell conduits
+The four additional models remain an independent block, located by its own
+motion marker. Fire (Burst/Burn) turns one already-fired ray toward the
+actual unobstructed paid spell center. Frost (Chill/Freeze) pauses one shot
+near a visibly chilled living ordinary target until its existing cold timer
+expires. Losing line of sight or the target releases the original course.
+Fury (Frenzy) interposes one close approaching enemy round without creating
+a second friendly shot. Necromancy (Mark) consumes one visible marked
+ordinary target's real mark/exposure and turns the nearby existing projectile
+backwards; the consumed target cannot be hit by that projectile. No free
+ammunition or spell proc on insufficient stamina or cooldown. Crafted model
+identity persists in the existing gun-ID save; transient flight interactions
+reset when leaving the room, like other projectiles.

@@ -2444,6 +2444,14 @@ pub fn paint_adjusted_bound(
         }
     }
     for b in &r.shots {
+        if b.conduit_held() {
+            let (x,y)=(b.x.round() as i32,b.y.round() as i32);
+            c.circle(x, y, 4, 0xa4e0fa, false);
+            c.line((x-5,y),(x-2,y),0xc5f1f3,false);
+            c.line((x+2,y),(x+5,y),0xc5f1f3,false);
+            c.p(x, y, PAPER);
+            continue;
+        }
         if r.optical_shadow_held(b) {
             let (x, y) = (b.x.round() as i32, b.y.round() as i32);
             c.circle(x, y, 3, 0xad9bdf, false);

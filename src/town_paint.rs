@@ -877,6 +877,10 @@ fn arsenal(c: &mut Canvas<'_>, h: &Town) {
             AuxTwinLead | AuxTwinCatch | AuxTwinned => 0xc4d1ff,
             AuxCrown | AuxCrownSpent => 0xdbeead,
             AuxSpentCapsule => 0xffac93,
+            ConduitFlare => 0xffa974,
+            ConduitIce | ConduitLatched => 0xa1e3f8,
+            ConduitCounter | ConduitReleased => 0xffd085,
+            ConduitCrook => 0xd6a3e6,
         };
         let x = 237 + i32::from(ray.delay).min(24) * 4;
         let y = 154 + (ray.angle * 5.0).round().clamp(-4., 4.) as i32;

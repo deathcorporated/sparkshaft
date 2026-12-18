@@ -26,16 +26,22 @@ fn key(app: &mut App, k: KeyCode) {
     app.update();
 }
 #[test]
-fn auxiliary_all_profiles_real_crafts_and_blue_cache_rewards_use_stable_relative_ids() {
+fn independent_ranges_real_crafts_and_blue_cache_rewards_use_stable_relative_ids() {
     use KeyCode::*;
-    for offset in 0..COUNT {
-        let id = aux_id(offset).unwrap();
+    use sparkshaft::ranged_spell_conduit as conduit;
+    for id in (0..COUNT).map(|offset| aux_id(offset).unwrap())
+        .chain(conduit::FIRST..conduit::FIRST + conduit::COUNT) {
         let mut a = app();
         {
             let mut p = a.world_mut().resource_mut::<ArenaPlay>();
             p.home = false;
-            p.run.resume_seeded(41, 0, 1, 55);
-            assert!(p.run.forge_available());
+            let found = (GUNS[id].unlock.max(42)..=48).any(|depth| {
+                (1..255).any(|seed| {
+                    p.run.resume_seeded(depth - 1, 0, 1, seed);
+                    p.run.forge_available() && p.run.mode == Mode::Fork
+                })
+            });
+            assert!(found, "actual bench after unlock for {id}");
             (p.run.px, p.run.py) = p.run.bench_spot();
         }
         key(&mut a, KeyF);

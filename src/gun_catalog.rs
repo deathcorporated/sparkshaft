@@ -122,6 +122,7 @@ pub enum Motion {
     AuxThinSpent,
     AuxTwinned,
     AuxCrownSpent,
+    ConduitFlare, ConduitIce, ConduitLatched, ConduitCounter, ConduitCrook, ConduitReleased,
     CurtainSalvage,
     TetherAnchor,
     Listen,
@@ -224,7 +225,7 @@ pub fn encode_slot(id: Option<GunId>) -> String {
     id.map_or_else(|| "-".into(), |id| id.to_string())
 }
 
-pub const GUNS: [GunSpec; 126 + crate::ranged_aux_catalog::COUNT] = [
+pub const GUNS: [GunSpec; 126 + crate::ranged_aux_catalog::COUNT + crate::ranged_spell_conduit::COUNT] = [
     gun!("ИМПУЛЬС","Быстрый прямой одиночный выстрел.",0,0,13;
         ray(0.,0,Normal,1.0)),
     gun!("ВЕЕР","Прямой заряд и два боковых луча.",0,1,18;
@@ -505,6 +506,10 @@ pub const GUNS: [GunSpec; 126 + crate::ranged_aux_catalog::COUNT] = [
     crate::ranged_aux_catalog::AUX[13],
     crate::ranged_aux_catalog::AUX[14],
     crate::ranged_aux_catalog::AUX[15],
+    crate::ranged_spell_conduit::CATALOG[0],
+    crate::ranged_spell_conduit::CATALOG[1],
+    crate::ranged_spell_conduit::CATALOG[2],
+    crate::ranged_spell_conduit::CATALOG[3],
 ];
 
 #[cfg(test)]
