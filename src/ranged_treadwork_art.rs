@@ -38,6 +38,9 @@ pub(super) fn stamp(s: &mut Stamp, i: usize) -> bool {
             // Visible twin carriage rails with offset toothed clamp.
             tang(s);
             s.plate(5, -3, 16, 7, BLUE, ICE);
+            // The guides bolt to the carriage body, not hover around it.
+            join(s, (13, -6), (13, 6), STEEL, EDGE);
+            join(s, (23, -6), (23, 7), BRONZE, GOLD);
             for y in [-7, 6] {
                 s.plate(11, y, 18, 3, STEEL, EDGE);
                 for x in [16, 21, 26] {
@@ -54,6 +57,7 @@ pub(super) fn stamp(s: &mut Stamp, i: usize) -> bool {
             // High scope and angled open support on two grounded heels.
             tang(s);
             s.plate(5, -2, 19, 5, BRONZE, GOLD);
+            join(s, (13, -5), (13, -1), STEEL, EDGE);
             s.plate(10, -10, 7, 7, STEEL, ICE);
             s.box_at(12, -9, 3, 3, BLUE);
             join(s, (19, 2), (12, 8), BRONZE, GOLD);
@@ -107,6 +111,7 @@ pub(super) fn stamp(s: &mut Stamp, i: usize) -> bool {
             // Reservoir and long hold-and-release valve linked to a breathing reed.
             tang(s);
             s.plate(6, -3, 19, 6, BLUE, ICE);
+            join(s, (11, -5), (12, 1), GREEN, MINT);
             s.plate(8, -8, 7, 5, GREEN, MINT);
             s.plate(14, 3, 7, 5, PLUM, LAV);
             s.spindle(11, -5, 3, STEEL, GOLD);
@@ -124,7 +129,6 @@ pub(super) fn stamp(s: &mut Stamp, i: usize) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::gun_texture::{SH, SW, shape};
     use sparkshaft::gun_catalog::TREADWORK_FIRST;
     use std::collections::BTreeSet;
