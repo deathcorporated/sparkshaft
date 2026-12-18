@@ -1320,3 +1320,43 @@ fn native_r_switch_echo_moves_one_real_artifact_ray_to_the_previous_position() {
     assert!(own.iter().any(|q| q.y == 100.) && own.iter().any(|q| q.y > 114.));
     assert!(p.threshold_flank().is_none());
 }
+
+#[test]
+fn rescue_native_rack_stamps_and_keyboard_interlock() {
+    use sparkshaft::delve::ranged_rescue::{COUNT, FIRST};
+    let mut masks = std::collections::HashSet::new();
+    for id in FIRST..FIRST + COUNT {
+        let mut out = vec![0; crate::hi_canvas::WIDTH * crate::hi_canvas::HEIGHT * 4];
+        crate::gun_texture::draw(&mut out, id, (115., 80.), (1., 0.), 2.4, 0, 0);
+        let stamp: Vec<_> = out.chunks_exact(4).map(|pixel| pixel[3] != 0).collect();
+        assert!(stamp.iter().filter(|&&v| v).count() > 1000);
+        assert!(masks.insert(stamp));
+    }
+    let home = Profile::new();
+    let mut a = app(&home.0);
+    {
+        let mut p = a.world_mut().resource_mut::<ArenaPlay>();
+        p.home = false;
+        p.run.resume_seeded(10, 0, 1, 0);
+        p.run.layout.cover.clear();
+        p.run.gun_ids[0] = (FIRST + 1) as _;
+        p.run.auto_aim = false;
+        p.options.auto_aim = false;
+    }
+    let start = p(&a).run.attack_count;
+    key(&mut a, KeyJ);
+    key(&mut a, KeyJ);
+    assert_eq!(p(&a).run.attack_count, start);
+    // Export a partially lit ready indicator using the actual in-game painter.
+    if let Some(path) = std::env::var_os("SPARK_RESCUE_FRAME") {
+        let mut frame = vec![0; crate::hi_canvas::WIDTH * crate::hi_canvas::HEIGHT * 4];
+        crate::delve_paint::paint(&mut frame, &p(&a).run);
+        fs::write(path, frame).unwrap();
+    }
+    key(&mut a, KeyJ);
+    assert_eq!(p(&a).run.attack_count, start + 1);
+    for _ in 0..27 {
+        key(&mut a, KeyJ);
+    }
+    assert_eq!(p(&a).run.attack_count, start + 1);
+}

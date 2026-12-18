@@ -431,6 +431,8 @@ mod ranged_threadwork_art;
 mod ranged_conduit_next_art;
 #[path = "ranged_tech_rack_art.rs"]
 mod ranged_tech_rack_art;
+#[path = "ranged_rescue_art.rs"]
+mod ranged_rescue_art;
 fn legacy_stamp(mut s: &mut Stamp, id: usize, tick: u32) {
     let Spec(form,base,hi,glow)=sparkshaft::delve::ranged_stormwork::index(id)
         .map(stormwork_art::spec).unwrap_or(SPECS[id.min(SPECS.len()-1)]);
@@ -1654,7 +1656,8 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
     let mut s = Stamp([0; (SW * SH) as usize]);
     if sparkshaft::delve::ranged_stormwork::index(id).is_some(){
         legacy_stamp(&mut s,id,tick);
-    } else if !ranged_profile_refinement::stamp(&mut s, id)
+    } else if !sparkshaft::delve::ranged_rescue::index(id).is_some_and(|i| ranged_rescue_art::stamp(&mut s, i))
+        && !ranged_profile_refinement::stamp(&mut s, id)
         && !sparkshaft::ranged_aux_catalog::relative(id).is_some_and(|i| {
             if i < 8 {
                 ranged_aux_art::stamp(&mut s, i)

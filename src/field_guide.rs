@@ -237,6 +237,10 @@ fn motion_name(motion: Motion) -> &'static str {
         Motion::AuxQuarterWing | Motion::AuxWingDone => "БОКОВОЙ ЛУЧ",
         Motion::AuxBodyBank | Motion::AuxBodyBankSpent => "ОТСКОК ОТ ЦЕЛИ",
         Motion::AuxSenseNail | Motion::AuxSensorWait => "ШТИФТ-ДАТЧИК",
+        Motion::RescueBeacon => "ПОВОРОТ К ВХОДУ",
+        Motion::RescueInterlock => "РОВНЫЙ ЧИСТЫЙ ПРИЦЕЛ",
+        Motion::RescueSurvey => "БЛИЖНИЙ ЗАМЕР",
+        Motion::RescueSurveyExtended => "ЗАМЕР: ДАЛЬНИЙ ЗАРЯД",
     }
 }
 

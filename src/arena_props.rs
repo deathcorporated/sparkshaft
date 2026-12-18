@@ -330,6 +330,7 @@ mod tests {
             tech_brake_slowed: false,
             master_e: Default::default(),
             storm: Default::default(),
+            rescue_hook: false,
             donor_impression: None,
         }
     }

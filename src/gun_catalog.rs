@@ -269,6 +269,10 @@ pub enum Motion {
 
 
     StormLamp,
+    RescueBeacon,
+    RescueInterlock,
+    RescueSurvey,
+    RescueSurveyExtended,
     StormDrip,
     StormRail,
     StormSteam,
@@ -340,7 +344,7 @@ pub fn encode_slot(id: Option<GunId>) -> String {
     id.map_or_else(|| "-".into(), |id| id.to_string())
 }
 
-pub const GUNS: [GunSpec; 150 + crate::ranged_aux_catalog::COUNT + crate::ranged_spell_conduit::COUNT + crate::ranged_signal_catalog::COUNT + crate::delve::ranged_stormwork::COUNT + crate::ranged_conduit_next::COUNT + crate::ranged_tech_rack::COUNT + crate::ranged_threadwork_catalog::COUNT] = [
+pub const GUNS: [GunSpec; 150 + crate::ranged_aux_catalog::COUNT + crate::ranged_spell_conduit::COUNT + crate::ranged_signal_catalog::COUNT + crate::delve::ranged_stormwork::COUNT + crate::ranged_conduit_next::COUNT + crate::ranged_tech_rack::COUNT + crate::ranged_threadwork_catalog::COUNT + crate::delve::ranged_rescue::COUNT] = [
     gun!("ИМПУЛЬС","Быстрый прямой одиночный выстрел.",0,0,13;
         ray(0.,0,Normal,1.0)),
     gun!("ВЕЕР","Прямой заряд и два боковых луча.",0,1,18;
@@ -745,6 +749,12 @@ pub const GUNS: [GunSpec; 150 + crate::ranged_aux_catalog::COUNT + crate::ranged
     crate::ranged_aux_catalog::AUX[37],
     crate::ranged_aux_catalog::AUX[38],
     crate::ranged_aux_catalog::AUX[39],
+    gun!("БАКЕН","Заряд поворачивает к входу, если изначально направлен туда и ему виден весь путь; гаснет, дойдя до входа.",18,0,25;
+        ray(0.,0,RescueBeacon,1.0)),
+    gun!("ШЛЮЗ","Удерживайте огонь и ровное направление: после трёх тактов чистой линии вылетит один быстрый заряд. Нужен новый нажим.",22,1,22;
+        ray(0.,0,RescueInterlock,1.25)),
+    gun!("МЕРНИК","Первая пуля гаснет вблизи. Подтверждённое попадание из неё даёт следующий дальний выстрел; дальний не пополняет запас.",29,0,17;
+        ray(0.,0,RescueSurvey,1.12)),
 ];
 pub const SIGNAL_FIRST: usize = crate::ranged_signal_catalog::first(&GUNS);
 pub const THREADWORK_FIRST: usize = crate::ranged_threadwork_catalog::first(&GUNS);
@@ -808,6 +818,7 @@ mod tests {
                 && i != crate::ranged_aux_catalog::FIRST_FOURTH
                 && i != crate::ranged_aux_catalog::FIRST_FIFTH
                 && i != crate::ranged_spell_conduit::FIRST
+                && i != crate::delve::ranged_rescue::FIRST
             {
                 assert!(spec.unlock > GUNS[i - 1].unlock,"unlock order at {i}: {}",spec.name);
             }

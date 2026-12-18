@@ -2345,6 +2345,25 @@ pub fn paint_adjusted_bound(
             !reduced && fx.ttl % 4 < 2,
         );
     }
+    if r.rescue_survey_ready() {
+        let x = r.px as i32;
+        let y = r.py as i32 + 12;
+        c.r(x - 5, y, 11, 1, ICE);
+        c.r(x - 5, y - 2, 1, 2, ICE);
+        c.r(x + 5, y - 2, 1, 2, ICE);
+    }
+    if let Some(((dx, dy), settled, discharged)) = r.rescue_interlock()
+        && settled > 0
+    {
+        // Read alongside the muzzle; don't overlay the native weapon sprite.
+        let x = (r.px + dx * 10. - dy * 14.).clamp(12., 372.) as i32;
+        let y = (r.py + dy * 10. + dx * 14.).clamp(56., 190.) as i32;
+        c.r(x - 7, y - 4, 14, 8, INK);
+        for i in 0..3 {
+            let color = if discharged || i >= i32::from(settled) { MUTE } else { GOLD };
+            c.r(x - 5 + i * 4, y - 2, 2, 3, color);
+        }
+    }
     for e in &r.enemies {
         if e.hp <= 0 {
             continue;

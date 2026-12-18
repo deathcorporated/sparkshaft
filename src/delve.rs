@@ -65,6 +65,8 @@ pub mod inventory_arena;
 pub mod mech;
 #[path = "ranged_stormwork.rs"]
 pub mod ranged_stormwork;
+#[path = "ranged_rescue.rs"]
+pub mod ranged_rescue;
 #[path = "ranged_wave_a.rs"]
 mod ranged_wave_a;
 #[path = "ranged_wave_b.rs"]
@@ -202,6 +204,7 @@ fn physical_ballistics(m: Motion) -> bool {
         || ranged_wave_o::controlled(m)
         || crate::ranged_aux_catalog::browser_tag(m).is_some()
         || ranged_stormwork::controlled(m)
+        || ranged_rescue::controlled(m)
         || crate::ranged_spell_conduit::motion(m)
         || ranged_signal::controlled(m)
         || ranged_threadwork::controlled(m)
@@ -242,6 +245,7 @@ pub struct Shot {
     tech_brake_slowed: bool,
     master_e: masterwork_e::ShotState,
     storm: ranged_stormwork::RayState,
+    rescue_hook: bool,
     donor_impression: Option<(usize, GunId)>,
 }
 
@@ -338,6 +342,7 @@ pub struct Run {
     ranged_n: ranged_wave_n::Kit,
     ranged_o: ranged_wave_o::Kit,
     ranged_storm: ranged_stormwork::Kit,
+    rescue: ranged_rescue::Station,
     pub room: usize,
     pub route: u8,
     pub layout: Layout,
@@ -483,6 +488,7 @@ impl Run {
             ranged_n: Default::default(),
             ranged_o: Default::default(),
             ranged_storm: Default::default(),
+            rescue: Default::default(),
             contour: Default::default(),
             mech: Default::default(),
             mech_wave_cd: 0,
@@ -731,6 +737,7 @@ impl Run {
         self.storm_enter();
         self.aux_gear = Default::default();
         self.aux_last_hp = self.hp;
+        self.rescue.set_entry((self.px, self.py));
         self.aim_target = None;
         self.spell_lock = None;
         self.dodge = 0;
@@ -1914,9 +1921,11 @@ impl Run {
         self.wave_b_tick(i, melee);
         let gun_id = self.active_gun_id();
         self.aux_gear_input(gun_id, i, melee, pointing);
+        self.rescue_model_track(gun_id);
         let tether = self.wave_i_anchor_press(gun_id, i, melee);
         let queued_dodge = self.wave_g_fire(gun_id, i.fire, melee);
         let fire = self.wave_f_fire(gun_id, i.fire, melee) || queued_dodge.is_some();
+        let rescue_ready = self.rescue_can_fire(gun_id, i.fire && !melee && self.dodge == 0, self.aim);
         if !melee
             && !tether
             && fire
@@ -1930,6 +1939,7 @@ impl Run {
             && self.wave_k_can_fire(gun_id)
             && self.wave_l_can_fire(gun_id)
             && self.wave_n_can_fire(gun_id)
+            && rescue_ready
         {
             self.attack_count = self.attack_count.saturating_add(1);
             let first_shot = self.shots.len();
@@ -1943,6 +1953,7 @@ impl Run {
                 self.shoot(aim, s, false, gun_id);
                 if self.shots.len() > old_shots {
                     self.aux_gear_after_shot(gun_id);
+                    self.rescue_released(gun_id);
                 }
                 self.wave_c_counterweight(gun_id);
             }
@@ -2466,6 +2477,7 @@ impl Run {
                 || crate::ranged_aux_catalog::browser_tag(motion).is_some()
                 || crate::ranged_spell_conduit::motion(motion)
                 || ranged_stormwork::controlled(motion)
+                || ranged_rescue::controlled(motion)
                 || ranged_signal::controlled(motion)
                 || ranged_threadwork::controlled(motion)
                 || crate::ranged_conduit_next::physical(motion))
@@ -2474,7 +2486,10 @@ impl Run {
         } else {
             motion
         };
+        let motion = self.rescue_measured_motion(motion, !echo && !subshot);
         let age = match motion {
+            Motion::RescueSurvey => 5,
+            Motion::RescueSurveyExtended => 40,
             Motion::Return => 104,
             Motion::Stall => 85,
             Motion::Switchback | Motion::Glider => 50,
@@ -2553,6 +2568,7 @@ impl Run {
             tech_brake_slowed: false,
             master_e: Default::default(),
             storm: Default::default(),
+            rescue_hook: false,
             donor_impression: None,
         });
     }
@@ -2811,6 +2827,7 @@ impl Run {
                 tech_brake_slowed: false,
                 master_e: Default::default(),
                 storm: Default::default(),
+                rescue_hook: false,
                 donor_impression: None,
             });
         }
@@ -2997,6 +3014,10 @@ impl Run {
             self.workshop_c_projectile(&mut p);
             self.workshop_e_projectile(&mut p);
             self.workshop_g_chute(&mut p);
+            if self.rescue_path(&mut p) {
+                self.effect(p.x, p.y, 9., 12, 2);
+                continue;
+            }
             if self.storm_path(&mut p) {
                 kept.push(p);
                 continue;
@@ -3274,6 +3295,7 @@ impl Run {
                         self.wave_n_recipe_hit(&mut p, n);
                         self.wave_e_landed(&p, n, mark_before);
                         self.signal_landed(&p, n);
+                        self.rescue_impact(&p);
                     }
                     if before > self.enemies[n].hp && self.wave_b_hit(&mut p, n) {
                         kept.push(p);
