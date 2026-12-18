@@ -23,6 +23,8 @@ fn filter(i: usize) -> (i32, i32, i32, i32) {
 fn row(i: usize) -> (i32, i32, i32, i32) {
     (29, 99 + 11 * i as i32, 165, 10)
 }
+const PROFILE_ORIGIN: (f32, f32) = (225., 122.);
+const PROFILE_SCALE: f32 = 1.5;
 const APPLY: (i32, i32, i32, i32) = (98, 165, 96, 12);
 pub fn hit(x: i32, y: i32) -> Option<Hit> {
     let overlaps =
@@ -172,7 +174,15 @@ pub(super) fn draw(c: &mut Canvas<'_>, r: &Run) {
             .collect::<Vec<_>>()
             .join(" / ");
         c.t(&clip(spec.name, 24), 201, 96, 1, PAPER);
-        crate::gun_texture::draw(c.0, r.atelier_sel, (225., 122.), (1., 0.), 1.7, 0, 0);
+        crate::gun_texture::draw(
+            c.0,
+            r.atelier_sel,
+            PROFILE_ORIGIN,
+            (1., 0.),
+            PROFILE_SCALE,
+            0,
+            0,
+        );
         c.t(&format!("РУБЕЖ {}", spec.unlock), 284, 113, 1, MUTE);
         c.t(&format!("{} КАДР.", spec.cooldown), 284, 124, 1, MUTE);
         c.t(&g, 201, 140, 1, ICE);
@@ -279,7 +289,7 @@ mod tests {
         let mut raw = vec![0; 384 * 216 * 4];
         for i in 0..GUNS.len() {
             raw.fill(0);
-            crate::gun_texture::draw(&mut raw, i, (225., 122.), (1., 0.), 1.7, 0, 0);
+            crate::gun_texture::draw(&mut raw, i, PROFILE_ORIGIN, (1., 0.), PROFILE_SCALE, 0, 0);
             let live = raw.chunks_exact(4).enumerate().filter(|(_, p)| p[3] != 0);
             for (at, _) in live {
                 assert!(
