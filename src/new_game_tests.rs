@@ -216,9 +216,11 @@ fn town_only_progress_still_requires_confirmation_and_failed_publish_keeps_it() 
     let dir = Sandbox::new();
     let root = &dir.0;
     existing(root);
-    for version in 1..=8 {
+    for version in 1..=7 {
         fs::remove_file(root.join(format!("arena-checkpoint-v{version}.txt"))).unwrap();
     }
+    // The fixture's current checkpoint follows the production file constant.
+    fs::remove_file(root.join(crate::save_slots::ARENA)).unwrap();
     let mut app = app_for(root);
     assert!(!app.world().resource::<ArenaPlay>().title_resumable);
     for k in [KeyN, Enter] {
