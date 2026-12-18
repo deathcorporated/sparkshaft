@@ -325,7 +325,7 @@ fn production_composer_renders_reduced_motion_brace_and_then_the_live_pair_modal
 }
 
 #[test]
-fn thirty_two_specialty_rewards_use_physical_fixed_depth_refills_through_update() {
+fn thirty_four_specialty_rewards_use_physical_fixed_depth_refills_through_update() {
     use sparkshaft::delve::ranged_wave_c::TRAINING_DEPTHS;
     let schedule = TRAINING_DEPTHS
         .into_iter()
@@ -356,6 +356,8 @@ fn thirty_two_specialty_rewards_use_physical_fixed_depth_refills_through_update(
             (42, 148),
             (30, 153),
             (37, 155),
+            (31, 159),
+            (32, 161),
         ]);
     for (depth, expected) in schedule {
         let home = Profile::new();

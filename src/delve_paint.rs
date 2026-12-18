@@ -1023,6 +1023,32 @@ fn hazard_tiles(c: &mut Canvas<'_>, r: &Run) {
 }
 
 fn arena_props(c: &mut Canvas<'_>, r: &Run) {
+    if let Some(n) = r.cadence_next() {
+        let (x, y) = (r.px.round() as i32 - 4, r.py.round() as i32 + 12);
+        for i in 0..3 {
+            c.r(x + i * 3, y, 2, 2, if i + 1 == i32::from(n) { 0xbcf1dd } else { 0x374950 });
+        }
+    }
+    if let Some(((x, y), left)) = r.cadence_follow() {
+        let (x, y) = (x.round() as i32, y.round() as i32);
+        c.r(x - 6, y + 11, 12, 2, 0x312d2a);
+        c.r(x - 6, y + 11, i32::from(left), 2, 0xffe0aa);
+        c.p(x - 7, y + 11, 0xffe0aa);
+        c.p(x + 6, y + 11, 0xffe0aa);
+    }
+    for (a, b) in r.cadence_tails() {
+        let (a, b) = ((a.0.round() as i32, a.1.round() as i32), (b.0.round() as i32, b.1.round() as i32));
+        c.line(a, b, 0xb4dbf4, false);
+        if crate::hi_canvas::is_native(c.0) {
+            c.line((a.0, a.1 + 1), (b.0, b.1 + 1), 0x608ab3, true);
+        }
+    }
+    for ((x, y), visible) in r.cadence_sight() {
+        let (x, y) = (x.round() as i32, y.round() as i32);
+        let col = if visible { 0xadebf1 } else { 0x475e6b };
+        c.p(x - 3, y, col); c.p(x + 3, y, col);
+        if visible { c.p(x, y - 3, col); c.p(x, y + 3, col); }
+    }
     if let Some(s) = r.work_stroke() {
         let a = (s.a.0.round() as i32, s.a.1.round() as i32);
         let b = (s.b.0.round() as i32, s.b.1.round() as i32);

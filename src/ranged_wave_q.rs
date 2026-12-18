@@ -326,3 +326,215 @@ impl Run {
             || line_clear(&self.layout.cover, (self.px, self.py), (p.x, p.y))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::delve::{Enemy, Input, Mode, Rect};
+    fn foe(x: f32, y: f32) -> Enemy {
+        Enemy {
+            x,
+            y,
+            kind: 0,
+            hp: 80,
+            max_hp: 80,
+            windup: 500,
+            recovery: 0,
+            lunge: 0,
+            cooldown: 0,
+            marked: 0,
+            attack_dir: (0., 0.),
+        }
+    }
+    fn duel(id: u16) -> Run {
+        let mut r = Run::new();
+        r.mode = Mode::Fight;
+        r.gun_ids[0] = id;
+        r.layout.cover.clear();
+        r.props.clear();
+        r.enemies = vec![foe(330., 168.)];
+        r.auto_aim = false;
+        (r.px, r.py) = (170., 100.);
+        r
+    }
+    fn fire(r: &mut Run) {
+        r.step(Input {
+            fire: true,
+            ax: 1,
+            ..Default::default()
+        });
+    }
+    fn ticks(r: &mut Run, n: usize) {
+        for _ in 0..n {
+            r.step(Input::default());
+        }
+    }
+    #[test]
+    fn triplet_cycles_distinct_real_shapes_between_three_real_attacks() {
+        let mut r = duel(158);
+        assert_eq!(r.cadence_next(), Some(1));
+        fire(&mut r);
+        assert!(r.shots.iter().any(|p| p.motion == Motion::Pierce));
+        assert_eq!(r.cadence_next(), Some(2));
+        r.shot_cd = 0;
+        fire(&mut r);
+        assert_eq!(
+            r.shots
+                .iter()
+                .filter(|p| p.motion == Motion::Reflect)
+                .count(),
+            2
+        );
+        assert_eq!(r.cadence_next(), Some(3));
+        r.shot_cd = 0;
+        fire(&mut r);
+        assert!(r.shots.iter().any(|p| p.motion == Motion::TimedPulse));
+        assert_eq!(r.queued_rays.len(), 1);
+        assert_eq!(r.cadence_next(), Some(1));
+        assert_eq!(r.attack_count, 3);
+    }
+    #[test]
+    fn second_muzzle_requires_actual_steps_and_uses_new_position_not_old() {
+        let mut r = duel(159);
+        fire(&mut r);
+        assert_eq!(r.cadence_follow().unwrap().0, (170., 100.));
+        for _ in 0..9 {
+            r.step(Input {
+                dy: 1,
+                ..Default::default()
+            });
+        }
+        assert!(r.cadence_follow().is_none());
+        assert_eq!(r.attack_count, 1);
+        assert_eq!(r.shots.len(), 2);
+        assert!(
+            r.shots
+                .iter()
+                .any(|q| q.subshot && q.origin.1 > 112. && q.vx > 0.)
+        );
+        let mut r = duel(159);
+        fire(&mut r);
+        ticks(&mut r, 10);
+        assert_eq!(r.shots.len(), 1);
+        assert!(r.cadence_follow().is_none());
+    }
+    #[test]
+    fn ellipse_visits_both_halves_then_leaves_once_with_original_aim() {
+        let mut r = duel(160);
+        fire(&mut r);
+        ticks(&mut r, 10);
+        assert!(r.shots[0].y > 110.);
+        ticks(&mut r, 20);
+        assert!(r.shots[0].y < 90.);
+        ticks(&mut r, 12);
+        assert_eq!(r.shots.len(), 1);
+        assert_eq!(r.shots[0].motion, Motion::Normal);
+        assert!(r.shots[0].vx > 0. && r.shots[0].vy == 0.);
+    }
+    #[test]
+    fn live_tail_hits_where_its_harmless_front_just_passed() {
+        let mut r = duel(161);
+        r.enemies[0] = foe(183., 100.);
+        fire(&mut r);
+        ticks(&mut r, 3);
+        assert!(r.shots[0].x > r.enemies[0].x);
+        assert_eq!(r.enemies[0].hp, 80);
+        ticks(&mut r, 7);
+        assert_eq!(r.enemies[0].hp, 79);
+        assert!(r.cadence_tails().next().is_some());
+    }
+    #[test]
+    fn impact_fan_uses_current_manual_aim_and_excludes_contact_body() {
+        let mut r = duel(162);
+        r.enemies[0] = foe(204., 100.);
+        fire(&mut r);
+        for _ in 0..9 {
+            r.step(Input {
+                ay: -1,
+                ..Default::default()
+            });
+        }
+        assert_eq!(r.enemies[0].hp, 80);
+        assert_eq!(r.shots.len(), 3);
+        assert!(
+            r.shots
+                .iter()
+                .all(|p| p.vy < 0. && p.subshot && p.origin.0 > 188.)
+        );
+    }
+    #[test]
+    fn cross_current_uses_real_body_crossing_outside_the_direct_contact() {
+        let mut r = duel(163);
+        r.enemies[0] = foe(208., 88.);
+        r.enemies[0].kind = 2;
+        r.enemies[0].windup = 0;
+        r.enemies[0].lunge = 6;
+        r.enemies[0].attack_dir = (0., 1.);
+        fire(&mut r);
+        ticks(&mut r, 4);
+        assert!(
+            r.shots
+                .iter()
+                .any(|p| p.motion == Motion::Normal && p.vy > 1.)
+        );
+        let mut r = duel(163);
+        r.enemies[0] = foe(208., 88.);
+        fire(&mut r);
+        ticks(&mut r, 4);
+        assert!(
+            r.shots
+                .iter()
+                .any(|p| p.motion == Motion::CrossCurrent && p.vy == 0.)
+        );
+    }
+    #[test]
+    fn speed_exchange_uses_two_real_frames_and_keeps_directions_and_count() {
+        let mut r = duel(0);
+        r.gun_ids[1] = 164;
+        fire(&mut r);
+        ticks(&mut r, 13);
+        r.step(Input {
+            weapon_shift: 1,
+            ..Default::default()
+        });
+        assert_eq!(r.active_gun_id(), 164);
+        r.px = r.shots[0].x - 6.;
+        fire(&mut r);
+        assert_eq!(r.shots.len(), 2);
+        let p = r
+            .shots
+            .iter()
+            .find(|p| p.motion == Motion::SpeedTagged)
+            .unwrap();
+        let q = r.shots.iter().find(|p| p.frame == 1).unwrap();
+        assert!(p.vx < 4. && q.vx > 5. && p.vy == 0. && q.vy == 0.);
+        assert_eq!(r.attack_count, 2);
+    }
+    #[test]
+    fn sightline_uses_actual_hero_position_for_contact_not_ghost_collision() {
+        let mk = || {
+            let mut r = duel(165);
+            r.enemies[0] = foe(240., 100.);
+            r.layout.cover = vec![Rect {
+                x: 199,
+                y: 110,
+                w: 35,
+                h: 7,
+            }];
+            r
+        };
+        let mut r = mk();
+        fire(&mut r);
+        r.step(Input {
+            dy: 1,
+            dodge: true,
+            ..Default::default()
+        });
+        ticks(&mut r, 15);
+        assert_eq!(r.enemies[0].hp, 80);
+        let mut r = mk();
+        fire(&mut r);
+        ticks(&mut r, 15);
+        assert_eq!(r.enemies[0].hp, 79);
+    }
+}
