@@ -1536,3 +1536,49 @@ fn staple_keyboard_draws_two_actual_contact_lobes_and_leaves_middle_foe_alone() 
     assert!(p(&a).run.enemies[..2].iter().all(|e|e.hp<20));
     assert_eq!(p(&a).run.enemies[2].hp,20);
 }
+
+#[test]
+fn stride_switch_native_wake_reacts_to_keyboard_crossing_without_a_second_projectile() {
+    let home = Profile::new();
+    let mut a = app(&home.0);
+    let mut physical = Assets::<Image>::default();
+    let mut image = Image::default();
+    image.data = Some(vec![0;1536*864*4]);
+    let texture = physical.add(image);
+    a.insert_resource(physical).insert_resource(Display { texture: texture.clone(), target: None });
+    a.add_systems(Update, compose.after(update));
+    {
+        let mut v = a.world_mut().resource_mut::<ArenaPlay>();
+        v.home = false;
+        v.options.reduced = true;
+        v.options.auto_aim = false;
+        v.run.resume_seeded(0,0,1,55);
+        (v.run.px,v.run.py)=(170.,100.);
+        v.run.layout.cover.clear();
+        v.run.props.clear();
+        v.run.enemies.truncate(1);
+        let e=&mut v.run.enemies[0];
+        (e.x,e.y,e.windup)=(328.,165.,500);
+        v.run.gun_ids[0]=159;
+    }
+    key(&mut a,ArrowRight);
+    key(&mut a,KeyJ);
+    for _ in 0..5 {key(&mut a,KeyS);}
+    let (origin,toward)=p(&a).run.cadence_stride_guides().next().unwrap();
+    assert!(toward.0>origin.0+10.);
+    let (x,y)=(origin.0.round() as usize *4, origin.1.round() as usize *4);
+    {
+        let images=a.world().resource::<Assets<Image>>();
+        let pixels=images.get(&texture).unwrap().data.as_ref().unwrap();
+        assert!((y-8..y+12).any(|row|(x..x+48).any(|col|{
+            let n=(row*1536+col)*4;
+            pixels[n..n+3]==[0xff,0xe0,0xaa]
+        })));
+    }
+    for _ in 0..6 {key(&mut a,KeyW);}
+    let shots=&p(&a).run.shots;
+    assert_eq!(shots.len(),1);
+    assert!(shots[0].vx.abs()<0.01 && shots[0].vy< -2.);
+    assert_eq!(p(&a).run.attack_count,1);
+    assert!(p(&a).run.cadence_stride_guides().next().is_none());
+}
