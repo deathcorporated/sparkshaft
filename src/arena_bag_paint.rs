@@ -207,10 +207,10 @@ pub fn paint(
         c.0,
         Icon::UpgradeKit,
         Frame {
-            x: 312,
-            y: 48,
-            w: 13,
-            h: 13,
+            x: 273,
+            y: 45,
+            w: 21,
+            h: 18,
         },
         r.upgrade_kits == 0,
     );
