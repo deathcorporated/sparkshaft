@@ -37,7 +37,7 @@ fn app(controls: Controls, field: bool, second: bool) -> App {
     a
 }
 #[test]
-fn fight_switches_public_tab_and_r_in_both_control_formats_and_respects_melee_and_ui() {
+fn fight_switches_public_tab_and_r_in_all_supported_control_formats_and_respects_melee_and_ui() {
     let canonical = Controls::default().encode();
     let old = |version, remove: &[&str]| {
         let mut out = format!("controls-v{version}\n");
@@ -51,9 +51,13 @@ fn fight_switches_public_tab_and_r_in_both_control_formats_and_respects_melee_an
         }
         out
     };
-    let v1 = old(1, &["pair-console:", "rack-slot:", "town-training:"]);
-    let v2 = old(2, &["town-training:"]);
-    for text in [&canonical, &v1, &v2] {
+    let v1 = old(
+        1,
+        &["pair-console:", "rack-slot:", "town-training:", "town-magic-scrap:"],
+    );
+    let v2 = old(2, &["town-training:", "town-magic-scrap:"]);
+    let v3 = old(3, &["town-magic-scrap:"]);
+    for text in [&canonical, &v1, &v2, &v3] {
         let config = Controls::decode(text).unwrap();
         let mut a = app(config.clone(), false, true);
         let a0 = p(&a).run.active_gun_id();
