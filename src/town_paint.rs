@@ -996,7 +996,7 @@ fn arsenal(c: &mut Canvas<'_>, h: &Town) {
             TechRackDecoy => 0xffc591,
             TechRackCover => 0xa3e4bc,
             TechRackBackflow => 0xd1b1f2,
-            TechRackBrake => 0xe9d8a5,
+            TechRackBrake | TechRackCrossed => 0xe9d8a5,
             TechRackClamp => 0x91dce3,
             TechRackMine => 0xedaf82,
             TechRackFront => 0xf3d497,

@@ -9,8 +9,18 @@ fn d2(a:XY,b:XY)->f32{dist2(a.0-b.0,a.1-b.1)}
 fn path(cover:&[Rect],a:XY,b:XY,r:f32)->bool {
     !blocked(cover,b.0,b.1,r) && line_clear(cover,a,b)
 }
+fn brake_path(cover:&[Rect],a:XY,b:XY)->bool {
+    let steps=(d2(a,b).sqrt().ceil() as usize).max(1);
+    (1..=steps).all(|step|{
+        let t=step as f32 / steps as f32;
+        !blocked(cover,a.0+(b.0-a.0)*t,a.1+(b.1-a.1)*t,1.)
+    })
+}
 fn live(p:&Shot,m:Motion)->bool{
     p.age>1 && !p.hostile && !p.subshot && p.motion==m
+}
+impl Shot {
+    pub fn tech_brake_crossed(&self)->bool { self.motion==Motion::TechRackCrossed && !self.hostile }
 }
 fn turn(s:&mut Shot,dir:XY){
     s.heading=dir;s.vx=dir.0*s.speed;s.vy=dir.1*s.speed;
@@ -49,24 +59,54 @@ impl Run {
         }
         true
     }
-    pub(super) fn tech_slowed_collisions(&mut self, shots:&mut [Shot]){
-        let Some(f)=self.expedition_field().filter(|f|f.tool==Tool::Brake) else{return;};
+    pub(super) fn tech_slowed_collisions(&mut self, shots: &mut [Shot]) {
+        let Some(field)=self.expedition_field().filter(|f|f.tool==Tool::Brake) else{return;};
         for i in 0..shots.len() {
-            let p=&shots[i];
-            let a=xy(p);let a_next=(p.x+p.vx,p.y+p.vy);
-            if !live(p,Motion::TechRackBrake)
-                || !path(&self.layout.cover,a,a_next,1.) {continue;}
-            let other=shots.iter().enumerate().find_map(|(j,q)|{
-                if !q.hostile || !q.tech_brake_slowed || q.age<2 || d2(a,xy(q))>11.*11.
-                    || d2((f.x,f.y),xy(q))>f.radius.powi(2)
-                    || !line_clear(&self.layout.cover,a,xy(q)) {return None;}
-                let delta=(q.x-p.x,q.y-p.y);let next=(q.x+q.vx-a_next.0,q.y+q.vy-a_next.1);
-                (d2((0.,0.),next)<d2((0.,0.),delta) && d2((0.,0.),next)<5.*5.).then_some(j)
-            });
-            if let Some(j)=other {
-                shots[i].age=0;shots[j].age=0;
-                self.effect(a.0,a.1,8.,10,5);
-            }
+            let cover=&self.layout.cover;
+            let friendly=&shots[i];
+            if !live(friendly,Motion::TechRackBrake){continue;}
+            let from=xy(friendly);
+            let speed=friendly.vx.hypot(friendly.vy);
+            if speed<0.1 {continue;}
+            let own_dir=(friendly.vx/speed,friendly.vy/speed);
+            let Some((_,j,near,own_new,hostile_new,hostile_speed))=shots.iter().enumerate().filter_map(|(j,threat)|{
+                let other=xy(threat);
+                if !threat.hostile || !threat.tech_brake_slowed || threat.age<2
+                    || d2((field.x,field.y),other)>field.radius.powi(2)
+                    || d2(from,other)>12.*12.
+                {return None;}
+                let hostile_speed=threat.vx.hypot(threat.vy);
+                if hostile_speed<0.1{return None;}
+                let hostile_dir=(threat.vx/hostile_speed,threat.vy/hostile_speed);
+                if own_dir.0*hostile_dir.0+own_dir.1*hostile_dir.1>0.70{return None;}
+                let sep=(other.0-from.0,other.1-from.1);
+                let diff=(threat.vx-friendly.vx,threat.vy-friendly.vy);
+                let square=dist2(diff.0,diff.1);
+                if square<=0.01{return None;}
+                let t=(-(sep.0*diff.0+sep.1*diff.1)/square).clamp(0.,1.);
+                let hit=(from.0+friendly.vx*t,from.1+friendly.vy*t);
+                let there=(other.0+threat.vx*t,other.1+threat.vy*t);
+                let next_a=(from.0+hostile_dir.0*speed,from.1+hostile_dir.1*speed);
+                let next_b=(other.0+own_dir.0*hostile_speed,other.1+own_dir.1*hostile_speed);
+                if t<=0. || d2(hit,there)>4.8*4.8
+                    || !brake_path(cover,from,hit) || !brake_path(cover,other,there)
+                    || !brake_path(cover,hit,there)
+                    || !brake_path(cover,from,next_a) || !brake_path(cover,other,next_b)
+                {return None;}
+                Some((t,j,hit,hostile_dir,own_dir,hostile_speed))
+            }).min_by(|a,b|a.0.total_cmp(&b.0)) else {continue;};
+            // The receipt changes only actual headings. Their velocities keep
+            // their separate magnitudes; neither shot is spawned, repositioned,
+            // refreshed, reassigned, or given a fabricated pair/relic contact.
+            let friendly=&mut shots[i];
+            friendly.heading=own_new;
+            (friendly.vx,friendly.vy)=(own_new.0*speed,own_new.1*speed);
+            friendly.motion=Motion::TechRackCrossed;
+            let threat=&mut shots[j];
+            threat.heading=hostile_new;
+            (threat.vx,threat.vy)=(hostile_new.0*hostile_speed,hostile_new.1*hostile_speed);
+            threat.tech_brake_slowed=false;
+            self.effect(near.0,near.1,8.,11,5);
         }
     }
     pub(super) fn tech_backflow_relay(&mut self, shots:&mut [Shot], gained:f32){
@@ -182,15 +222,53 @@ mod tests{
   assert!(!cap.shots.iter().any(|p|p.motion==Motion::TechRackSpent));
  }
  #[test]
- fn rack_brake_consumes_two_real_converging_rounds_only_after_physical_slow(){
+ fn rack_brake_trades_real_headings_once_without_consuming_or_converting_rounds(){
   let mut r=run(3,Some(Tool::Brake));shoot(&mut r);
-  let q=xy(&r.shots[0]);hostile(&mut r,(q.0+8.,q.1),(-1.,0.));
-  press(&mut r);wait(&mut r,4);
-  assert!(r.shots.is_empty());
+  let q=xy(&r.shots[0]);hostile(&mut r,(q.0+7.,q.1),(-1.,0.));
+  let own_speed=r.shots[0].vx.hypot(r.shots[0].vy);
+  let slow_expected=r.shots[1].vx.hypot(r.shots[1].vy)*0.40;
+  let old_ages=(r.shots[0].age,r.shots[1].age);
+  let old_damage=(r.shots[0].damage,r.shots[1].damage);
+  let old_owner=(r.shots[0].frame,r.shots[1].frame);
+  press(&mut r);
+  assert_eq!(r.shots.len(),2);
+  let a=r.shots.iter().find(|p|!p.hostile).unwrap();
+  let b=r.shots.iter().find(|p|p.hostile).unwrap();
+  assert_eq!(a.motion,Motion::TechRackCrossed);
+  assert!(!b.tech_brake_slowed);
+  assert!(a.vx<0.&&b.vx>0.);
+  assert!((a.vx.hypot(a.vy)-own_speed).abs()<0.01);
+  assert!((b.vx.hypot(b.vy)-slow_expected).abs()<0.01);
+  assert_eq!((a.age+1,b.age+1),old_ages);
+  assert_eq!((a.damage,b.damage),old_damage);
+  assert_eq!((a.frame,b.frame),old_owner);
+  let (a_dir,b_dir)=(a.heading,b.heading);
+  wait(&mut r,2);
+  assert_eq!(r.shots.len(),2);
+  assert_eq!((r.shots[0].heading,r.shots[1].heading),(a_dir,b_dir));
+
   let mut miss=run(3,Some(Tool::Brake));shoot(&mut miss);
   let q=xy(&miss.shots[0]);hostile(&mut miss,(q.0+8.,q.1+12.),(-1.,0.));
   press(&mut miss);wait(&mut miss,3);
   assert_eq!(miss.shots.len(),2);
+  assert!(miss.shots.iter().any(|p|p.motion==Motion::TechRackBrake));
+ }
+ #[test]
+ fn rack_brake_rejects_a_swap_into_a_real_wall_and_an_unbraked_pair(){
+  let mut wall=run(3,Some(Tool::Brake));shoot(&mut wall);
+  let q=xy(&wall.shots[0]);hostile(&mut wall,(q.0+7.,q.1),(-1.,0.));
+  wall.layout.cover.push(Rect{x:q.0.floor() as i32-4,y:q.1.floor() as i32-7,w:2,h:15});
+  press(&mut wall);
+  // On this contact the swapped return intersects the wall. A later,
+  // physically clear contact is not barred by an earlier rejection.
+  assert!(wall.shots.iter().any(|p|p.motion==Motion::TechRackBrake&&p.vx>0.));
+  assert!(!wall.shots.iter().any(|p|p.motion==Motion::TechRackCrossed));
+
+  let mut unbraked=run(3,Some(Tool::Brake));shoot(&mut unbraked);
+  let q=xy(&unbraked.shots[0]);hostile(&mut unbraked,(q.0+7.,q.1),(-1.,0.));
+  wait(&mut unbraked,3);
+  assert!(!unbraked.tool_used());
+  assert!(unbraked.shots.iter().any(|p|p.motion==Motion::TechRackBrake&&p.vx>0.));
  }
  #[test]
  fn rack_clamp_moves_existing_shell_by_real_enemy_displacement(){

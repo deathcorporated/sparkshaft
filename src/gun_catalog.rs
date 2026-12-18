@@ -200,7 +200,7 @@ pub enum Motion {
     ConNextWard, ConNextScreen, ConNextBlink, ConNextPush, ConNextPull, ConNextMend,
     ConNextHaste, ConNextDrain, ConNextEcho, ConNextReleased,
     TechRackDecoy, TechRackCover, TechRackBackflow, TechRackBrake, TechRackClamp,
-    TechRackMine, TechRackFront, TechRackMech, TechRackSpent,
+    TechRackMine, TechRackFront, TechRackMech, TechRackSpent, TechRackCrossed,
     TriggerBuffer, TriggerRecall, TriggerSafety, TriggerRelay,
     PrimerAlternate, PrimerCrossL, PrimerCrossR, PrimerLoop, PrimerBeam,
     ApprenticeSweep, ApprenticeSaw, ApprenticeTwinL, ApprenticeTwinR,

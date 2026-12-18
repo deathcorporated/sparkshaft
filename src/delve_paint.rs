@@ -2720,6 +2720,12 @@ pub fn paint_adjusted_bound(
     }
     stormwork_cues::render(c.0, r);
     for b in &r.shots {
+        if b.tech_brake_crossed() {
+            let (x,y)=(b.x.round() as i32,b.y.round() as i32);
+            c.line((x-4,y-3),(x+4,y+3),0xf2ce84,false);
+            c.line((x-4,y+3),(x+4,y-3),0x91d7e5,false);
+            c.p(x,y,PAPER);
+        }
         if let Some((a,d))=r.primer_visible_bar(b) {
             let (x,y)=(b.x.round() as i32,b.y.round() as i32);
             let a=(a.0.round() as i32,a.1.round() as i32);

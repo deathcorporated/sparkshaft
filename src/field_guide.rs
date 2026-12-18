@@ -255,7 +255,7 @@ fn motion_name(motion: Motion) -> &'static str {
         Motion::TechRackDecoy => "ПЕРЕНОС ОБМАНКИ",
         Motion::TechRackCover => "РЕМОНТ ЩИТА ПУЛЕЙ",
         Motion::TechRackBackflow => "ПОВОРОТ ЗА ПОЙМАННУЮ ЭНЕРГИЮ",
-        Motion::TechRackBrake => "ВСТРЕЧНОЕ ГАШЕНИЕ",
+        Motion::TechRackBrake | Motion::TechRackCrossed => "ОБМЕН КУРСАМИ ПУЛЬ",
         Motion::TechRackClamp => "СНОС РЯДОМ С ЦЕЛЬЮ",
         Motion::TechRackMine => "РАННИЙ ПОДРЫВ",
         Motion::TechRackFront => "ЗАХОД ПОСЛЕ ФРОНТА",
