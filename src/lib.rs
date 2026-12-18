@@ -22,6 +22,7 @@ pub mod ranged_spell_conduit;
 pub mod ranged_conduit_next;
 pub mod ranged_tech_rack;
 pub mod ranged_guardrails;
+pub mod ranged_foundry_primer;
 
 pub mod supercraft;
 

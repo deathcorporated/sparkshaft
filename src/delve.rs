@@ -89,6 +89,8 @@ mod delve_conduit_next;
 mod delve_tech_rack;
 #[path = "delve_guardrails.rs"]
 mod delve_guardrails;
+#[path = "delve_foundry_primer.rs"]
+mod delve_foundry_primer;
 #[path = "ranged_wave_g.rs"]
 pub mod ranged_wave_g;
 #[path = "ranged_wave_h.rs"]
@@ -222,6 +224,7 @@ fn physical_ballistics(m: Motion) -> bool {
         || crate::ranged_conduit_next::physical(m)
         || crate::ranged_tech_rack::native_motion(m)
         || crate::ranged_guardrails::physical(m)
+        || crate::ranged_foundry_primer::physical(m)
 }
 
 impl Enemy {
@@ -355,6 +358,7 @@ pub struct Run {
     ranged_m: ranged_wave_m::Kit,
     ranged_n: ranged_wave_n::Kit,
     guardrails: delve_guardrails::State,
+    primer_left: bool,
     ranged_o: ranged_wave_o::Kit,
     ranged_p: ranged_wave_p::Kit,
     ranged_q: ranged_wave_q::Kit,
@@ -505,6 +509,7 @@ impl Run {
             ranged_m: Default::default(),
             ranged_n: Default::default(),
             guardrails: Default::default(),
+            primer_left: false,
             ranged_o: Default::default(),
             ranged_p: Default::default(),
             ranged_q: Default::default(),
@@ -700,6 +705,7 @@ impl Run {
 
     fn enter_layout(&mut self, n: usize, route: u8, layout: Layout) {
         self.guardrail_clear(false);
+        self.primer_left=false;
         self.room = n;
         if let mech::Mech::Parked { depth, .. } = self.mech
             && depth != self.earned_depth()
@@ -2332,9 +2338,12 @@ impl Run {
                     })) {
                         continue;
                     }
+                    let at=(x,y);
+                    let Some(origin)=(if echo { Some(at) } else { self.primer_port(at,aim,motion) })
+                    else { continue; };
                     let ray = QueuedRay {
                         frames: delay.saturating_add(1),
-                        origin: (x, y),
+                        origin,
                         dir: rotate(aim, angle),
                         stats: s,
                         frame: spec.chassis,
@@ -2346,7 +2355,11 @@ impl Run {
                         pair,
                     };
                     if delay == 0 {
+                        let count=self.shots.len();
                         self.emit_ray(ray);
+                        if !echo && motion==Motion::PrimerAlternate && self.shots.len()>count {
+                            self.primer_port_paid(at,aim,origin);
+                        }
                     } else if self.queued_rays.len() < MAX_QUEUED_RAYS {
                         self.queued_rays.push(ray);
                     }
@@ -2534,7 +2547,8 @@ impl Run {
                 || ranged_clearance::controlled(motion)
                 || crate::ranged_conduit_next::physical(motion)
                 || crate::ranged_tech_rack::native_motion(motion)
-                || crate::ranged_guardrails::physical(motion))
+                || crate::ranged_guardrails::physical(motion)
+                || crate::ranged_foundry_primer::physical(motion))
         {
             Motion::Normal
         } else {
@@ -2543,6 +2557,8 @@ impl Run {
         let motion = self.rescue_measured_motion(motion, !echo && !subshot);
         let age = match motion {
             Motion::RescueSurvey => 5,
+            Motion::PrimerBeam => 20,
+            Motion::PrimerLoop => 48,
             Motion::RescueSurveyExtended => 40,
             Motion::Return => 104,
             Motion::Stall => 85,
@@ -2895,6 +2911,7 @@ impl Run {
             return true;
         }
         p.elapsed = p.elapsed.saturating_add(1);
+        if let Some(v)=delve_foundry_primer::velocity(p) { (p.vx,p.vy)=v; return true; }
         if let Some(moved) = self.threadwork_motion(p) { return moved; }
         self.wave_b_guide(p);
         if let Some(v) = ranged_wave_c::velocity(p).or_else(|| ranged_wave_a::velocity(p)) {
@@ -3280,7 +3297,9 @@ impl Run {
                     continue;
                 }
             } else {
-                let hit = self.enemies.iter().enumerate().find_map(|(n, e)| {
+                let hit = if p.motion==Motion::PrimerBeam {
+                    self.primer_body(&p,(px,py))
+                } else { self.enemies.iter().enumerate().find_map(|(n, e)| {
                     (e.hp > 0
                         && p.hit_mask & hit_bit(n) == 0
                         && !self.wave_p_dead_zone(&p)
@@ -3293,8 +3312,9 @@ impl Run {
                                 dist2(p.x - e.x, p.y - e.y) <= (e.radius() + 1.).powi(2)
                             }))
                     .then_some(n)
-                });
+                }) };
                 if let Some(n) = hit {
+                    if p.motion == Motion::PrimerBeam { p.motion = Motion::Normal; }
                     match self.rescue_spacing_hit(&mut p, n) {
                         ranged_rescue::Contact::Ordinary => {}
                         ranged_rescue::Contact::Slip => {
