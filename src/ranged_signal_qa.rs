@@ -12,6 +12,24 @@ fn actual_f_routes_expose_each_threadwork_model_and_keep_existing_checkpoints() 
     assert_actual_f_routes(FIRST, LAST);
 }
 fn assert_actual_f_routes(first: usize, last: usize) {
+    let mut seeds = vec![None; last - first + 1];
+    let mut missing = seeds.len();
+    let mut scout = load_play(&[], None).unwrap();
+    for seed in 1..150_000 {
+        scout.run.resume_seeded(44, 0, 1, seed);
+        if scout.run.has_case()
+            && let CaseReward::Gun(id) = choose_cache_reward(&scout)
+            && (first..=last).contains(&usize::from(id))
+        {
+            let slot = &mut seeds[usize::from(id) - first];
+            if slot.replace(seed).is_none() {
+                missing -= 1;
+                if missing == 0 {
+                    break;
+                }
+            }
+        }
+    }
     for id in first..=last {
         let home = Profile::new();
         let mut a = app(&home.0);
@@ -65,12 +83,8 @@ fn assert_actual_f_routes(first: usize, last: usize) {
         {
             let mut p = a.world_mut().resource_mut::<ArenaPlay>();
             p.home = false;
-            let seed = (1..20_000)
-                .find(|&seed| {
-                    p.run.resume_seeded(44, 0, 1, seed);
-                    p.run.has_case() && choose_cache_reward(&p) == CaseReward::Gun(id as u16)
-                })
-                .unwrap_or_else(|| panic!("no actual natural case seed for {id}"));
+            let seed =
+                seeds[id - first].unwrap_or_else(|| panic!("no actual natural case seed for {id}"));
             p.run.resume_seeded(44, 0, 1, seed);
             assert_eq!(p.run.mode, Mode::Fork);
             (p.run.px, p.run.py) = p.run.case_spot();

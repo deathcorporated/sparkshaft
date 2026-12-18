@@ -166,7 +166,14 @@ mod tests {
         let raw = encode(177, kit);
         assert_eq!(decode(&raw, 177), Some(kit));
         assert!(decode(&raw, 176).is_none());
-        assert!(decode(&raw.replace("g35", "g255"), 177).is_none());
+        let first_nonexistent = gun_catalog::GUNS.len();
+        assert!(decode(&raw.replace("g35", &format!("g{first_nonexistent}")), 177).is_none());
+        if first_nonexistent > 255 {
+            assert_eq!(
+                decode(&raw.replace("g35", "g255"), 177),
+                Some([kit[0], WeaponUnit::Ranged(255)])
+            );
+        }
         assert!(decode(&raw.replace("m1", "m01"), 177).is_none());
         assert!(decode("pairs-v1 177 m1 m1\n", 177).is_none());
     }
