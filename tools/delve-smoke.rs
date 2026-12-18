@@ -1,25 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Run with: rustc --edition 2024 -O tools/delve-smoke.rs -o /tmp/delve-smoke
 //! Deterministic keyboard-input simulation, not a balance or human playtest.
 #![allow(dead_code)]
-#[path = "../src/delve.rs"]
-mod delve;
-#[path = "../src/synergy.rs"]
-mod synergy;
-#[path = "../src/delve_build.rs"]
-mod delve_build;
-#[path="../src/delve_forge.rs"]
-mod delve_forge;
-#[path="../src/supercraft.rs"]
-mod supercraft;
-#[path="../src/gun_catalog.rs"]
-mod gun_catalog;
-#[path="../src/delve_atelier.rs"]
-mod delve_atelier;
-#[path = "../src/delve_layout.rs"]
-mod delve_layout;
-#[path="../src/town_contracts.rs"]
-mod town_contracts;
+
+use sparkshaft::{delve, delve_build, delve_layout};
 
 use delve::{Input, Mode, Run};
 use delve_build::{Build, CHIPS};
@@ -401,30 +384,3 @@ fn main() {
         "bot did not clear multiple rooms and accumulate multiple rewards while crossing the chosen route"
     );
 }
-
-#[path="../src/bestiary.rs"]
-mod bestiary;
-
-#[path="../src/bestiary_boss.rs"]
-mod bestiary_boss;
-
-#[path="../src/bestiary_waves.rs"]
-mod bestiary_waves;
-
-#[path="../src/endless.rs"]
-mod endless;
-
-#[path="../src/artifacts.rs"]
-mod artifacts;
-
-#[path="../src/hero_progress.rs"]
-mod hero_progress;
-
-#[path="../src/magic_catalog.rs"]
-mod magic_catalog;
-
-#[path="../src/academy.rs"]
-mod academy;
-
-#[path="../src/side_rooms.rs"]
-mod side_rooms;

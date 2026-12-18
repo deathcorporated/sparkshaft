@@ -1,31 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Runtime smoke of the naked weapon catalog; no weapon names, textures,
+//! Runtime smoke of the original 30 weapons; no weapon names, textures,
 //! purchased modules, donor patterns, or fused relics count as differences.
 #![allow(dead_code)]
-#[path = "../src/delve.rs"]
-mod delve;
-#[path = "../src/synergy.rs"]
-mod synergy;
-#[path = "../src/delve_build.rs"]
-mod delve_build;
-#[path = "../src/delve_forge.rs"]
-mod delve_forge;
-#[path="../src/supercraft.rs"]
-mod supercraft;
-#[path = "../src/delve_layout.rs"]
-mod delve_layout;
-#[path = "../src/gun_catalog.rs"]
-mod gun_catalog;
-#[path = "../src/town_contracts.rs"]
-mod town_contracts;
+
+use sparkshaft::{delve, delve_build, gun_catalog};
 
 use delve::{Input, Mode, Run};
 use delve_build::Build;
 use gun_catalog::GunId;
 use std::collections::BTreeMap;
 
-const MODELS: usize = gun_catalog::GUNS.len();
-const _: () = assert!(MODELS >= 30);
+// A held trigger with no movement/spell/gadget is not the activation contract
+// for later guns. Their actual trigger contracts live in the library tests.
+const MODELS: usize = 30;
+const _: () = assert!(gun_catalog::GUNS.len() >= MODELS);
 const WINDOW: usize = 180;
 
 type Sample = Vec<[i32; 4]>;
@@ -159,33 +147,3 @@ fn main() {
         "indistinguishable projectile traces: {collisions:?}"
     );
 }
-
-#[path="../src/bestiary.rs"]
-mod bestiary;
-
-#[path="../src/bestiary_boss.rs"]
-mod bestiary_boss;
-
-#[path="../src/bestiary_waves.rs"]
-mod bestiary_waves;
-
-#[path="../src/endless.rs"]
-mod endless;
-
-#[path="../src/artifacts.rs"]
-mod artifacts;
-
-#[path="../src/delve_atelier.rs"]
-mod delve_atelier;
-
-#[path="../src/hero_progress.rs"]
-mod hero_progress;
-
-#[path="../src/magic_catalog.rs"]
-mod magic_catalog;
-
-#[path="../src/academy.rs"]
-mod academy;
-
-#[path="../src/side_rooms.rs"]
-mod side_rooms;

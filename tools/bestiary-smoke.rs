@@ -2,32 +2,10 @@
 //! Live campaign spawn/AI smoke; the isolated phase-two probe starts at half
 //! health on purpose. The separately reported wins never alter combat state.
 #![allow(dead_code)]
-#[path = "../src/bestiary.rs"]
-mod bestiary;
-#[path = "../src/bestiary_boss.rs"]
-mod bestiary_boss;
-#[path = "../src/bestiary_waves.rs"]
-mod bestiary_waves;
 #[path = "delve-bot.rs"]
 mod bot;
-#[path = "../src/delve.rs"]
-mod delve;
-#[path = "../src/synergy.rs"]
-mod synergy;
-#[path = "../src/delve_atelier.rs"]
-mod delve_atelier;
-#[path = "../src/delve_build.rs"]
-mod delve_build;
-#[path = "../src/delve_forge.rs"]
-mod delve_forge;
-#[path = "../src/delve_layout.rs"]
-mod delve_layout;
-#[path = "../src/gun_catalog.rs"]
-mod gun_catalog;
-#[path = "../src/supercraft.rs"]
-mod supercraft;
-#[path = "../src/town_contracts.rs"]
-mod town_contracts;
+use sparkshaft::{bestiary, bestiary_boss, delve, delve_build, delve_layout};
+
 use bestiary::{FIRST_MOB, LAST_MOB, MOBS};
 use bestiary_boss::{BOSSES, FIRST_KIND};
 use delve::{Input, Mode, Run};
@@ -342,21 +320,3 @@ fn main() {
     phase_latch();
     trial_wins();
 }
-
-#[path="../src/endless.rs"]
-mod endless;
-
-#[path="../src/artifacts.rs"]
-mod artifacts;
-
-#[path="../src/hero_progress.rs"]
-mod hero_progress;
-
-#[path="../src/magic_catalog.rs"]
-mod magic_catalog;
-
-#[path="../src/academy.rs"]
-mod academy;
-
-#[path="../src/side_rooms.rs"]
-mod side_rooms;

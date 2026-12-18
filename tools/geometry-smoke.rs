@@ -1,14 +1,8 @@
 // Fixed-step real movement search, excluding combat. Every node is a snapshot
 // of the game's player physics, restored before trying another input sequence.
 #![allow(dead_code)]
-#[path = "../src/arsenal.rs"]
-mod arsenal;
-#[path = "../src/campaign.rs"]
-mod campaign;
-#[path = "../src/game.rs"]
-mod game;
-#[path = "../src/level.rs"]
-mod level;
+
+use sparkshaft::{game, level};
 
 use game::{Game, Keys, Mode};
 use std::collections::HashSet;

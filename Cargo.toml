@@ -22,3 +22,8 @@ incremental = false
 name = "sparkshaft"
 path = "src/main.rs"
 required-features = ["game"]
+
+[[example]]
+name = "forge-reel"
+path = "tools/forge-reel.rs"
+required-features = ["game"]

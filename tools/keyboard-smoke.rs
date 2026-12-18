@@ -1,13 +1,7 @@
 // Fixed-step game-core input smoke. Does not launch Bevy or send real key events.
 #![allow(dead_code)]
-#[path = "../src/arsenal.rs"]
-mod arsenal;
-#[path = "../src/campaign.rs"]
-mod campaign;
-#[path = "../src/game.rs"]
-mod game;
-#[path = "../src/level.rs"]
-mod level;
+
+use sparkshaft::{campaign, game, level};
 
 use game::{Game, Keys, Mode, Reward, Save};
 

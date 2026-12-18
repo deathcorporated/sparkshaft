@@ -1,35 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Deterministic keyboard-input smoke test, not a balance or human playtest.
 #![allow(dead_code)]
-extern crate self as sparkshaft;
 #[path = "delve-bot.rs"]
 mod bot;
-#[path = "../src/delve.rs"]
-mod delve;
-#[path = "../src/synergy.rs"]
-mod synergy;
-#[path = "../src/delve_build.rs"]
-mod delve_build;
-#[path = "../src/delve_forge.rs"]
-mod delve_forge;
-#[path="../src/supercraft.rs"]
-mod supercraft;
-#[path="../src/gun_catalog.rs"]
-mod gun_catalog;
-#[path="../src/delve_atelier.rs"]
-mod delve_atelier;
-#[path = "../src/delve_layout.rs"]
-mod delve_layout;
-#[path = "../src/town.rs"]
-mod town;
-#[path = "../src/town_contracts.rs"]
-mod town_contracts;
 #[path = "../src/hi_canvas.rs"]
 mod hi_canvas;
 #[path = "../src/slot_grid.rs"]
 mod slot_grid;
 #[path = "../src/town_runtime.rs"]
 mod town_runtime;
+use sparkshaft::{delve, town, town_contracts};
+
 use delve::{Input, Mode, Run};
 use town::{NPCS, Profile};
 use town_contracts::CONTRACTS;
@@ -185,30 +166,3 @@ fn main() {
         CONTRACTS.len()
     );
 }
-
-#[path="../src/bestiary.rs"]
-mod bestiary;
-
-#[path="../src/bestiary_boss.rs"]
-mod bestiary_boss;
-
-#[path="../src/bestiary_waves.rs"]
-mod bestiary_waves;
-
-#[path="../src/endless.rs"]
-mod endless;
-
-#[path="../src/artifacts.rs"]
-mod artifacts;
-
-#[path="../src/hero_progress.rs"]
-mod hero_progress;
-
-#[path="../src/magic_catalog.rs"]
-mod magic_catalog;
-
-#[path="../src/academy.rs"]
-mod academy;
-
-#[path="../src/side_rooms.rs"]
-mod side_rooms;
