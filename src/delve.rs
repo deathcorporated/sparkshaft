@@ -9,6 +9,8 @@ use crate::{
 #[path = "bestiary_fight.rs"]
 mod bestiary_fight;
 
+#[path = "ranged_treadwork.rs"]
+pub mod ranged_treadwork;
 #[path = "delve_magic.rs"]
 mod delve_magic;
 #[path = "extra_guardians.rs"]
@@ -204,7 +206,8 @@ pub struct Enemy {
     lunge: u8,
 }
 fn physical_ballistics(m: Motion) -> bool {
-    ranged_wave_b::controlled(m)
+    ranged_treadwork::controlled(m)
+        || ranged_wave_b::controlled(m)
         || ranged_wave_c::controlled(m)
         || ranged_wave_d::controlled(m)
         || ranged_wave_e::controlled(m)
@@ -272,6 +275,7 @@ pub struct Shot {
     rescue_hook: bool,
     donor_impression: Option<(usize, GunId)>,
     apprentice_pair: Option<u32>,
+    tread: ranged_treadwork::State,
     primary_trigger_owner: Option<(usize, GunId)>,
 }
 
@@ -2676,6 +2680,7 @@ impl Run {
             rescue_hook: false,
             donor_impression: None,
             apprentice_pair: None,
+            tread: Default::default(),
             primary_trigger_owner: None,
         });
     }
@@ -2937,6 +2942,7 @@ impl Run {
                 rescue_hook: false,
                 donor_impression: None,
                 apprentice_pair: None,
+                tread: Default::default(),
                 primary_trigger_owner: None,
             });
         }
@@ -2949,6 +2955,7 @@ impl Run {
         p.elapsed = p.elapsed.saturating_add(1);
         if let Some(v)=delve_foundry_primer::velocity(p) { (p.vx,p.vy)=v; return true; }
         if let Some(v)=delve_apprentice::velocity(p){(p.vx,p.vy)=v;return true;}
+        if self.treadwork_motion(p) { return true; }
         if let Some(moved) = self.threadwork_motion(p) { return moved; }
         self.wave_b_guide(p);
         if let Some(v) = ranged_wave_c::velocity(p).or_else(|| ranged_wave_a::velocity(p)) {
@@ -3466,6 +3473,7 @@ impl Run {
                         continue;
                     }
                     if before > self.enemies[n].hp {
+                        self.treadwork_landed(&p, n);
                         self.guardrail_landed(&p);
                         self.wave_l_after_hit(&p, n);
                         self.wave_n_opposite(&p, n);

@@ -50,6 +50,7 @@ pub mod synergy;
 pub mod ranged_signal_catalog;
 
 pub mod ranged_threadwork_catalog;
+pub mod ranged_treadwork_catalog;
 
 mod release_scope;
 pub mod ranged_clearance_catalog;

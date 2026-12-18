@@ -340,6 +340,7 @@ mod tests {
             rescue_hook: false,
             donor_impression: None,
             apprentice_pair: None,
+            tread: Default::default(),
             primary_trigger_owner: None,
         }
     }
