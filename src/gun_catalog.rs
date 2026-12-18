@@ -743,7 +743,7 @@ pub const GUNS: [GunSpec; 174 + crate::ranged_aux_catalog::COUNT + crate::ranged
         ray(0.,0,CycleTriplet,1.00)),
     gun!("ХОДОВАЯ ВТОРАЯ","После первого выстрела шагни: второй выйдет из твоей новой видимой позиции.",16,0,30;
         ray(0.,0,FollowMuzzle,1.00)),
-    gun!("ЭЛЛИПС","Заряд проводит настоящий овальный контур, после полного круга выходит прямо.",22,0,35;
+    gun!("ОВАЛЬНАЯ НАПРАВЛЯЮЩАЯ","Заряд проводит настоящий овальный контур, после полного круга выходит прямо.",22,0,35;
         ray(0.,0,EllipseRail,0.95)),
     gun!("СЛЕД В ЖЕЛОБЕ","Сам передний маяк безвреден. Задевает только короткий хвост по пройденному маршруту.",28,0,33;
         ray(0.,0,TrailingWake,0.96)),
@@ -920,7 +920,7 @@ mod tests {
         let mut names = HashSet::new();
         let mut patterns = HashSet::new();
         for (i, spec) in GUNS.iter().enumerate() {
-            assert!(names.insert(spec.name));
+            assert!(names.insert(spec.name), "duplicate gun name at ID {i}: {}", spec.name);
             // Ignore palette, chassis, labels, speed and angle: each spec still
             // has a different combination of attack motion and firing rhythm.
             let signature = spec
