@@ -489,6 +489,8 @@ mod ranged_tech_rack_art;
 mod ranged_guardrails_art;
 #[path = "ranged_foundry_primer_art.rs"]
 mod ranged_foundry_primer_art;
+#[path = "ranged_apprentice_art.rs"]
+mod ranged_apprentice_art;
 #[path = "ranged_rescue_art.rs"]
 mod ranged_rescue_art;
 fn legacy_stamp(mut s: &mut Stamp, id: usize, tick: u32) {
@@ -1823,6 +1825,8 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
             .is_some_and(|i| ranged_guardrails_art::stamp(&mut s, i))
         && !sparkshaft::ranged_foundry_primer::relative(id)
             .is_some_and(|i| ranged_foundry_primer_art::stamp(&mut s, i))
+        && !sparkshaft::ranged_apprentice::relative(id)
+            .is_some_and(|i| ranged_apprentice_art::stamp(&mut s, i))
     {
         legacy_stamp(&mut s, id, tick);
     }
