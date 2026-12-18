@@ -4511,3 +4511,7 @@ mod update_smoke;
 mod pair_setup;
 #[path = "story_trip_smoke.rs"]
 mod story_trip_smoke;
+
+#[cfg(test)]
+#[path = "update_014_qa.rs"]
+mod update_014_qa;
