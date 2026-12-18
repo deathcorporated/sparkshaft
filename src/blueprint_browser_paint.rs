@@ -23,7 +23,7 @@ fn filter(i: usize) -> (i32, i32, i32, i32) {
 fn row(i: usize) -> (i32, i32, i32, i32) {
     (29, 99 + 11 * i as i32, 165, 10)
 }
-const APPLY: (i32, i32, i32, i32) = (258, 163, 93, 12);
+const APPLY: (i32, i32, i32, i32) = (98, 165, 96, 12);
 pub fn hit(x: i32, y: i32) -> Option<Hit> {
     let overlaps =
         |(u, v, w, h): (i32, i32, i32, i32)| (u..u + w).contains(&x) && (v..v + h).contains(&y);
@@ -171,17 +171,12 @@ pub(super) fn draw(c: &mut Canvas<'_>, r: &Run) {
             .take(2)
             .collect::<Vec<_>>()
             .join(" / ");
-        c.t(&clip(spec.name, 24), 201, 97, 1, PAPER);
-        crate::gun_texture::draw(c.0, r.atelier_sel, (232., 116.), (1., 0.), 2.7, 0, 0);
-        c.t(&g, 201, 128, 1, ICE);
-        c.wrap(spec.desc, 201, 137, 25, 3, PAPER);
-        c.t(
-            &format!("РУБЕЖ {} · {} КАДР.", spec.unlock, spec.cooldown),
-            201,
-            174,
-            1,
-            MUTE,
-        );
+        c.t(&clip(spec.name, 24), 201, 96, 1, PAPER);
+        crate::gun_texture::draw(c.0, r.atelier_sel, (225., 122.), (1., 0.), 2.7, 0, 0);
+        c.t(&format!("РУБЕЖ {}", spec.unlock), 284, 113, 1, MUTE);
+        c.t(&format!("{} КАДР.", spec.cooldown), 284, 124, 1, MUTE);
+        c.t(&g, 201, 140, 1, ICE);
+        c.wrap(spec.desc, 201, 149, 25, 4, PAPER);
     }
     let pages = v.total.div_ceil(ROWS);
     c.t(
@@ -192,7 +187,7 @@ pub(super) fn draw(c: &mut Canvas<'_>, r: &Run) {
             v.total
         ),
         29,
-        170,
+        178,
         1,
         ICE,
     );
@@ -205,8 +200,8 @@ pub(super) fn draw(c: &mut Canvas<'_>, r: &Run) {
         _ => "СОБРАТЬ / 1",
     };
     chip(c, APPLY, enter, can_submit(r), state.focus == Focus::Rows);
-    c.t("↑ С 1-Й СТРОКИ: ВКЛАДКИ / ↓ НАЗАД", 29, 179, 1, ICE);
-    c.t("PGUP/PGDN/HOME/END · ENTER · ESC", 29, 188, 1, GOLD);
+    c.t("↑ С 1-Й СТРОКИ: ВКЛАДКИ / ↓ НАЗАД", 29, 187, 1, ICE);
+    c.t("PGUP/PGDN/HOME/END · ENTER · ESC", 29, 196, 1, GOLD);
 }
 pub fn route(
     r: &mut Run,
@@ -286,8 +281,8 @@ mod tests {
         assert_eq!(hit(29, 82), Some(Hit::Filter(Filter::All)));
         assert_eq!(hit(29, 99), Some(Hit::Row(0)));
         assert_eq!(hit(194, 99), None);
-        assert_eq!(hit(350, 174), Some(Hit::Apply));
-        assert_eq!(hit(351, 174), None);
+        assert_eq!(hit(193, 176), Some(Hit::Apply));
+        assert_eq!(hit(194, 176), None);
         let mut r = Run::new();
         r.resume_seeded(41, 0, 1, 55);
         (r.px, r.py) = r.bench_spot();

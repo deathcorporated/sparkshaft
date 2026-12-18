@@ -624,7 +624,7 @@ fn workshop(c: &mut Canvas<'_>, r: &Run) {
         supercraft::{MASTERWORKS, master_synergies},
     };
     c.dim();
-    c.plate(17, 42, 350, 153, ICE);
+    c.plate(17, 42, 350, if r.master_menu { 153 } else { 162 }, ICE);
     if r.master_menu {
         let q = &MASTERWORKS[r.master_sel];
         c.center("СВЕРХКРАФТ", 192, 51, 2, ICE);
