@@ -70,6 +70,7 @@ fn four_archive_elites_lead_to_real_e_fabrication_with_once_only_payout() {
     }
     tap(&mut a, bench_key);
     tap(&mut a, ArrowLeft);
+    tap(&mut a, ArrowLeft);
     assert!(p(&a).master_c.sheet == Sheet::E);
     assert_eq!(p(&a).master_c.sheet_e.purse(), 124);
     tap(&mut a, NumpadEnter);
