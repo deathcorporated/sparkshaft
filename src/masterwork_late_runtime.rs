@@ -6,12 +6,14 @@ use super::{
 };
 use sparkshaft::delve::masterwork_g::{Cue, Id as G};
 use sparkshaft::delve::masterwork_h::{Cue as CueH, Id as H};
+use sparkshaft::delve::masterwork_i::{Cue as CueI, GAP_HALF, Id as I};
 pub(super) const FILE: &str = "master-workshop-late-v1.txt";
 pub(super) type Shelf = Kernel<Id>;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Id {
     G(G),
     H(H),
+    I(I),
 }
 pub(super) const SHEET_G: [Id; 4] = [
     Id::G(G::Chute),
@@ -25,8 +27,15 @@ pub(super) const SHEET_H: [Id; 4] = [
     Id::H(H::Brake),
     Id::H(H::Skid),
 ];
-const LATE_ALL: [Id; 8] = [
+pub(super) const SHEET_I: [Id; 4] = [
+    Id::I(I::Walk),
+    Id::I(I::Mount),
+    Id::I(I::Insulate),
+    Id::I(I::Fork),
+];
+const LATE_ALL: [Id; 12] = [
     SHEET_G[0], SHEET_G[1], SHEET_G[2], SHEET_G[3], SHEET_H[0], SHEET_H[1], SHEET_H[2], SHEET_H[3],
+    SHEET_I[0], SHEET_I[1], SHEET_I[2], SHEET_I[3],
 ];
 impl Id {
     pub(super) fn spec(self) -> (&'static str, &'static str, u16, usize, u8) {
@@ -39,6 +48,10 @@ impl Id {
                 let s = id.spec();
                 (s.name, s.desc, s.price, s.depth, s.proof)
             }
+            Self::I(id) => {
+                let s = id.spec();
+                (s.name, s.desc, s.price, s.depth, s.proof)
+            }
         }
     }
     pub(super) fn from_run(r: &Run) -> Option<Self> {
@@ -46,6 +59,7 @@ impl Id {
             .selected()
             .map(Self::G)
             .or_else(|| r.workshop_h.selected().map(Self::H))
+            .or_else(|| r.workshop_i.selected().map(Self::I))
     }
 }
 impl Catalog for Id {
@@ -59,6 +73,7 @@ impl Catalog for Id {
         match self {
             Self::G(id) => id as u8,
             Self::H(id) => 4 + id as u8,
+            Self::I(id) => 8 + id as u8,
         }
     }
     fn from_code(n: u8) -> Option<Self> {
@@ -73,6 +88,7 @@ impl Catalog for Id {
     fn equipment(r: &mut Run, id: Option<Self>) {
         r.equip_workshop_g(id.and_then(|x| if let Self::G(id) = x { Some(id) } else { None }));
         r.equip_workshop_h(id.and_then(|x| if let Self::H(id) = x { Some(id) } else { None }));
+        r.equip_workshop_i(id.and_then(|x| if let Self::I(id) = x { Some(id) } else { None }));
         if id.is_some() {
             r.equip_workshop_c(None);
             r.equip_workshop_d(None);
@@ -83,6 +99,10 @@ impl Catalog for Id {
     }
 }
 pub(super) fn sigil(out: &mut [u8], id: Id, x: i32, y: i32) {
+    if let Id::I(id) = id {
+        sigil_i(out, id, x, y);
+        return;
+    }
     if let Id::H(id) = id {
         sigil_h(out, id, x, y);
         return;
@@ -120,6 +140,10 @@ pub(super) fn sigil(out: &mut [u8], id: Id, x: i32, y: i32) {
 }
 pub(super) fn combat(out: &mut [u8], r: &Run, bind: &str) {
     use crate::{font, hi_canvas::Canvas};
+    if r.workshop_i.selected().is_some() {
+        combat_i(out, r, bind);
+        return;
+    }
     if r.workshop_h.selected().is_some() {
         combat_h(out, r, bind);
         return;
@@ -291,4 +315,114 @@ fn combat_h(out: &mut [u8], r: &Run, bind: &str) {
     };
     font::rect(out, 9, 190, 160, 11, 0x202c34);
     font::label(out, &format!("{bind}: {label}"), 14, 192, 1, 0xefd1a5);
+}
+
+fn sigil_i(out: &mut [u8], id: I, x: i32, y: i32) {
+    let r = crate::font::rect;
+    let brass = 0xdab078;
+    let mint = 0x9adace;
+    r(out, x, y, 12, 11, 0x19232e);
+    match id {
+        I::Walk => {
+            for a in [1, 8] {
+                r(out, x + a, y + 2, 3, 7, brass);
+            }
+            r(out, x + 3, y + 5, 6, 2, mint);
+        }
+        I::Mount => {
+            r(out, x + 2, y + 6, 2, 4, brass);
+            r(out, x + 8, y + 6, 2, 4, brass);
+            r(out, x + 1, y + 4, 10, 2, mint);
+            r(out, x + 5, y + 1, 2, 3, brass);
+        }
+        I::Insulate => {
+            for a in [3, 7] {
+                r(out, x + a, y + 1, 2, 3, brass);
+                r(out, x + a, y + 7, 2, 3, brass);
+            }
+            r(out, x + 2, y + 5, 8, 1, mint);
+        }
+        I::Fork => {
+            r(out, x + 2, y + 2, 8, 2, brass);
+            r(out, x + 5, y + 3, 2, 6, mint);
+            r(out, x + 3, y + 8, 6, 1, brass);
+        }
+    }
+}
+fn combat_i(out: &mut [u8], r: &Run, bind: &str) {
+    use crate::{font, hi_canvas::Canvas};
+    let Some(id) = r.workshop_i.selected() else {
+        return;
+    };
+    let mut c = Canvas::new(out);
+    let p = |(x, y): (f32, f32)| ((x * 4.).round() as i32, (y * 4.).round() as i32);
+    let line = |c: &mut Canvas<'_>, a, b, col| {
+        let (a, b) = (p(a), p(b));
+        c.line(a.0, a.1, b.0, b.1, col);
+    };
+    let gold = 0xd6a773;
+    let mint = 0x9edccf;
+    let rail = |c: &mut Canvas<'_>, at, col| {
+        let (x, y) = p(at);
+        c.rect(x - 13, y - 6, 26, 12, 0x17252f);
+        c.line(x - 11, y - 5, x + 11, y - 5, col);
+        c.line(x - 11, y + 5, x + 11, y + 5, col);
+    };
+    let msg = match r.workshop_i.cue() {
+        Some(CueI::First { at, .. }) => {
+            rail(&mut c, at, gold);
+            "ПОСТАВЬ ВЫХОД"
+        }
+        Some(CueI::Walk { a, b, axis, .. }) => {
+            line(&mut c, a, b, gold);
+            rail(&mut c, a, mint);
+            rail(&mut c, b, gold);
+            line(
+                &mut c,
+                (a.0 - axis.0 * 7., a.1 - axis.1 * 7.),
+                (a.0 + axis.0 * 7., a.1 + axis.1 * 7.),
+                mint,
+            );
+            "ШАГ В ПЕРВУЮ ДУГУ"
+        }
+        Some(CueI::Mount { at, .. }) => {
+            rail(&mut c, at, mint);
+            "СТАНИНА ЖДЁТ ЛУЧ"
+        }
+        Some(CueI::Cut { x, y, .. }) => {
+            if let Some(h) = r
+                .hazards
+                .iter()
+                .find(|h| h.kind == 2 && (h.x - x).abs() < 0.25)
+            {
+                for shift in [-GAP_HALF, GAP_HALF] {
+                    line(
+                        &mut c,
+                        (x - h.radius - 6., y + shift),
+                        (x + h.radius + 6., y + shift),
+                        mint,
+                    );
+                }
+            }
+            "СВОБОДНЫЙ ЗАЗОР"
+        }
+        Some(CueI::Fork { a, b, .. }) => {
+            if let (Some(a), Some(b)) = (r.enemies.get(a), r.enemies.get(b)) {
+                line(&mut c, (a.x, a.y - 7.), (b.x, b.y - 7.), gold);
+                for e in [a, b] {
+                    line(
+                        &mut c,
+                        (e.x, e.y),
+                        (e.x + e.attack_dir.0 * 16., e.y + e.attack_dir.1 * 16.),
+                        mint,
+                    );
+                }
+            }
+            "ПРИЦЕЛЫ ПЕРЕКИНУТЫ"
+        }
+        None if r.workshop_i.cooldown() > 0 => "ПЕРЕЗАРЯДКА",
+        None => id.spec().name,
+    };
+    font::rect(out, 9, 190, 162, 11, 0x202c34);
+    font::label(out, &format!("{bind}: {msg}"), 14, 192, 1, 0xefd1a5);
 }
