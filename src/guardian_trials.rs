@@ -394,8 +394,12 @@ impl Run {
     pub(super) fn extra_guardian_slot(&self, n: usize) -> bool {
         n == 0
             && self
-                .guardian_wave_c_trial
+                .guardian_program
                 .is_some_and(|t| t.status == Status::Fighting)
+            || n == 0
+                && self
+                    .guardian_wave_c_trial
+                    .is_some_and(|t| t.status == Status::Fighting)
             || n == 0
                 && self
                     .guardian_wave_b_trial

@@ -13,6 +13,8 @@ mod bestiary_fight;
 mod delve_magic;
 #[path = "extra_guardians.rs"]
 pub mod extra_guardians;
+#[path = "guardian_programs.rs"]
+pub mod guardian_programs;
 #[path = "guardian_trials.rs"]
 pub mod guardian_trials;
 #[path = "guardian_wave_b.rs"]
@@ -216,6 +218,7 @@ pub struct Run {
     pub guardian_trial: Option<guardian_trials::TrialState>,
     pub guardian_wave_b_trial: Option<guardian_wave_b::Encounter>,
     pub guardian_wave_c_trial: Option<guardian_wave_c::Encounter>,
+    pub guardian_program: Option<guardian_programs::Encounter>,
     pub melee: melee::MeleeState,
     pub melee_loadout: Option<melee::MeleeId>,
     pub melee_secondary: Option<melee::MeleeId>,
@@ -355,6 +358,7 @@ impl Run {
             guardian_trial: None,
             guardian_wave_b_trial: None,
             guardian_wave_c_trial: None,
+            guardian_program: None,
             mech: Default::default(),
             mech_wave_cd: 0,
             expedition_tools: Default::default(),
@@ -492,6 +496,7 @@ impl Run {
         self.guardian_trial = None;
         self.guardian_wave_b_trial = None;
         self.guardian_wave_c_trial = None;
+        self.guardian_program = None;
         self.hp = self.max_hp();
         self.kills = 0;
         self.spell_cooldown = [0; 5];
@@ -505,6 +510,7 @@ impl Run {
             && self.guardian_trial.is_none()
             && self.guardian_wave_b_trial.is_none()
             && self.guardian_wave_c_trial.is_none()
+            && self.guardian_program.is_none()
     }
 
     pub fn earned_depth(&self) -> usize {
@@ -673,7 +679,8 @@ impl Run {
 
     pub fn step(&mut self, i: Input) {
         self.tick = self.tick.wrapping_add(1);
-        if self.step_guardian_wave_c(i)
+        if self.step_guardian_program(i)
+            || self.step_guardian_wave_c(i)
             || self.step_guardian_wave_b(i)
             || self.step_guardian_trial(i)
         {
