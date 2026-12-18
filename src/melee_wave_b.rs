@@ -118,6 +118,7 @@ fn impact(r: &mut Run, s: &Swing, n: usize, damage: i16, event: EventKind, mark:
     if r.enemies[n].hp >= before || r.enemies[n].hp <= 0 {
         return;
     }
+    r.wave_b_consume_seam(n);
     if mark {
         r.enemies[n].marked = r.enemies[n].marked.max(65);
     }

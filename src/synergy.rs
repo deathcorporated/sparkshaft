@@ -24,6 +24,7 @@ pub enum Verb {
     Push,
     Tempo,
     Link,
+    Contact,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -123,6 +124,10 @@ pub enum Effect {
     Repulse { strength: u8 },
     /// Add a single capped damage increment to the confirmed hit, not a bullet.
     Cut { bonus: u8 },
+    /// A short, nonstacking defensive stance for two distinct close impacts.
+    Brace { ticks: u8 },
+    /// Refund a little stamina after colliding in two distinct weapon modes.
+    Recharge { amount: u8 },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -247,6 +252,30 @@ pub const fn candidates(opener: WeaponClass, follow: WeaponClass) -> &'static [R
     }
 }
 
+/// A guarded, weaker route for otherwise disconnected equipment. The player
+/// must reach the same live target with both actual weapons, not two projectiles
+/// from the same volley. Specialized rules remain first.
+fn basic_relay(from:WeaponClass,to:WeaponClass)->Rule {
+    let (title,reason,effect,window_ticks,cooldown_ticks)=match (from,to) {
+        (WeaponClass::Melee,WeaponClass::Melee) => (
+            "Смена хватки","Два разных ближних удара по цели дают короткую защиту.",
+            Effect::Brace{ticks:10},56,120),
+        (WeaponClass::Ranged,WeaponClass::Ranged) => (
+            "Реле залпа","Попади по цели из двух разных стволов: одно слабое эхо.",
+            Effect::Echo{damage:1},44,112),
+        (WeaponClass::Melee,WeaponClass::Ranged) => (
+            "Сбитый ритм","За ударом вблизи следует выстрел по той же цели; стража не сбивает.",
+            Effect::Stagger{ticks:8},48,112),
+        (WeaponClass::Ranged,WeaponClass::Melee) => (
+            "Второе дыхание","После выстрела ударь ту же цель вблизи, чтобы вернуть силы.",
+            Effect::Recharge{amount:10},53,118),
+    };
+    Rule {
+       title,reason,opener:Verb::Contact,partner:Verb::Contact,
+       trigger:EventKind::Hit,target:FollowTarget::Same,effect,window_ticks,cooldown_ticks,
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Requirement {
     pub rule: Rule,
@@ -257,12 +286,24 @@ pub struct Requirement {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PairPlan {
     traits: [WeaponTraits; 2],
+    relay: bool,
+    mark_ready: [bool;2],
 }
 impl PairPlan {
     pub const fn new(lead: WeaponTraits, partner: WeaponTraits) -> Self {
         Self {
             traits: [lead, partner],
+            relay: false,
+            mark_ready: [true;2],
         }
+    }
+
+    /// New game's ordinary hit relay is opt-in. The legacy specialized
+    /// model remains a small, pure tool and preserves its original semantics.
+    pub const fn with_universal_relay(mut self,mark_ready:[bool;2])->Self {
+        self.relay=true;
+        self.mark_ready=mark_ready;
+        self
     }
 
     /// Both directions are independently previewable. When no rule fits, the
@@ -270,14 +311,19 @@ impl PairPlan {
     pub fn requirements(self, opener: Role) -> impl Iterator<Item = Requirement> {
         let a = self.traits[opener.index()];
         let b = self.traits[opener.opposite().index()];
+        let mark_ready=self.mark_ready[opener.index()];
+        let extra=self.relay.then(||Requirement {
+            rule:basic_relay(a.class,b.class),missing_opener:false,missing_partner:false,
+        });
         candidates(a.class, b.class)
             .iter()
             .copied()
             .map(move |rule| Requirement {
                 rule,
-                missing_opener: !a.verbs.contains(rule.opener),
+                missing_opener: !a.verbs.contains(rule.opener)
+                    || rule.trigger==EventKind::MarkApplied && !mark_ready,
                 missing_partner: !b.verbs.contains(rule.partner),
-            })
+            }).chain(extra)
     }
 
     pub fn ready(self, opener: Role) -> Option<Rule> {
@@ -351,6 +397,10 @@ impl State {
         }
     }
 
+    pub fn opener_rule(&self,role:Role)->Option<Rule> {
+        self.plan.ready(role)
+    }
+
     pub fn cooldown_remaining(&self) -> Tick {
         self.next_ready.saturating_sub(self.last_tick)
     }
@@ -421,7 +471,11 @@ impl State {
             return None;
         }
         let rule = self.plan.ready(event.role)?;
-        if event.kind == rule.trigger
+        let opens=event.kind==rule.trigger || rule.opener==Verb::Contact && matches!(
+            event.kind,EventKind::TempoHit|EventKind::LinkHit|EventKind::Pushed|
+            EventKind::MarkApplied|EventKind::VolleyHit
+        );
+        if opens
             && (rule.target == FollowTarget::Any || event.target.is_some())
         {
             self.opportunity = Some(Opportunity {

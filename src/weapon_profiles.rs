@@ -132,6 +132,7 @@ pub(super) struct BattlePairs {
     unlocked: bool,
     selected: Option<[WeaponUnit; 2]>,
     state: Option<State>,
+    configured: Option<PairPlan>,
     revision: u64,
     tick: u64,
     sequence: u64,
@@ -140,6 +141,7 @@ pub(super) struct BattlePairs {
 }
 impl BattlePairs {
     fn configure(&mut self, p: PairPlan) {
+        self.configured=Some(p);
         self.revision = self.revision.saturating_add(1);
         self.volley = [None; 2];
         self.receipt = None;
@@ -204,8 +206,20 @@ impl Run {
         }
         result
     }
+    fn mark_ready(&self,profile:WeaponProfile)->bool {
+        if !profile.mark_needs_module || self.build.stats().mark {
+            return true;
+        }
+        let WeaponUnit::Ranged(model)=profile.unit else {return false};
+        self.fusion.slots.iter().flatten().any(|g|
+            self.gun_ids[g.weapon.index()]==model && g.relics & 2 != 0)
+    }
+    fn plan_in_run(&self,pair:[WeaponUnit;2])->Option<PairPlan> {
+        let p=plan(pair)?;
+        Some(p.with_universal_relay([self.mark_ready(profile(pair[0])?),self.mark_ready(profile(pair[1])?)]))
+    }
     pub fn preview_weapon_pair(&self, pair: [WeaponUnit; 2]) -> Option<Vec<PairDirection>> {
-        let p = plan(pair)?;
+        let p = self.plan_in_run(pair)?;
         let a = profile(pair[0])?;
         let b = profile(pair[1])?;
         let mut results = Vec::with_capacity(4);
@@ -218,7 +232,7 @@ impl Run {
                     rule,
                     missing_mark_module: lead.mark_needs_module
                         && rule.rule.trigger == EventKind::MarkApplied
-                        && !self.build.stats().mark,
+                        && !self.mark_ready(lead),
                 });
             }
         }
@@ -238,7 +252,7 @@ impl Run {
         if !pair.into_iter().all(|u| self.carries(u)) {
             return Err(PairError::MissingUnit);
         }
-        let p = plan(pair).ok_or(PairError::MissingUnit)?;
+        let p = self.plan_in_run(pair).ok_or(PairError::MissingUnit)?;
         if p.ready(Role::Lead).is_none() && p.ready(Role::Partner).is_none() {
             return Err(PairError::Incompatible);
         }
@@ -249,7 +263,7 @@ impl Run {
     }
     pub fn select_weapon_pair(&mut self, pair: [WeaponUnit; 2]) -> Result<(), PairError> {
         let p = self.eligible_pair_plan(pair)?;
-        if Some(pair) != self.battle_pairs.selected {
+        if Some(pair) != self.battle_pairs.selected || self.battle_pairs.configured!=Some(p) {
             self.battle_pairs.selected = Some(pair);
             self.battle_pairs.configure(p);
         }
@@ -263,7 +277,7 @@ impl Run {
         let mut choices = Vec::with_capacity(6);
         for (i, &a) in units.iter().enumerate() {
             for &b in &units[i + 1..] {
-                if let Some(p) = plan([a, b])
+                if let Some(p) = self.plan_in_run([a, b])
                     && (p.ready(Role::Lead).is_some() || p.ready(Role::Partner).is_some())
                 {
                     choices.push([a, b]);
@@ -295,7 +309,7 @@ impl Run {
         self.battle_pairs.state.as_ref()?.waiting()
     }
     pub(super) fn pair_room(&mut self) {
-        if let Some(p) = self.selected_weapon_pair().and_then(plan) {
+        if let Some(p) = self.selected_weapon_pair().and_then(|pair|self.plan_in_run(pair)) {
             self.battle_pairs.configure(p);
         } else {
             self.battle_pairs.selected = None;
@@ -328,14 +342,15 @@ impl Run {
         })
     }
     pub(super) fn ranged_pair_hit(&mut self, stamp: Stamp, n: usize, applied_mark: bool) {
-        let Some(p) = self.selected_weapon_pair().and_then(plan) else {
+        if self.selected_weapon_pair().is_none() {
             return;
-        };
+        }
         if stamp.revision != self.battle_pairs.revision || !self.pair_visible(n) {
             return;
         }
         let r = usize::from(stamp.role == Role::Partner);
-        let kind = match p.ready(stamp.role).map(|r| r.trigger) {
+        let ready=self.battle_pairs.state.as_ref().and_then(|s|s.opener_rule(stamp.role));
+        let kind = match ready.map(|r| r.trigger) {
             Some(EventKind::MarkApplied) if applied_mark => EventKind::MarkApplied,
             Some(EventKind::VolleyHit) if self.battle_pairs.volley[r] != Some(stamp.attack) => {
                 self.battle_pairs.volley[r] = Some(stamp.attack);
@@ -422,10 +437,25 @@ impl Run {
                 self.damage_raw(n, i16::from(damage));
                 self.enemies[n].hp < hp
             }
+            Effect::Brace {ticks} => {
+                let raised=u16::from(ticks).max(self.invuln);
+                let changed=raised>self.invuln;
+                self.invuln=raised;
+                changed
+            }
+            Effect::Recharge {amount} => {
+                let old=self.stamina;
+                self.stamina=(old+f32::from(amount)).min(super::STAMINA);
+                self.stamina>old
+            }
             _ => false,
         };
         if applied {
-            self.effect(pos.0, pos.1, 10., 15, 5);
+            let (x,y)=match proc.effect {
+                Effect::Brace{..}|Effect::Recharge{..}=>(self.px,self.py),
+                _=>pos,
+            };
+            self.effect(x, y, 10., 15, 5);
         }
         applied
     }

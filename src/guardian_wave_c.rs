@@ -354,7 +354,7 @@ impl Run {
                     self.mode = Mode::Dead;
                 } else {
                     self.fight(input);
-                    self.wave_c_tick(&mut e, input.forge);
+                    self.guardian_wave_c_tick(&mut e, input.forge);
                     if self.hp == 0 {
                         e.status = Status::ExitTown(Finish::DefeatedHero);
                         self.mode = Mode::Dead;
@@ -379,7 +379,7 @@ impl Run {
         self.guardian_wave_c_trial = Some(e);
         true
     }
-    fn wave_c_tick(&mut self, e: &mut Encounter, forge: bool) {
+    fn guardian_wave_c_tick(&mut self, e: &mut Encounter, forge: bool) {
         if self.enemies.first().is_none_or(|m| m.hp <= 0) {
             return;
         }
