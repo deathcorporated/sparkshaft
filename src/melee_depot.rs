@@ -447,6 +447,68 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
 mod tests {
     use super::*;
     #[test]
+    fn fourth_rack_page_tally_blade_really_prefers_the_wounded() {
+        use KeyCode::*;
+        fn frame(app: &mut App, pressed: impl IntoIterator<Item = KeyCode>) {
+            let mut keys = ButtonInput::default();
+            for key in pressed {
+                keys.press(key);
+            }
+            app.insert_resource(keys);
+            app.update();
+        }
+        let mut p = load_play(&[], None).unwrap();
+        home(&mut p, None);
+        let mut time = Time::<()>::default();
+        time.advance_by(Duration::from_secs_f32(1. / 60.));
+        let mut app = App::new();
+        app.insert_resource(p)
+            .insert_resource(time)
+            .add_systems(Update, update);
+        frame(&mut app, [KeyL]);
+        for _ in 0..3 {
+            frame(&mut app, [PageDown]);
+        }
+        {
+            let p = app.world().resource::<ArenaPlay>();
+            assert_eq!((p.melee_depot.page, p.melee_depot.focus), (3, Some(24)));
+            if let Some(dir) = std::env::var_os("SPARK_MELEE_D_TEST_FRAMES") {
+                let mut f = vec![0; 1536 * 864 * 4];
+                paint(&mut f, p);
+                std::fs::write(std::path::PathBuf::from(dir).join("rack-d.rgba"), f).unwrap();
+            }
+        }
+        frame(&mut app, [Enter]);
+        frame(&mut app, [Escape]);
+        {
+            let mut p = app.world_mut().resource_mut::<ArenaPlay>();
+            p.run.resume_seeded(0, 0, 1, 7);
+            enter_run(&mut p, TownAction::New, false);
+            p.run.layout.cover.clear();
+            p.run.enemies.truncate(1);
+            p.run.px = 180.;
+            p.run.py = 125.;
+            let e = &mut p.run.enemies[0];
+            e.x = 206.;
+            e.y = 125.;
+            e.hp = 12;
+            e.max_hp = 40;
+            e.recovery = 160;
+        }
+        frame(&mut app, [KeyY]);
+        frame(&mut app, [ArrowRight, KeyJ]);
+        {
+            let p = app.world().resource::<ArenaPlay>();
+            assert_eq!(p.run.selected_melee(), Some(MeleeId::TallyBlade));
+            assert_eq!(p.run.melee_wave_d_cue().unwrap().point, Some((206., 125.)));
+        }
+        for _ in 0..13 {
+            frame(&mut app, []);
+        }
+        assert_eq!(app.world().resource::<ArenaPlay>().run.enemies[0].hp, 7);
+    }
+
+    #[test]
     fn third_rack_page_reaches_id_23_then_lights_a_real_fuse_in_game() {
         use KeyCode::*;
         use sparkshaft::delve::Prop;
