@@ -135,7 +135,7 @@ impl Run {
         if p.hostile {
             return None;
         }
-        if let Some(reaction)=self.aux_vii_before_contact(p){return Some(reaction);}
+        if let Some(reaction)=self.aux_vii_before_contact(p,n){return Some(reaction);}
         if let Some(reaction)=self.aux_vi_before_contact(p,n){return Some(reaction);}
         if p.motion == Motion::AuxPulseRow
             || p.motion == Motion::AuxBodySkip && (5..=12).contains(&p.elapsed)

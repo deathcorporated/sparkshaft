@@ -159,18 +159,15 @@ impl Run {
                 .any(|q| inside_cover(&self.layout.cover, q.0, q.1, 0.))
     }
 
-    pub(super) fn aux_vii_before_contact(&self, p: &Shot) -> Option<bool> {
-        if !p.hostile
-            && (matches!(p.motion, AuxEnginePin | AuxEnginePinAlt)
-                || p.motion == AuxEngineCock
-                    && (p.elapsed < 5
-                        || (p.x - p.origin.0) * p.heading.0 + (p.y - p.origin.1) * p.heading.1
-                            < 0.))
-        {
-            Some(true)
-        } else {
-            None
-        }
+    pub(super) fn aux_vii_before_contact(&self, p: &Shot, n: usize) -> Option<bool> {
+        let harmless = matches!(p.motion, AuxEnginePin | AuxEnginePinAlt)
+            || p.motion == AuxEngineCock
+                && (p.elapsed < 5
+                    || !p.bounced
+                        && self.enemies.get(n).is_some_and(|e| {
+                            (e.x - p.origin.0) * p.heading.0 + (e.y - p.origin.1) * p.heading.1 < 0.
+                        }));
+        (!p.hostile && harmless).then_some(true)
     }
 
     pub(in super::super) fn aux_vii_landed(&mut self, p: &Shot, n: usize, s: Stats) {
