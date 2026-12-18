@@ -3,7 +3,21 @@
 //! after the main waves, not between existing records.
 use crate::gun_catalog::{GunSpec, Motion, Ray};
 pub const COUNT: usize = 8;
-pub const FIRST: usize = crate::gun_catalog::GUNS.len() - COUNT;
+pub const FIRST: usize = {
+    let mut i = 0;
+    // The physical catalog is authoritative. Finding our unique positional
+    // marker keeps this block stable if another append-only block follows it.
+    loop {
+        assert!(i < crate::gun_catalog::GUNS.len(), "auxiliary registration missing");
+        let g = &crate::gun_catalog::GUNS[i];
+        if let Some(ray) = g.pattern.first() {
+            if matches!(ray.motion, Motion::AuxTwoCount) {
+                break i;
+            }
+        }
+        i += 1;
+    }
+};
 pub fn relative(id: usize) -> Option<usize> {
     id.checked_sub(FIRST).filter(|&n| n < COUNT)
 }
