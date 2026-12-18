@@ -51,7 +51,11 @@ pub fn profile(unit: WeaponUnit) -> Option<WeaponProfile> {
                     Verbs::one(Link)
                 }
                 RivetDrum | GuardianMeter => Verbs::one(Tempo),
+                ManaDynamo | FalseNeedle | DashDynamo | PairTribunal => Verbs::EMPTY,
                 FluxVaner => Verbs::one(Parry),
+                AftershockProbe | KillAbacus => Verbs::one(Tempo),
+                GearLedger => Verbs::one(Link),
+                AfterglowClamp => Verbs::one(Push),
             },
             false,
         ),

@@ -291,6 +291,15 @@ fn tile_name(tool: MeleeId) -> String {
         GuardianMeter => "СЧЁТЧИК БОЯ",
         ShotLens => "ЛИНЗА МЕТКИ",
         VoltmeterSeal => "ВОЛЬТМЕТР",
+        ManaDynamo => "ДИНАМО ЧАР",
+        GearLedger => "КНИГА ЗАЛПОВ",
+        AfterglowClamp => "ЗАЖИМ ОТДАЧИ",
+        FalseNeedle => "ИГЛА-ОБМАНКА",
+        AftershockProbe => "ЩУП ЭХА",
+        DashDynamo => "ЯКОРЬ РЫВКА",
+        PairTribunal => "ГЕРБ СВЯЗКИ",
+        KillAbacus => "СЧЁТЫ",
+
         _ => tool.spec().name,
     };
     if text.chars().count() <= 14 {

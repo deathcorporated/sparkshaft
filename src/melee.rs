@@ -66,6 +66,14 @@ pub enum MeleeId {
     GuardianMeter,
     ShotLens,
     VoltmeterSeal,
+    ManaDynamo,
+    GearLedger,
+    AfterglowClamp,
+    FalseNeedle,
+    AftershockProbe,
+    DashDynamo,
+    PairTribunal,
+    KillAbacus,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -89,7 +97,7 @@ pub struct MeleeSpec {
     pub cone: f32,
 }
 
-pub const MELEE: [MeleeSpec; 48] = [
+pub const MELEE: [MeleeSpec; 56] = [
     MeleeSpec {
         name: "РЫВКОВЫЙ БУР",
         hint: "ВВИНЧИВАЕТСЯ ВПЕРЁД. НЕ БЬЁТ СБОКУ.",
@@ -618,10 +626,98 @@ pub const MELEE: [MeleeSpec; 48] = [
         outer: 29.0,
         cone: 0.60,
     },
+    MeleeSpec {
+        name: "ДИНАМО ЧАР",
+        hint: "ПОСЛЕ СВОЕГО ЗАКЛИНАНИЯ ВЫПУСКАЕТ ТРИ ИГЛЫ",
+        windup: 10,
+        active: 3,
+        recovery: 18,
+        stamina: 17.0,
+        inner: 0.,
+        outer: 30.,
+        cone: 0.68,
+    },
+    MeleeSpec {
+        name: "КНИГА ЗАЛПОВ",
+        hint: "ПЕРВЫЙ ВЫСТРЕЛ ИЗ РУК В ПОЛЕ ДАЁТ ИМПУЛЬС",
+        windup: 11,
+        active: 3,
+        recovery: 18,
+        stamina: 18.0,
+        inner: 0.,
+        outer: 30.,
+        cone: 0.68,
+    },
+    MeleeSpec {
+        name: "ЗАЖИМ ОТДАЧИ",
+        hint: "ПОЛУЧИЛ УРОН У ПЕЧАТИ — ОТТОЛКНИ ВОЛНУ",
+        windup: 12,
+        active: 3,
+        recovery: 18,
+        stamina: 19.0,
+        inner: 0.,
+        outer: 30.,
+        cone: 0.68,
+    },
+    MeleeSpec {
+        name: "ИГЛА-ОБМАНКА",
+        hint: "ПОВОРАЧИВАЕТ ОДИН НОВЫЙ ЗАМАХ К СЕБЕ",
+        windup: 13,
+        active: 3,
+        recovery: 18,
+        stamina: 20.0,
+        inner: 0.,
+        outer: 30.,
+        cone: 0.68,
+    },
+    MeleeSpec {
+        name: "ЩУП ОТГОЛОСКА",
+        hint: "ПОВТОРЯЕТ ЭХО ОДНОГО СРАБОТАВШЕГО БАКА",
+        windup: 10,
+        active: 3,
+        recovery: 18,
+        stamina: 21.0,
+        inner: 0.,
+        outer: 30.,
+        cone: 0.68,
+    },
+    MeleeSpec {
+        name: "ЯКОРЬ РЫВКА",
+        hint: "ВЕРНЁТ 9 СИЛ ЗА ФИНИШ РЫВКА У ЯКОРЯ",
+        windup: 11,
+        active: 3,
+        recovery: 18,
+        stamina: 17.0,
+        inner: 0.,
+        outer: 30.,
+        cone: 0.68,
+    },
+    MeleeSpec {
+        name: "ГЕРБ СВЯЗКИ",
+        hint: "СРАБОТАВШАЯ СВЯЗКА ОТТЕСНИТ ДРУГУЮ ЦЕЛЬ",
+        windup: 12,
+        active: 3,
+        recovery: 18,
+        stamina: 18.0,
+        inner: 0.,
+        outer: 30.,
+        cone: 0.68,
+    },
+    MeleeSpec {
+        name: "СЧЁТЫ ШАХТЁРА",
+        hint: "ДВА ПОБЕЖДЁННЫХ ВРАГА ЗАРЯДЯТ ОДНО КОЛЬЦО",
+        windup: 13,
+        active: 3,
+        recovery: 18,
+        stamina: 19.0,
+        inner: 0.,
+        outer: 30.,
+        cone: 0.68,
+    },
 ];
 
 impl MeleeId {
-    pub const ALL: [Self; 48] = [
+    pub const ALL: [Self; 56] = [
         Self::RushDrill,
         Self::Damper,
         Self::ChainHook,
@@ -670,6 +766,14 @@ impl MeleeId {
         Self::GuardianMeter,
         Self::ShotLens,
         Self::VoltmeterSeal,
+        Self::ManaDynamo,
+        Self::GearLedger,
+        Self::AfterglowClamp,
+        Self::FalseNeedle,
+        Self::AftershockProbe,
+        Self::DashDynamo,
+        Self::PairTribunal,
+        Self::KillAbacus,
     ];
     pub fn from_index(index: u16) -> Option<Self> {
         Self::ALL.get(index as usize).copied()

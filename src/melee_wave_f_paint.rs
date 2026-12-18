@@ -251,6 +251,58 @@ fn paint_shape(c: &mut Canvas<'_>, view: FieldView, armed: bool) {
             line(c, (x - 4., y), (x + 4., y));
             line(c, (x, y - 4.), (x, y + 4.));
         }
+        ManaDynamo => {
+            ring(c, view.radius);
+            for f in [-0.28, 0., 0.28] {
+                let v = (dx - dy * f, dy + dx * f);
+                line(c, a, (x + v.0 * 13., y + v.1 * 13.));
+            }
+        }
+        GearLedger => {
+            ring(c, view.radius);
+            for h in [-5., 0., 5.] {
+                line(c, (x - 7., y + h), (x + 7., y + h + 2.));
+            }
+        }
+        AfterglowClamp => {
+            ring(c, view.radius);
+            line(c, (x - 7., y - 6.), (x - 4., y + 2.));
+            line(c, (x - 4., y + 2.), (x + 4., y - 2.));
+            line(c, (x + 4., y - 2.), (x + 7., y + 6.));
+        }
+        FalseNeedle => {
+            ring(c, view.radius);
+            line(c, (x - dx * 9., y - dy * 9.), (x + dx * 13., y + dy * 13.));
+            line(
+                c,
+                (x + dx * 13., y + dy * 13.),
+                (x + dx * 5. - dy * 6., y + dy * 5. + dx * 6.),
+            );
+        }
+        AftershockProbe => {
+            ring(c, view.radius);
+            ring(c, 7.);
+            ring(c, 3.);
+        }
+        DashDynamo => {
+            ring(c, view.radius);
+            for h in [-5., 5.] {
+                line(c, (x + h - 3., y - 4.), (x + h + 1., y));
+                line(c, (x + h + 1., y), (x + h - 3., y + 4.));
+            }
+        }
+        PairTribunal => {
+            ring(c, view.radius);
+            line(c, (x - 8., y + 2.), (x + 4., y - 7.));
+            line(c, (x - 4., y + 7.), (x + 8., y - 2.));
+        }
+        KillAbacus => {
+            ring(c, view.radius);
+            ring(c, 12.);
+            for u in [-5., 0., 5.] {
+                line(c, (x + u, y - 3.), (x + u, y + 3.));
+            }
+        }
         _ => {}
     }
     if armed {

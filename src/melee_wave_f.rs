@@ -4,6 +4,9 @@
 use super::*;
 use crate::synergy::EventKind;
 use MeleeId::*;
+#[path = "melee_wave_g.rs"]
+mod melee_wave_g;
+use melee_wave_g::Watch;
 
 type Point = (f32, f32);
 const MAX_TRACK: usize = 48;
@@ -24,6 +27,7 @@ pub(super) struct Fixture {
     left: bool,
     done: bool,
     stamp: Option<super::weapon_profiles::Stamp>,
+    watcher: Option<Watch>,
 }
 fn p(r: &Run) -> Point {
     (r.px, r.py)
@@ -59,7 +63,7 @@ fn live(r: &Run, n: usize, origin: Point, radius: f32) -> bool {
         && line_clear(&r.layout.cover, origin, (e.x, e.y))
 }
 fn is_fixture(id: MeleeId) -> bool {
-    (40..=47).contains(&(id as u16))
+    (40..=55).contains(&(id as u16))
 }
 fn opts(id: MeleeId) -> (f32, u16, f32) {
     match id {
@@ -71,7 +75,7 @@ fn opts(id: MeleeId) -> (f32, u16, f32) {
         GuardianMeter => (10., 112, 34.),
         ShotLens => (16., 85, 11.),
         VoltmeterSeal => (14., 90, 14.),
-        _ => (0., 0, 0.),
+        _ => melee_wave_g::opts(id),
     }
 }
 pub(super) fn cue(r: &Run, s: &Swing) -> Option<WorkshopCue> {
@@ -128,6 +132,7 @@ pub(super) fn active(r: &mut Run, s: &mut Swing, t: u8) -> bool {
         left: false,
         done: false,
         stamp: s.pair,
+        watcher: Watch::observe(r, s.id, plan.origin, radius),
     };
     // A pressure plate can't trigger on someone already standing on its wire;
     // timed attacks look for a real transition starting with this exact frame.
@@ -361,7 +366,7 @@ pub(super) fn tick(r: &mut Run) {
                 f.done = true;
             }
         }
-        _ => {}
+        _ => f.done = melee_wave_g::advance(r, &mut f),
     }
     if !f.done {
         r.melee.fixture = Some(f);
@@ -371,7 +376,7 @@ pub(super) fn tick(r: &mut Run) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn e(x: f32, y: f32) -> Enemy {
+    pub(super) fn e(x: f32, y: f32) -> Enemy {
         Enemy {
             x,
             y,
@@ -386,7 +391,7 @@ mod tests {
             lunge: 0,
         }
     }
-    fn lab(id: MeleeId) -> Run {
+    pub(super) fn lab(id: MeleeId) -> Run {
         let mut r = Run::new();
         r.enter(1, 0);
         r.px = 180.;
@@ -399,12 +404,12 @@ mod tests {
         r.enemies = vec![e(330., 185.)];
         r
     }
-    fn tick(r: &mut Run, n: usize) {
+    pub(super) fn tick(r: &mut Run, n: usize) {
         for _ in 0..n {
             r.step(Input::default());
         }
     }
-    fn deploy(r: &mut Run, id: MeleeId) {
+    pub(super) fn deploy(r: &mut Run, id: MeleeId) {
         r.step(Input {
             ax: 1,
             fire: true,
