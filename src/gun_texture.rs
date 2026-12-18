@@ -161,11 +161,19 @@ enum Form {
     SplitBrace,
     WindVane,
     TeeSocket,
+    HarmonicFork,
+    EchoDish,
+    FarSounder,
+    BeatClock,
+    FeltMute,
+    BatonRail,
+    CeramicPincer,
+    TwinChord,
 }
 
 #[derive(Clone, Copy)]
 struct Spec(Form, u32, u32, u32);
-const SPECS: [Spec; 62] = [
+const SPECS: [Spec; 70] = [
     Spec(Form::Relay, 0xae663a, 0xf2bb72, 0xf9df9e),
     Spec(Form::Fan, 0x885795, 0xd899ce, 0xfcb8dc),
     Spec(Form::Drill, 0x8e744e, 0xe0b778, 0xa9d9cf),
@@ -228,6 +236,14 @@ const SPECS: [Spec; 62] = [
     Spec(Form::SplitBrace, 0x56684d, 0x93ad87, 0xd7ebc1),
     Spec(Form::WindVane, 0x496575, 0x8cbdcf, 0xc2e5f0),
     Spec(Form::TeeSocket, 0x765667, 0xb1809b, 0xe6b0ce),
+    Spec(Form::HarmonicFork, 0x765075, 0xb889bf, 0xe7beef),
+    Spec(Form::EchoDish, 0x4a6179, 0x86a9cc, 0xc3ddf8),
+    Spec(Form::FarSounder, 0x486f65, 0x86bdab, 0xc3eed5),
+    Spec(Form::BeatClock, 0x826745, 0xc8a16a, 0xf5d990),
+    Spec(Form::FeltMute, 0x565473, 0x9b90bb, 0xccc1ea),
+    Spec(Form::BatonRail, 0x834f49, 0xc47a71, 0xf3a59b),
+    Spec(Form::CeramicPincer, 0x7d654a, 0xbf966d, 0xf3cca3),
+    Spec(Form::TwinChord, 0x3f6570, 0x7fabb6, 0xc3e6e9),
 ];
 
 fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
@@ -758,6 +774,76 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
             s.box_at(21, -1, 4, 3, lamp);
             s.box_at(24, -7, 3, 1, lamp);
             s.box_at(24, 6, 3, 1, lamp);
+        }
+        HarmonicFork => {
+            s.plate(9, -2, 14, 7, base, hi);
+            s.line(11, -1, 22, -9, 4, INK);
+            s.line(13, -1, 23, -8, 2, hi);
+            s.line(11, 3, 22, 6, 3, INK);
+            s.line(14, 3, 23, 6, 1, lamp);
+            s.plate(23, -9, 6, 4, STEEL, EDGE);
+            s.plate(23, 5, 4, 3, STEEL, lamp);
+        }
+        EchoDish => {
+            s.spindle(12, 1, 6, base, lamp);
+            s.disc(19, -1, 7, INK);
+            s.disc(19, -1, 6, STEEL);
+            s.disc(21, -2, 5, 0);
+            s.line(14, 1, 25, -5, 2, hi);
+            s.box_at(25, -6, 4, 2, lamp);
+            s.plate(16, 6, 7, 3, base, hi);
+        }
+        FarSounder => {
+            s.plate(9, -4, 14, 8, base, hi);
+            s.line(11, -4, 16, -9, 3, INK);
+            s.line(12, -4, 17, -8, 1, lamp);
+            s.box_at(16, -9, 6, 2, STEEL);
+            for (x, w) in [(20, 4), (24, 3), (27, 3)] {
+                s.plate(x, -2, w, 5, STEEL, EDGE);
+                s.box_at(x, 0, 1, 1, lamp);
+            }
+        }
+        BeatClock => {
+            s.plate(9, 2, 19, 5, STEEL, EDGE);
+            s.spindle(11, -2, 5, base, lamp);
+            s.spindle(21, -1, 7, base, lamp);
+            s.line(12, -7, 22, -6, 2, hi);
+            s.box_at(24, -7, 3, 2, lamp);
+            s.plate(26, -2, 4, 5, STEEL, EDGE);
+        }
+        FeltMute => {
+            s.plate(8, -5, 12, 10, base, hi);
+            s.plate(16, -8, 8, 14, STEEL, EDGE);
+            s.plate(22, -6, 7, 11, base, hi);
+            for x in [17, 20, 23, 26] {
+                s.box_at(x, -3, 1, 6, INK);
+            }
+            s.box_at(27, -1, 3, 3, lamp);
+        }
+        BatonRail => {
+            s.plate(10, -2, 12, 8, base, hi);
+            s.line(11, -1, 27, -8, 3, INK);
+            s.line(12, 0, 28, -7, 1, lamp);
+            s.box_at(24, -8, 5, 2, STEEL);
+            s.plate(22, 4, 7, 5, STEEL, EDGE);
+            s.box_at(22, 7, 7, 1, hi);
+        }
+        CeramicPincer => {
+            s.plate(9, -4, 11, 8, base, hi);
+            s.line(15, -3, 27, -6, 4, INK);
+            s.line(15, 3, 27, 5, 4, INK);
+            s.line(16, -2, 28, -5, 2, 0xdfd2ba);
+            s.line(16, 4, 28, 6, 2, 0xdfd2ba);
+            s.box_at(24, 0, 3, 2, lamp);
+        }
+        TwinChord => {
+            s.plate(7, -3, 13, 9, base, hi);
+            s.line(12, -5, 26, 6, 4, INK);
+            s.line(12, 5, 26, -6, 4, INK);
+            s.line(13, -4, 26, 7, 2, hi);
+            s.line(13, 6, 26, -5, 2, hi);
+            s.spindle(20, 1, 4, base, lamp);
+            s.box_at(26, -6, 4, 2, lamp);
         }
     }
     s.micro(0, -5, 23, 8, 0x202838);

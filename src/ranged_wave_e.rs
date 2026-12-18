@@ -257,25 +257,27 @@ impl Run {
                 if a.hostile || a.age == 0 || a.motion != Motion::Dampen {
                     return None;
                 }
-                let j = shots.iter().position(|b| {
+                let (j, at) = shots.iter().enumerate().find_map(|(j, b)| {
                     if !b.hostile
                         || b.age <= u16::from(HOLD)
                         || b.motion == Motion::Released
                         || a.vx * b.vx + a.vy * b.vy >= 0.
                     {
-                        return false;
+                        return None;
                     }
                     let (gap, p, q) = meeting(a, b);
-                    gap <= 4. * 4.
+                    (gap <= 4. * 4.
                         && line_clear(&self.layout.cover, (a.x, a.y), p)
                         && line_clear(&self.layout.cover, (b.x, b.y), q)
-                        && line_clear(&self.layout.cover, p, q)
+                        && line_clear(&self.layout.cover, p, q))
+                    .then_some((j, q))
                 })?;
-                Some((i, j))
+                Some((i, j, at))
             });
-            if let Some((i, j)) = capture {
+            if let Some((i, j, at)) = capture {
                 shots[i].age = 0;
                 let mut held = shots.remove(j);
+                (held.x, held.y) = at;
                 held.age -= u16::from(HOLD);
                 held.motion = Motion::Released;
                 self.effect(held.x, held.y, 8., 13, 2);
@@ -288,11 +290,7 @@ impl Run {
                 continue;
             }
             let candidate = shots.iter().position(|b| {
-                if b.hostile
-                    || b.age == 0
-                    || b.motion != Motion::Normal
-                    || !b.subshot && b.stats.is_none()
-                {
+                if b.hostile || b.age == 0 || b.motion != Motion::Normal || b.stats.is_none() {
                     return false;
                 }
                 let cross = a.heading.0 * b.heading.1 - a.heading.1 * b.heading.0;

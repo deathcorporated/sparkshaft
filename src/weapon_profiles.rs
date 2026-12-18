@@ -73,6 +73,9 @@ pub fn profile(unit: WeaponUnit) -> Option<WeaponProfile> {
                             | Motion::Shadow
                             | Motion::Leash
                             | Motion::Wye
+                            | Motion::VentCall
+                            | Motion::Unison
+                            | Motion::Countervoice
                     )
                 })
             {

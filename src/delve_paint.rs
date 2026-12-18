@@ -981,6 +981,58 @@ fn hazard_tiles(c: &mut Canvas<'_>, r: &Run) {
 }
 
 fn arena_props(c: &mut Canvas<'_>, r: &Run) {
+    use sparkshaft::delve::ranged_wave_e::BeatPhase;
+    if let Some(beat) = r.signal_beat() {
+        let (x, y) = (beat.pos.0.round() as i32, beat.pos.1.round() as i32);
+        let col = match beat.phase {
+            BeatPhase::Before => 0xb88b60,
+            BeatPhase::Open => 0xf2d999,
+        };
+        c.circle(x, y, 7, INK, false);
+        c.circle(x, y, 6, col, false);
+        c.r(x - 3, y - 1, 7, 2, col);
+        c.p(x, y, PAPER);
+        if r.ui_hints && r.active_gun_id() == 65 && (67..=184).contains(&y) {
+            world_label(
+                c,
+                x,
+                y + 9,
+                if beat.phase == BeatPhase::Open {
+                    "ТАКТ"
+                } else {
+                    "ЖДИ ТАКТ"
+                },
+                col,
+            );
+        } else {
+            for j in 0..beat.ticks.div_ceil(5).min(5) {
+                c.p(x - 4 + j as i32 * 2, y + 5, col);
+            }
+        }
+    }
+    if let Some((pos, left)) = r.signal_suspended() {
+        let (x, y) = (pos.0.round() as i32, pos.1.round() as i32);
+        c.r(x - 5, y - 5, 11, 11, INK);
+        c.border(x - 4, y - 4, 9, 9, 0xc0b5eb);
+        c.p(x, y, RED);
+        c.r(x - 4, y + 6, i32::from(left.min(8)), 1, VIOLET);
+    }
+    if let Some(dir) = r.signal_spell_direction()
+        && r.active_gun_id() == 63
+        && r.active_melee_tool().is_none()
+    {
+        let (x, y) = (r.px.round() as i32, r.py.round() as i32);
+        let a = (
+            x + (dir.0 * 12.).round() as i32,
+            y + (dir.1 * 12.).round() as i32,
+        );
+        let b = (
+            x + (dir.0 * 20.).round() as i32,
+            y + (dir.1 * 20.).round() as i32,
+        );
+        c.line(a, b, 0xc5ddff, false);
+        c.r(b.0 - 1, b.1 - 1, 3, 3, 0xab9de6);
+    }
     if let Some((a, b)) = r.optical_leash_line() {
         let (a, b) = (
             (a.0.round() as i32, a.1.round() as i32),
@@ -2382,5 +2434,86 @@ mod optical_raster_tests {
                 .count();
             assert!(pixels > 20, "missing world-space cue for {id}");
         }
+    }
+}
+
+#[cfg(test)]
+mod signal_raster_tests {
+    use super::paint_adjusted;
+    use sparkshaft::delve::{Input, Run, ranged_wave_e::BeatPhase};
+
+    fn duel(id: u16) -> Run {
+        let mut r = Run::new();
+        r.step(Input {
+            confirm: true,
+            ..Input::default()
+        });
+        r.layout.cover.clear();
+        r.props.clear();
+        r.px = 155.;
+        r.py = 110.;
+        r.auto_aim = false;
+        r.gun_ids[0] = id;
+        for (i, e) in r.enemies.iter_mut().enumerate() {
+            e.x = 260. + i as f32 * 36.;
+            e.y = 159.;
+            e.hp = 60;
+            e.windup = 100;
+        }
+        r
+    }
+    fn fire(r: &mut Run) {
+        r.step(Input {
+            fire: true,
+            ax: 1,
+            ..Input::default()
+        });
+    }
+    fn native_tone(r: &Run, (x, y): (f32, f32), tone: [u8; 3]) -> usize {
+        let mut dst = vec![0; 1536 * 864 * 4];
+        paint_adjusted(&mut dst, r, true);
+        let (x, y) = (x.round() as usize * 4, y.round() as usize * 4);
+        (y - 27..y + 27)
+            .flat_map(|v| (x - 27..x + 27).map(move |u| (v * 1536 + u) * 4))
+            .filter(|&i| dst[i..i + 3] == tone)
+            .count()
+    }
+    #[test]
+    fn actual_reflected_beat_has_steady_distinct_early_and_open_materials() {
+        let mut r = duel(65);
+        fire(&mut r);
+        let mark = r.signal_beat().unwrap();
+        assert_eq!(mark.phase, BeatPhase::Before);
+        assert!(native_tone(&r, mark.pos, [0xb8, 0x8b, 0x60]) > 50);
+        for _ in 0..9 {
+            r.step(Input {
+                dy: 1,
+                ..Input::default()
+            });
+        }
+        for _ in 0..21 {
+            r.step(Input::default());
+        }
+        let mark = r.signal_beat().unwrap();
+        assert_eq!(mark.phase, BeatPhase::Open);
+        assert!(native_tone(&r, mark.pos, [0xf2, 0xd9, 0x99]) > 50);
+    }
+    #[test]
+    fn actual_paused_hostile_round_keeps_a_visible_steady_cue() {
+        let mut r = duel(66);
+        r.enemies[0].kind = 1;
+        r.enemies[0].x = 189.;
+        r.enemies[0].y = 110.;
+        r.enemies[0].windup = 1;
+        r.enemies[0].attack_dir = (-1., 0.);
+        fire(&mut r);
+        for _ in 0..8 {
+            if r.signal_suspended().is_some() {
+                break;
+            }
+            r.step(Input::default());
+        }
+        let (pos, _) = r.signal_suspended().unwrap();
+        assert!(native_tone(&r, pos, [0xc0, 0xb5, 0xeb]) > 40);
     }
 }
