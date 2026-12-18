@@ -1861,6 +1861,11 @@ fn update(
     if !p.home || !(p.town.magic_menu || p.town.artifact_menu) {
         p.town_drag = None;
     }
+    // The guide owns navigation, not the global route to settings. The key
+    // editor above still handles F10 as its dedicated restore action.
+    if tap(Bind::Settings) {
+        p.field_guide = None;
+    }
     if let Some(guide) = &mut p.field_guide {
         if tap(Bind::Guide) || keys.just_pressed(Escape) {
             p.field_guide = None;
@@ -4605,3 +4610,7 @@ mod ranged_0141_qa;
 #[cfg(test)]
 #[path = "update_0141_qa.rs"]
 mod update_0141_qa;
+
+#[cfg(test)]
+#[path = "keyboard_recovery_0141_qa.rs"]
+mod keyboard_recovery_0141_qa;
