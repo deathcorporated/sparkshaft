@@ -4,6 +4,9 @@ use super::*;
 #[path = "melee_wave_b.rs"]
 mod melee_wave_b;
 pub use melee_wave_b::WaveCue;
+#[path = "melee_wave_c.rs"]
+mod melee_wave_c;
+pub use melee_wave_c::WorkshopCue;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u16)]
@@ -24,6 +27,14 @@ pub enum MeleeId {
     EchoAnvil,
     CounterLever,
     RatchetLoop,
+    FerrulePin,
+    BracketJaw,
+    CableWinch,
+    SootSpreader,
+    BaffleRake,
+    OrbitCutter,
+    BoilerBrake,
+    RivetDismantler,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -47,7 +58,7 @@ pub struct MeleeSpec {
     pub cone: f32,
 }
 
-pub const MELEE: [MeleeSpec; 16] = [
+pub const MELEE: [MeleeSpec; 24] = [
     MeleeSpec {
         name: "РЫВКОВЫЙ БУР",
         hint: "ВВИНЧИВАЕТСЯ ВПЕРЁД. НЕ БЬЁТ СБОКУ.",
@@ -224,10 +235,98 @@ pub const MELEE: [MeleeSpec; 16] = [
         outer: 37.,
         cone: 0.9,
     },
+    MeleeSpec {
+        name: "КЛЕЙМЯЩИЙ ШТИФТ",
+        hint: "ЗАЦЕПИ ЦЕЛЬ И УДЕРЖИ ЕЁ ДО ВТОРОГО ТАКТА",
+        windup: 7,
+        active: 8,
+        recovery: 15,
+        stamina: 16.0,
+        inner: 0.,
+        outer: 30.0,
+        cone: 0.780,
+    },
+    MeleeSpec {
+        name: "ПРЕРЫВАЮЩИЕ КЛЕЩИ",
+        hint: "КЛЕЩИ БЬЮТ ТОЛЬКО ПО ЧУЖОМУ ЗАМАХУ",
+        windup: 9,
+        active: 3,
+        recovery: 18,
+        stamina: 16.0,
+        inner: 0.,
+        outer: 35.0,
+        cone: 0.760,
+    },
+    MeleeSpec {
+        name: "ТРОСОВАЯ ЛЕБЁДКА",
+        hint: "ТРОС ПОДТЯНЕТ ТЕБЯ К ВИДИМОЙ ЦЕЛИ",
+        windup: 7,
+        active: 3,
+        recovery: 19,
+        stamina: 18.0,
+        inner: 0.,
+        outer: 56.0,
+        cone: 0.820,
+    },
+    MeleeSpec {
+        name: "САЖЕВЫЙ РАСПЫЛИТЕЛЬ",
+        hint: "СНИМАЕТ МЕТКУ И БЬЁТ ПО СОСЕДНИМ ЦЕЛЯМ",
+        windup: 12,
+        active: 3,
+        recovery: 17,
+        stamina: 20.0,
+        inner: 0.,
+        outer: 36.0,
+        cone: 0.570,
+    },
+    MeleeSpec {
+        name: "ГРЕБЁНКА ТОРМОЗА",
+        hint: "ЗАМЕДЛЯЕТ ДО ТРЁХ ВХОДЯЩИХ СНАРЯДОВ",
+        windup: 8,
+        active: 3,
+        recovery: 17,
+        stamina: 16.0,
+        inner: 0.,
+        outer: 42.0,
+        cone: 0.580,
+    },
+    MeleeSpec {
+        name: "ПЕРЕКРЁСТНЫЕ КОЛЬЦА",
+        hint: "СМЕСТИСЬ: УДАР В ПЕРЕСЕЧЕНИИ ДВУХ КОЛЕЦ",
+        windup: 13,
+        active: 3,
+        recovery: 17,
+        stamina: 15.0,
+        inner: 0.,
+        outer: 27.0,
+        cone: -1.00,
+    },
+    MeleeSpec {
+        name: "КОТЛОВОЙ УПОР",
+        hint: "НЕ ДВИГАЙСЯ В ЗАМАХЕ: ТОЛЧОК УПОРОМ",
+        windup: 12,
+        active: 3,
+        recovery: 19,
+        stamina: 17.0,
+        inner: 0.,
+        outer: 27.0,
+        cone: 0.560,
+    },
+    MeleeSpec {
+        name: "ЗАКЛЁПОЧНЫЙ КЛЮЧ",
+        hint: "ЗАЖИГАЕТ ФИТИЛЬ ВИДИМОЙ БОЧКИ ИЛИ КЛАПАНА",
+        windup: 10,
+        active: 3,
+        recovery: 18,
+        stamina: 15.0,
+        inner: 0.,
+        outer: 34.0,
+        cone: 0.740,
+    },
 ];
 
 impl MeleeId {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 24] = [
         Self::RushDrill,
         Self::Damper,
         Self::ChainHook,
@@ -244,6 +343,14 @@ impl MeleeId {
         Self::EchoAnvil,
         Self::CounterLever,
         Self::RatchetLoop,
+        Self::FerrulePin,
+        Self::BracketJaw,
+        Self::CableWinch,
+        Self::SootSpreader,
+        Self::BaffleRake,
+        Self::OrbitCutter,
+        Self::BoilerBrake,
+        Self::RivetDismantler,
     ];
     pub fn from_index(index: u16) -> Option<Self> {
         Self::ALL.get(index as usize).copied()
@@ -270,6 +377,7 @@ struct Swing {
     took_target: bool,
     pair: Option<super::weapon_profiles::Stamp>,
     wave_b: melee_wave_b::Windup,
+    workshop: melee_wave_c::Charge,
 }
 
 #[derive(Default, Debug)]
@@ -299,6 +407,10 @@ impl MeleeState {
 }
 
 impl Run {
+    pub fn melee_wave_c_cue(&self) -> Option<WorkshopCue> {
+        melee_wave_c::cue(self, self.melee.swing.as_ref()?)
+    }
+
     pub fn melee_wave_b_cue(&self) -> Option<WaveCue> {
         melee_wave_b::cue(self, self.melee.swing.as_ref()?)
     }
@@ -343,10 +455,12 @@ impl Run {
                 took_target: false,
                 pair: self.pair_stamp(super::weapon_profiles::WeaponUnit::Melee(id)),
                 wave_b: melee_wave_b::Windup::at(self, id, aim),
+                workshop: melee_wave_c::Charge::at(self),
             });
             return true;
         }
         if let Some(mut swing) = self.melee.swing.take() {
+            swing.workshop.track(self);
             swing.time += 1;
             let spec = swing.id.spec();
             if (spec.windup..spec.windup + spec.active).contains(&swing.time) && self.dodge == 0 {
@@ -363,7 +477,7 @@ impl Run {
         use MeleeId::*;
         let spec = s.id.spec();
         let elapsed = s.time - spec.windup;
-        if melee_wave_b::active(self, s, elapsed) {
+        if melee_wave_c::active(self, s, elapsed) || melee_wave_b::active(self, s, elapsed) {
             return;
         }
         let dir = s.aim;

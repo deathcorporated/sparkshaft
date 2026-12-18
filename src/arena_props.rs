@@ -170,6 +170,22 @@ impl Run {
         }
     }
 
+    pub(super) fn ignite_prop_from_tool(&mut self, index: usize) -> bool {
+        let Some(prop) = self.props.get_mut(index) else {
+            return false;
+        };
+        if prop.spent || prop.fuse != 0 {
+            return false;
+        }
+        let fuse = match prop.kind {
+            BARREL => BARREL_FUSE,
+            VALVE => VALVE_FUSE,
+            _ => return false,
+        };
+        prop.fuse = fuse;
+        true
+    }
+
     pub(super) fn props_tick(&mut self) {
         let mut releases = Vec::new();
         for prop in self.props.iter_mut() {

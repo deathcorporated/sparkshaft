@@ -400,7 +400,7 @@ mod tests {
         for (i, id) in MeleeId::ALL.into_iter().enumerate() {
             assert_eq!(MeleeId::from_index(i as u16), Some(id));
         }
-        assert_eq!(MeleeId::from_index(16), None);
+        assert_eq!(MeleeId::from_index(MeleeId::ALL.len() as u16), None);
     }
     #[test]
     fn anchor_needs_wall_and_sends_damage_parallel_to_near_face_only() {
