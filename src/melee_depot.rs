@@ -505,6 +505,86 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
 mod tests {
     use super::*;
     #[test]
+    fn final_rack_page_equips_other_slot_and_bell_strikes_back() {
+        use KeyCode::*;
+        fn frame(app: &mut App, pressed: impl IntoIterator<Item = KeyCode>) {
+            let mut keys = ButtonInput::default();
+            for key in pressed {
+                keys.press(key);
+            }
+            app.insert_resource(keys);
+            app.update();
+        }
+        let mut p = load_play(&[], None).unwrap();
+        home(&mut p, None);
+        let mut time = Time::<()>::default();
+        time.advance_by(Duration::from_secs_f32(1. / 60.));
+        let mut app = App::new();
+        app.insert_resource(p)
+            .insert_resource(time)
+            .add_systems(Update, update);
+        frame(&mut app, [KeyL]);
+        frame(&mut app, [Enter]);
+        frame(&mut app, [Tab]);
+        for _ in 0..9 {
+            frame(&mut app, [PageDown]);
+        }
+        frame(&mut app, [ArrowRight]);
+        frame(&mut app, [ArrowDown]);
+        let p = app.world().resource::<ArenaPlay>();
+        assert_eq!((p.melee_depot.page, p.melee_depot.focus), (9, Some(76)));
+        assert_eq!(MeleeId::ALL.len(), 80);
+        if let Some(dir) = std::env::var_os("SPARK_MELEE_J_TEST_FRAMES") {
+            let mut pixels = vec![0; 1536 * 864 * 4];
+            paint(&mut pixels, p);
+            std::fs::write(std::path::PathBuf::from(dir).join("rack-j.rgba"), pixels).unwrap();
+        }
+        frame(&mut app, [Enter]);
+        frame(&mut app, [Escape]);
+        assert_eq!(
+            app.world().resource::<ArenaPlay>().melee_depot.kits(),
+            [Some(MeleeId::RushDrill), Some(MeleeId::LongBell)]
+        );
+        {
+            let mut p = app.world_mut().resource_mut::<ArenaPlay>();
+            p.run.resume_seeded(0, 0, 1, 7);
+            enter_run(&mut p, TownAction::New, false);
+            let r = &mut p.run;
+            r.enemies.truncate(1);
+            r.layout.cover.clear();
+            r.px = 180.;
+            r.py = 125.;
+            let e = &mut r.enemies[0];
+            e.kind = 0;
+            e.x = 160.;
+            e.y = 125.;
+            e.hp = 40;
+            e.max_hp = 40;
+            e.recovery = 200;
+        }
+        frame(&mut app, [KeyY]);
+        frame(&mut app, [Tab]);
+        assert_eq!(
+            app.world().resource::<ArenaPlay>().run.selected_melee(),
+            Some(MeleeId::LongBell)
+        );
+        frame(&mut app, [ArrowRight, KeyJ]);
+        {
+            let p = app.world().resource::<ArenaPlay>();
+            assert_eq!(p.run.melee.pose().unwrap().aim, (-1., -0.));
+            if let Some(dir) = std::env::var_os("SPARK_MELEE_J_TEST_FRAMES") {
+                let mut pixels = vec![0; 1536 * 864 * 4];
+                crate::delve_paint::paint(&mut pixels, &p.run);
+                std::fs::write(std::path::PathBuf::from(dir).join("bell-j.rgba"), pixels).unwrap();
+            }
+        }
+        for _ in 0..9 {
+            frame(&mut app, []);
+        }
+        assert_eq!(app.world().resource::<ArenaPlay>().run.enemies[0].hp, 37);
+    }
+
+    #[test]
     fn ninth_rack_page_piston_compresses_enemy_into_real_cover() {
         use KeyCode::*;
         use sparkshaft::delve_layout::Rect;

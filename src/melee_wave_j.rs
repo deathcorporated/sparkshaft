@@ -305,7 +305,7 @@ mod tests {
                 .enumerate()
                 .max_by_key(|(_, g)| g.cooldown)
                 .unwrap()
-                .0;
+                .0 as u16;
             r.step(Input {
                 ay: -1,
                 fire: true,
