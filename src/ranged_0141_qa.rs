@@ -305,7 +305,7 @@ fn production_composer_renders_reduced_motion_brace_and_then_the_live_pair_modal
 }
 
 #[test]
-fn twenty_four_specialty_rewards_use_physical_fixed_depth_refills_through_update() {
+fn twenty_six_specialty_rewards_use_physical_fixed_depth_refills_through_update() {
     use sparkshaft::delve::ranged_wave_c::TRAINING_DEPTHS;
     let schedule = TRAINING_DEPTHS
         .into_iter()
@@ -328,6 +328,8 @@ fn twenty_four_specialty_rewards_use_physical_fixed_depth_refills_through_update
             (44, 116),
             (16, 118),
             (45, 124),
+            (23, 129),
+            (47, 133),
         ]);
     for (depth, expected) in schedule {
         let home = Profile::new();
@@ -901,4 +903,52 @@ fn native_scissor_join_telegraphs_both_routes_and_real_diagonal_uses_axes() {
     assert_eq!(vectors.len(), 2);
     assert!(vectors.iter().any(|&(x, y)| x > 0. && y == 0.));
     assert!(vectors.iter().any(|&(x, y)| x == 0. && y < 0.));
+}
+
+#[test]
+fn native_broad_plate_draws_the_actual_offset_hit_footprint() {
+    let home = Profile::new();
+    let mut a = app(&home.0);
+    let mut physical = Assets::<Image>::default();
+    let mut image = Image::default();
+    image.data = Some(vec![0; 1536 * 864 * 4]);
+    let texture = physical.add(image);
+    a.insert_resource(physical).insert_resource(Display {
+        texture: texture.clone(),
+        target: None,
+    });
+    a.add_systems(Update, compose.after(update));
+    {
+        let mut v = a.world_mut().resource_mut::<ArenaPlay>();
+        v.home = false;
+        v.options.reduced = true;
+        v.options.auto_aim = false;
+        v.run.resume_seeded(0, 0, 1, 55);
+        v.run.layout.cover.clear();
+        v.run.props.clear();
+        v.run.enemies.truncate(1);
+        let e = &mut v.run.enemies[0];
+        e.kind = 0;
+        e.x = 190.;
+        e.y = 111.;
+        e.windup = 100;
+        e.hp = 20;
+        (v.run.px, v.run.py) = (170., 100.);
+        v.run.gun_ids[0] = 126;
+    }
+    key(&mut a, ArrowRight);
+    key(&mut a, KeyJ);
+    let (at, _, r, _) = p(&a).run.load_footprints().next().unwrap();
+    assert_eq!(r, 8.);
+    let (x, y) = (at.0.round() as usize * 4, at.1.round() as usize * 4);
+    let images = a.world().resource::<Assets<Image>>();
+    let pix = images.get(&texture).unwrap().data.as_ref().unwrap();
+    assert!((y - 31..y - 15).any(|py| (x - 5..x + 6).any(|px| {
+        let j = (py * 1536 + px) * 4;
+        pix[j..j + 3] == [0xd2, 0xe3, 0xf5]
+    })));
+    for _ in 0..6 {
+        key(&mut a, KeyU);
+    }
+    assert_eq!(p(&a).run.enemies[0].hp, 19);
 }

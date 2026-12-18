@@ -1016,6 +1016,45 @@ fn hazard_tiles(c: &mut Canvas<'_>, r: &Run) {
 }
 
 fn arena_props(c: &mut Canvas<'_>, r: &Run) {
+    if let Some(q) = r.load_decoy() {
+        let (x, y) = (q.at.0.round() as i32, q.at.1.round() as i32);
+        c.plate(x - 4, y - 5, 9, 10, 0x435568);
+        c.r(x - 2, y - 4, 5, 9, 0xd3eafb);
+        c.r(x - 1, y - 9, 3, 4, 0xd3eafb);
+    }
+    if let Some(q) = r.load_relay() {
+        let (x, y) = (q.at.0.round() as i32, q.at.1.round() as i32);
+        c.circle(x, y, 7, 0xdfcff5, false);
+        let d = (q.dir.0 * 9., q.dir.1 * 9.);
+        c.line(
+            (x + d.0.round() as i32, y + d.1.round() as i32),
+            (x, y),
+            0xdfcff5,
+            false,
+        );
+    }
+    if let Some((d, _)) = r.load_guard_memory() {
+        let (x, y) = (r.px.round() as i32, r.py.round() as i32);
+        let tip = (
+            x + (d.0 * 14.).round() as i32,
+            y + (d.1 * 14.).round() as i32,
+        );
+        c.circle(tip.0, tip.1, 3, 0xdeefb8, false);
+        c.line((x, y), tip, 0xdeefb8, true);
+    }
+    for (at, d, radius, round) in r.load_footprints() {
+        let (x, y) = (at.0.round() as i32, at.1.round() as i32);
+        if round {
+            c.circle(x, y, radius.round() as i32, 0xf3edb3, false);
+        } else {
+            let n = (
+                (-d.1 * radius).round() as i32,
+                (d.0 * radius).round() as i32,
+            );
+            c.line((x + n.0, y + n.1), (x - n.0, y - n.1), 0xd2e3f5, false);
+        }
+    }
+
     if let Some(at) = r.scissor_join() {
         let (x, y) = (at.0.round() as i32, at.1.round() as i32);
         c.line((x - 6, y - 4), (x, y), 0xd8f5bc, false);

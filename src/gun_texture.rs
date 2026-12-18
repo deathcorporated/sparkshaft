@@ -225,11 +225,19 @@ enum Form {
     FunnelCrown,
     CatchHandle,
     SteamGauge,
+    PlatedSlide,
+    KernelFunnel,
+    CornerBar,
+    DryFin,
+    DecoyLantern,
+    GuardCase,
+    CartTiller,
+    TurnSocket,
 }
 
 #[derive(Clone, Copy)]
 struct Spec(Form, u32, u32, u32);
-const SPECS: [Spec; 126] = [
+const SPECS: [Spec; 134] = [
     Spec(Form::Relay, 0xae663a, 0xf2bb72, 0xf9df9e),
     Spec(Form::Fan, 0x885795, 0xd899ce, 0xfcb8dc),
     Spec(Form::Drill, 0x8e744e, 0xe0b778, 0xa9d9cf),
@@ -356,6 +364,14 @@ const SPECS: [Spec; 126] = [
     Spec(Form::FunnelCrown, 0x566d66, 0x8eb7ad, 0xc1eddf),
     Spec(Form::CatchHandle, 0x645b77, 0xa69bc6, 0xe5d8f7),
     Spec(Form::SteamGauge, 0x775842, 0xbb8f70, 0xffcb9d),
+    Spec(Form::PlatedSlide, 0x566879, 0x96aebf, 0xd2e3f5),
+    Spec(Form::KernelFunnel, 0x75724d, 0xb8b484, 0xf3edb3),
+    Spec(Form::CornerBar, 0x6d5263, 0xb286a2, 0xf6bfd6),
+    Spec(Form::DryFin, 0x765c44, 0xbd9a75, 0xffcd99),
+    Spec(Form::DecoyLantern, 0x51697b, 0x8faebf, 0xd3eafb),
+    Spec(Form::GuardCase, 0x5d735e, 0xa0bd9f, 0xdeefb8),
+    Spec(Form::CartTiller, 0x775756, 0xbf908c, 0xf8baae),
+    Spec(Form::TurnSocket, 0x5f587a, 0xa197c4, 0xdfcff5),
 ];
 
 #[path = "ranged_aux_art.rs"]
@@ -1333,6 +1349,64 @@ fn legacy_stamp(mut s: &mut Stamp, id: usize, tick: u32) {
             s.line(17, -3, 21, -8, 2, hi);
             s.line(21, -8, 26, -5, 2, glow);
             s.plate(21, -3, 8, 7, STEEL, EDGE);
+        }
+        PlatedSlide => {
+            s.plate(4, -3, 13, 8, base, hi);
+            s.plate(16, -8, 6, 17, STEEL, EDGE);
+            s.plate(23, -7, 5, 15, base, hi);
+            for y in [-4, 0, 4] {
+                s.micro(19 * Q, y * Q, 7 * Q, 2, glow);
+            }
+        }
+        KernelFunnel => {
+            s.plate(5, -4, 15, 8, base, hi);
+            s.spindle(19, 0, 6, base, glow);
+            s.plate(23, -5, 5, 11, STEEL, EDGE);
+            s.box_at(25, -1, 4, 2, glow);
+        }
+        CornerBar => {
+            s.plate(5, -3, 24, 7, base, hi);
+            s.plate(18, -9, 5, 14, STEEL, EDGE);
+            s.line(8, 0, 15, -6, 2, hi);
+            s.box_at(19, -7, 2, 6, glow);
+            s.box_at(25, 0, 4, 2, glow);
+        }
+        DryFin => {
+            s.plate(4, -2, 16, 6, base, hi);
+            s.line(13, -1, 21, -8, 3, STEEL);
+            s.line(15, 2, 24, 6, 2, hi);
+            s.plate(23, -6, 6, 9, base, glow);
+            s.box_at(23, 5, 3, 3, glow);
+        }
+        DecoyLantern => {
+            s.plate(6, -3, 23, 7, base, hi);
+            s.plate(11, -8, 9, 9, STEEL, EDGE);
+            s.plate(13, -6, 5, 5, base, hi);
+            s.box_at(13, -5, 4, 3, glow);
+            s.line(13, -8, 15, -10, 1, EDGE);
+            s.box_at(25, -1, 3, 2, glow);
+        }
+        GuardCase => {
+            s.plate(3, -3, 25, 8, base, hi);
+            s.line(11, -6, 17, -9, 2, STEEL);
+            s.line(17, -9, 23, -6, 2, STEEL);
+            s.plate(12, -6, 12, 10, base, hi);
+            s.box_at(16, -2, 4, 2, glow);
+            s.box_at(25, 0, 3, 2, glow);
+        }
+        CartTiller => {
+            s.plate(1, -4, 18, 8, base, hi);
+            s.spindle(18, 2, 5, STEEL, glow);
+            s.line(19, -1, 24, -9, 2, hi);
+            s.plate(24, -9, 5, 4, base, hi);
+            s.plate(22, 0, 7, 5, STEEL, EDGE);
+        }
+        TurnSocket => {
+            s.plate(5, -3, 15, 7, base, hi);
+            s.plate(19, -7, 5, 14, STEEL, EDGE);
+            s.line(21, -5, 28, -3, 2, hi);
+            s.line(21, 4, 28, 3, 2, hi);
+            s.box_at(25, -1, 4, 2, glow);
         }
         SteamGauge => {
             s.plate(4, -5, 15, 11, base, hi);
