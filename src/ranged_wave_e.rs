@@ -322,3 +322,283 @@ impl Run {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        delve::{Enemy, Mode, Prop},
+        delve_build::Build,
+        delve_layout::Rect,
+        gun_catalog::GUNS,
+    };
+    fn enemy(x: f32, y: f32) -> Enemy {
+        Enemy {
+            x,
+            y,
+            kind: 0,
+            hp: 50,
+            max_hp: 50,
+            marked: 0,
+            windup: 600,
+            recovery: 0,
+            attack_dir: (0., 0.),
+            cooldown: 0,
+            lunge: 0,
+        }
+    }
+    fn duel(id: usize) -> Run {
+        let mut r = Run::new();
+        r.layout.cover.clear();
+        r.props.clear();
+        r.enemies = vec![enemy(333., 171.)];
+        r.mode = Mode::Fight;
+        r.px = 170.;
+        r.py = 100.;
+        r.auto_aim = false;
+        r.gun_ids[0] = id as u16;
+        r
+    }
+    fn prop(kind: u8, fuse: u16) -> Prop {
+        Prop {
+            x: 202.,
+            y: 100.,
+            kind,
+            fuse,
+            spent: false,
+        }
+    }
+    fn fire(r: &mut Run) {
+        r.step(Input {
+            fire: true,
+            ax: 1,
+            ..Default::default()
+        });
+    }
+    fn wait(r: &mut Run, n: usize) {
+        for _ in 0..n {
+            r.step(Input::default());
+        }
+    }
+
+    #[test]
+    fn overtone_transfers_original_mark_to_one_visible_recipient_only() {
+        let mut r = duel(62);
+        r.enemies = vec![enemy(205., 100.), enemy(216., 126.), enemy(251., 100.)];
+        r.enemies[0].marked = 130;
+        fire(&mut r);
+        wait(&mut r, 10);
+        assert_eq!(r.enemies[0].marked, 0);
+        assert!(r.enemies[1].marked > 100);
+        assert_eq!(r.enemies[2].marked, 0);
+        assert_eq!(
+            [r.enemies[0].hp, r.enemies[1].hp, r.enemies[2].hp],
+            [49, 50, 50]
+        );
+        let mut r = duel(62);
+        r.enemies = vec![enemy(205., 100.), enemy(216., 126.)];
+        r.enemies[0].marked = 130;
+        r.layout.cover.push(Rect {
+            x: 198,
+            y: 111,
+            w: 27,
+            h: 8,
+        });
+        fire(&mut r);
+        wait(&mut r, 10);
+        assert!(r.enemies[0].marked > 0);
+        assert_eq!(r.enemies[1].marked, 0);
+    }
+
+    #[test]
+    fn countervoice_remembers_a_successful_spell_once_and_not_an_empty_slot() {
+        let mut r = duel(63);
+        r.spells_unlocked = 1;
+        r.step(Input {
+            spell: Some(0),
+            ay: -1,
+            ..Default::default()
+        });
+        assert!(r.spell_cooldown[0] > 0);
+        assert_eq!(r.signal_spell_direction(), Some((0., -1.)));
+        fire(&mut r);
+        let p = r
+            .shots
+            .iter()
+            .find(|p| p.motion == Motion::Countervoice)
+            .unwrap();
+        assert!(p.vx.abs() < 0.001 && p.vy < 0.);
+        assert_eq!(r.signal_spell_direction(), None);
+        let mut r = duel(63);
+        r.step(Input {
+            spell: Some(0),
+            ay: -1,
+            ..Default::default()
+        });
+        assert_eq!(r.signal_spell_direction(), None);
+        fire(&mut r);
+        assert!(r.shots[0].vx > 0. && r.shots[0].vy.abs() < 0.01);
+    }
+
+    #[test]
+    fn remote_vent_call_needs_an_unspent_visible_fixture() {
+        let mut r = duel(64);
+        r.props.push(prop(VENT, 0));
+        fire(&mut r);
+        wait(&mut r, 9);
+        assert!(r.props[0].fuse > crate::delve::VENT_ACTIVE && !r.props[0].spent);
+        assert!(r.shots.is_empty());
+        let mut r = duel(64);
+        r.props.push(prop(VENT, 0));
+        r.layout.cover.push(Rect {
+            x: 185,
+            y: 83,
+            w: 9,
+            h: 34,
+        });
+        fire(&mut r);
+        wait(&mut r, 9);
+        assert_eq!(r.props[0].fuse, 0);
+    }
+
+    #[test]
+    fn deliberate_second_beat_launches_from_visible_previous_muzzle_only() {
+        let mut r = duel(65);
+        fire(&mut r);
+        for _ in 0..8 {
+            r.step(Input {
+                dy: 1,
+                ..Default::default()
+            });
+        }
+        wait(&mut r, 22);
+        assert_eq!(r.signal_beat().unwrap().phase, BeatPhase::Open);
+        fire(&mut r);
+        assert_eq!(r.shots.last().unwrap().origin, (170., 100.));
+        assert!(r.signal_beat().is_none());
+        let mut r = duel(65);
+        fire(&mut r);
+        for _ in 0..8 {
+            r.step(Input {
+                dy: 1,
+                ..Default::default()
+            });
+        }
+        wait(&mut r, 22);
+        r.layout.cover.push(Rect {
+            x: 164,
+            y: 104,
+            w: 17,
+            h: 6,
+        });
+        fire(&mut r);
+        assert!(r.shots.last().unwrap().origin.1 > 114.);
+        assert_eq!(r.signal_beat().unwrap().phase, BeatPhase::Before);
+    }
+
+    #[test]
+    fn dampen_preserves_a_hostile_round_at_real_contact_and_releases_it_once() {
+        let mut r = duel(66);
+        r.friendly(203., 100., (-1., 0.), r.build.stats(), false, false, 0);
+        r.shots.last_mut().unwrap().hostile = true;
+        let velocity = r.shots[0].vx;
+        fire(&mut r);
+        wait(&mut r, 3);
+        let (at, left) = r.signal_suspended().unwrap();
+        assert!(r.shots.iter().all(|p| !p.hostile));
+        wait(&mut r, usize::from(left));
+        let h = r.shots.iter().find(|p| p.hostile).unwrap();
+        assert_eq!(h.motion, Motion::Released);
+        assert_eq!(h.vx, velocity);
+        assert!(h.x < at.0 && r.signal_suspended().is_none());
+    }
+
+    #[test]
+    fn conductor_keeps_windup_running_and_actual_hostile_shot_uses_new_direction() {
+        let mut r = duel(67);
+        r.enemies[0] = enemy(204., 100.);
+        r.enemies[0].kind = 1;
+        r.enemies[0].windup = 25;
+        r.enemies[0].attack_dir = (-1., 0.);
+        fire(&mut r);
+        wait(&mut r, 8);
+        let e = &r.enemies[0];
+        assert!(e.windup > 0 && e.attack_dir.1.abs() > 0.8);
+        wait(&mut r, 18);
+        assert!(r.shots.iter().any(|p| p.hostile && p.vy.abs() > 2.));
+    }
+
+    #[test]
+    fn disarm_disposes_a_lit_fixture_without_its_hazard_or_a_repeat() {
+        let mut r = duel(68);
+        r.props.push(prop(BARREL, 17));
+        fire(&mut r);
+        wait(&mut r, 10);
+        assert!(r.props[0].spent && r.props[0].fuse == 0);
+        wait(&mut r, 12);
+        assert!(!r.effects.iter().any(|e| e.kind == 8 || e.kind == 9));
+    }
+
+    #[test]
+    fn unison_changes_one_existing_friendly_ray_without_damage_inflation() {
+        let mut r = duel(69);
+        r.friendly(187., 114., (0., -1.), r.build.stats(), false, false, 0);
+        let damage = r.shots[0].damage;
+        fire(&mut r);
+        wait(&mut r, 3);
+        assert_eq!(r.shots.len(), 1);
+        let p = &r.shots[0];
+        assert_eq!(p.motion, Motion::United);
+        assert!(p.vx > 0. && p.vy.abs() < 0.001);
+        assert_eq!(p.damage, damage);
+        assert!(p.pair.is_none());
+    }
+
+    #[test]
+    fn all_forge_gates_work_and_two_seeded_milestones_always_yield_exact_models() {
+        for id in FIRST..=LAST {
+            let d = [6, 18, 30, 42]
+                .into_iter()
+                .find(|&d| d >= GUNS[id].unlock)
+                .unwrap();
+            let mut r = Run::from_checkpoint(d - 1, 0, Build::default(), 6).unwrap();
+            assert!(r.fusion.open(d, false, false));
+            r.open_atelier();
+            r.atelier_sel = id;
+            r.atelier_step(Input {
+                confirm: true,
+                ..Default::default()
+            });
+            assert_eq!(r.active_gun_id(), id);
+            assert_eq!(r.fusion.remaining(), 2);
+        }
+        for (depth, id) in [(21, 64), (28, 65)] {
+            for seed in [31, 82] {
+                let mut r = Run::new();
+                r.resume_seeded(depth - 1, 0, 1, seed);
+                if r.mode == Mode::Fight {
+                    for e in &mut r.enemies {
+                        e.hp = 0;
+                    }
+                    wait(&mut r, 1);
+                }
+                if r.mode == Mode::Reward {
+                    r.step(Input {
+                        confirm: true,
+                        ..Default::default()
+                    });
+                }
+                assert_eq!(r.mode, Mode::Fork);
+                r.bag_transfer(5, 0).unwrap();
+                assert_eq!(r.spatial_refill_offer(), Some(id as u16));
+                (r.px, r.py) = r.crate_spot();
+                r.step(Input {
+                    forge: true,
+                    ..Default::default()
+                });
+                assert_eq!(r.gun_ids[2], id as u16);
+                assert_eq!(r.spatial_refill_offer(), None);
+            }
+        }
+    }
+}
