@@ -8,3 +8,24 @@ Relative IDs start at 4 after Wave A. Historical 3 originals and Wave-A 4 keep t
 - Pair Dynamo: two different equipped identities must alternate real primary melee/ranged hit receipts inside a 10–38 tick window. Three correct beats arm an expiring, single-use +3 contribution on the next valid ordinary hit. Replayed or synthetic events never fill the meter. Use monotonic receipt serials; keep the physical slot distinction independent of the currently selected weapon.
 
 Run::wave_b_event is fed by the authoritative confirmed combat adapter. Call Run::wave_b_take_boost only once before a validated base-hit damage transaction, then feed an ordinary confirmed receipt only for that real hit. Do not recursively route the damage or copy receipts from stale UI. Pair procs can reuse the same original hit dispatch but must not be passed to this hook as fresh hit events. Tick once after movement with Run::wave_b_tick; use supercraft_wave_b_paint::cue for the stable world geometry or beat meter, sigil for inventory/recipes. No Bevy catalog or save registry is forced into a public release by this patch.
+
+
+## Как собрать в живой игре
+
+После обычной победы в кампании стол диспетчера открывает архив. Четыре
+именные победы в нём — Ось Зари, Ливнеприёмник, Архивариус следов и
+Аварийный тормоз — дают по одной печати, единый набор из четырёх деталей
+и по 32 марки B. Альтернативный результат и повтор не оплачиваются.
+
+У Грига или у открытого обычного верстака нажмите F8 (подсказка показывает
+фактическую клавишу). Влево/вправо — лист B/C, вверх/вниз — схема.
+Два Enter покупают чертёж, собирают или переключают готовый комплект;
+Esc отменяет без списаний. Для сборки нужны указанный рубеж, обе пары
+модулей в текущей вылазке и один заряд верстака. Поле B работает в
+кампании, как C. Активный B временно заменяет C; повторный выбор
+активного B в посёлке снимает его и возвращает выбранный C. A не меняется.
+
+Два физических оружейных слота засчитываются только на первом реальном
+попадании основной пули залпа. Эхо, осколки и повторные проколы не
+считаются. Марки B и готовые схемы сохраняются в выбранном профиле; если
+запись не прошла, исходные материалы и заряд не расходуются.

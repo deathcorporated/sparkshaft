@@ -662,7 +662,6 @@ mod tests {
     fn retreat_screen_intercepts_only_incoming_bolt_through_actual_projectile_step() {
         let mut r = ready(Id::RetreatScreen);
         r.enemies.push(enemy(150., 125.));
-        r.wave_b_event(Event::RetreatStart { threat: 1 });
         for _ in 0..11 {
             tick(
                 &mut r,
@@ -693,7 +692,6 @@ mod tests {
     fn mirror_returns_only_if_anchor_and_path_stay_safe() {
         for obstacle in [false, true] {
             let mut r = ready(Id::ShelterMirror);
-            r.wave_b_event(Event::SafeRecovery);
             tick(
                 &mut r,
                 Input {
@@ -712,7 +710,6 @@ mod tests {
                 );
             }
             assert!(r.px > 218.);
-            r.wave_b_event(Event::DodgeEnded);
             if obstacle {
                 r.layout.cover.push(Rect {
                     x: 200,
@@ -754,5 +751,77 @@ mod tests {
         r.damage(0, 2 + extra);
         assert_eq!(r.enemies[0].hp, 37);
         assert_eq!(r.wave_b_take_boost(witness), 0);
+    }
+    #[test]
+    fn real_bolts_from_two_physical_weapon_slots_link_the_marked_creatures() {
+        let mut r = ready(Id::SplitSeam);
+        r.fusion.slots = [
+            Some(crate::delve_forge::FusedGun::plain(
+                crate::delve_forge::Weapon::Impulse,
+            )),
+            Some(crate::delve_forge::FusedGun::plain(
+                crate::delve_forge::Weapon::Fan,
+            )),
+        ];
+        r.enemies = vec![enemy(218., 125.), enemy(180., 84.)];
+        r.step(Input {
+            ax: 1,
+            fire: true,
+            ..Input::default()
+        });
+        wait(&mut r, 16);
+        assert_eq!(r.wave_b.last_serial, Some(1));
+        assert!(r.wave_b.cue().is_none());
+        r.step(Input {
+            weapon_shift: 1,
+            ay: -1,
+            fire: true,
+            ..Input::default()
+        });
+        for _ in 0..10 {
+            if r.wave_b.cue().is_some() {
+                break;
+            }
+            r.step(Input {
+                ay: -1,
+                fire: true,
+                ..Input::default()
+            });
+        }
+        assert!(matches!(r.wave_b.cue(), Some(Cue::Seam { .. })));
+    }
+    #[test]
+    fn real_dynamo_fourth_volley_spends_exactly_one_earned_charge() {
+        let mut r = ready(Id::PairDynamo);
+        r.fusion.slots = [
+            Some(crate::delve_forge::FusedGun::plain(
+                crate::delve_forge::Weapon::Impulse,
+            )),
+            Some(crate::delve_forge::FusedGun::plain(
+                crate::delve_forge::Weapon::Fan,
+            )),
+        ];
+        r.enemies = vec![enemy(216., 125.)];
+        for n in 0..3 {
+            r.step(Input {
+                ax: 1,
+                fire: true,
+                weapon_shift: if n == 0 { 0 } else { 1 },
+                ..Input::default()
+            });
+            wait(&mut r, 17);
+        }
+        assert!(r.wave_b.armed);
+        let hp = r.enemies[0].hp;
+        // Keep the third selected weapon; an ordinary Impulse round alone hits for one.
+        r.step(Input {
+            ax: 1,
+            fire: true,
+            ..Input::default()
+        });
+        wait(&mut r, 10);
+        assert_eq!(hp - r.enemies[0].hp, 4);
+        assert!(!r.wave_b.armed);
+        assert!(r.wave_b.cue().is_none());
     }
 }

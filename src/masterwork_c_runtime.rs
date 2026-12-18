@@ -983,6 +983,7 @@ mod tests {
                 let mut state = a.world_mut().resource_mut::<ArenaPlay>();
                 state.home = false;
                 state.run.resume_seeded(depth - 1, 0, 1, 789);
+                state.run.build = Default::default();
                 state.run.mode = Mode::Fork;
                 state.run.bench_ui = true;
                 assert!(state.run.fusion.open(depth, false, false));
