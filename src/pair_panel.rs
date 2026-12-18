@@ -569,8 +569,12 @@ mod tests {
         );
         assert_eq!(r.selected_weapon_pair(), Some(option));
         let rows = r.preview_weapon_pair(option).unwrap();
-        assert!(ready(direction_model(&rows, Role::Lead).unwrap()));
-        assert!(!ready(direction_model(&rows, Role::Partner).unwrap()));
+        let lead = direction_model(&rows, Role::Lead).unwrap();
+        let partner = direction_model(&rows, Role::Partner).unwrap();
+        assert!(ready(lead) && ready(partner));
+        assert_eq!(lead.rule.rule.trigger, EventKind::Parried);
+        assert_eq!(partner.rule.rule.trigger, EventKind::Hit);
+        assert_eq!(partner.rule.rule.effect, Effect::Brace { ticks: 10 });
     }
 
     #[test]

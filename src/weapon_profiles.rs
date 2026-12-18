@@ -850,3 +850,7 @@ mod tests {
 #[cfg(test)]
 #[path = "universal_pair_0141_qa.rs"]
 mod universal_pair_0141_qa;
+
+#[cfg(test)]
+#[path = "pair_catalog_0141_qa.rs"]
+mod pair_catalog_0141_qa;
