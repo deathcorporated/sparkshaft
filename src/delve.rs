@@ -713,6 +713,8 @@ impl Run {
         self.ranged_m = Default::default();
         self.ranged_n = Default::default();
         self.storm_enter();
+        self.aux_gear = Default::default();
+        self.aux_last_hp = self.hp;
         self.aim_target = None;
         self.spell_lock = None;
         self.dodge = 0;
@@ -2374,6 +2376,11 @@ impl Run {
     }
 
     fn emit_ray(&mut self, mut ray: QueuedRay) {
+        if let Some([left,right])=self.aux_solo_branch(ray) {
+            self.emit_ray(left);
+            self.emit_ray(right);
+            return;
+        }
         if !self.wave_c_resolve_ray(&mut ray) || !self.wave_d_resolve_ray(&mut ray) {
             return;
         }
@@ -2856,6 +2863,7 @@ impl Run {
         self.next_screen_collisions(&mut existing);
         self.aux_next_cross(&mut existing);
         self.aux_gear_cross(&mut existing);
+        self.aux_iv_sample(&existing);
         let mut kept = Vec::with_capacity(existing.len());
         for mut p in existing.drain(..) {
             if p.age == 0 {
@@ -2889,7 +2897,7 @@ impl Run {
                 }
                 continue;
             }
-            if self.aux_wait(&mut p) || self.conduit_wants_wait(&mut p) || self.aux_gear_pause(&mut p) {
+            if self.aux_wait(&mut p) || self.conduit_wants_wait(&mut p) || self.aux_gear_pause(&mut p) || self.aux_iv_flight(&mut p) {
                 kept.push(p);
                 continue;
             }

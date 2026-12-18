@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Auxiliary III reacts to actual physical slot selections, input and flight.
 use super::*;
+#[path = "ranged_aux_ensemble_runtime.rs"]
+mod ranged_aux_ensemble_runtime;
 use Motion::*;
 #[derive(Default)]
 pub(in super::super) struct AuxGear {
@@ -8,6 +10,7 @@ pub(in super::super) struct AuxGear {
     pointing: Option<Point>,
     queue_slot: Option<u8>,
     receipt: Option<u64>,
+    ensemble: ranged_aux_ensemble_runtime::Ensemble,
 }
 fn redirect(b: &mut Shot, v: Point) {
     b.heading = v;
@@ -27,13 +30,13 @@ fn crossings(a: &Shot, b: &Shot) -> bool {
 }
 impl Run {
     pub(in super::super) fn aux_emit_motion(&self, motion: Motion) -> Motion {
-        if motion != AuxSlotLatch {
-            return motion;
-        }
-        match active_slot(self) {
-            Some(0) => AuxSlotZero,
-            Some(1) => AuxSlotOne,
-            _ => Motion::Normal,
+        match motion {
+            AuxSlotLatch => match active_slot(self) {
+                Some(0) => AuxSlotZero,
+                Some(1) => AuxSlotOne,
+                _ => Motion::Normal,
+            },
+            _ => self.aux_iv_emit(motion),
         }
     }
     pub(in super::super) fn aux_gear_input(
@@ -91,6 +94,7 @@ impl Run {
         }
     }
     pub(in super::super) fn aux_gear_after_shot(&mut self, gun: usize) {
+        self.aux_iv_after_shot(gun);
         let Some(slot) = active_slot(self) else {
             return;
         };

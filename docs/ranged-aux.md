@@ -108,3 +108,32 @@ backwards; the consumed target cannot be hit by that projectile. No free
 ammunition or spell proc on insufficient stamina or cooldown. Crafted model
 identity persists in the existing gun-ID save; transient flight interactions
 reset when leaving the room, like other projectiles.
+
+## Fourth band (relative 24–31)
+
+Marker-based IDs and the original native artwork remain independent from
+other catalog authors. These recipes work at the normal minimum rubric and
+use exactly one ordinary charge. None of their ephemeral states are saved.
+
+* **24 / Одиночная цапфа:** a physically empty second slot trades the
+  single full round for two weak branching rounds. It never empties a slot.
+* **25 / Донорная катушка:** the first real fused donor chooses which side
+  its short sinusoidal segment takes. A plain primary remains straight.
+* **26 / Клиновой отвод:** an actual active melee swing within reach and
+  visibility turns one own in-flight charge to the real swing's direction.
+* **27 / Такт второй руки:** successfully firing the other physical hand
+  speeds one older visible charge once. Changing slots or tapping into
+  cooldown does not count as a shot.
+* **28 / Ходовая катушка:** while the hero really moves, its current
+  projectile accelerates. A held arrow against cover gives no acceleration.
+* **29 / Зажим у дула:** a real emitted charge stays by the moving muzzle
+  while the trigger is held and leaves upon release with the current aim.
+  Its short lifetime expires even while it is held.
+* **30 / Два челнока:** both branches of one trigger have to damage
+  different real targets; grants no more than seven stamina once.
+* **31 / Затухающая линейка:** a short probe must reach natural expiry
+  without hitting or bouncing. A later real shot can use that live,
+  unobstructed waypoint exactly once. No aim through cover.
+
+The native CPU atlas depicts the tested source positions, not assigned IDs for
+a future integrated release.

@@ -140,6 +140,25 @@ pub enum Motion {
     AuxPickupPark,
     AuxPickupOut,
     AuxReceiptOut,
+    AuxSoloYoke,
+    AuxDonorCoil,
+    AuxBladeBend,
+    AuxGearTempo,
+    AuxQuietCoil,
+    AuxMuzzleTether,
+    AuxShuttleLeft,
+    AuxFadingGuide,
+    AuxSoloBranch,
+    AuxDonorLeft,
+    AuxDonorRight,
+    AuxBladeAfter,
+    AuxTempoZero,
+    AuxTempoOne,
+    AuxTempoDone,
+    AuxMuzzleOut,
+    AuxShuttleRight,
+    AuxGuideFollow,
+
 
     ConduitFlare, ConduitIce, ConduitLatched, ConduitCounter, ConduitCrook, ConduitReleased,
     ConNextWard, ConNextScreen, ConNextBlink, ConNextPush, ConNextPull, ConNextMend,
@@ -640,6 +659,14 @@ pub const GUNS: [GunSpec; 142 + crate::ranged_aux_catalog::COUNT + crate::ranged
     crate::ranged_conduit_next::CATALOG[5],
     crate::ranged_conduit_next::CATALOG[6],
     crate::ranged_conduit_next::CATALOG[7],
+    crate::ranged_aux_catalog::AUX[24],
+    crate::ranged_aux_catalog::AUX[25],
+    crate::ranged_aux_catalog::AUX[26],
+    crate::ranged_aux_catalog::AUX[27],
+    crate::ranged_aux_catalog::AUX[28],
+    crate::ranged_aux_catalog::AUX[29],
+    crate::ranged_aux_catalog::AUX[30],
+    crate::ranged_aux_catalog::AUX[31],
 ];
 pub const SIGNAL_FIRST: usize = crate::ranged_signal_catalog::first(&GUNS);
 
@@ -696,6 +723,7 @@ mod tests {
                 && i != SIGNAL_FIRST
                 && i != crate::delve::ranged_stormwork::FIRST
                 && i != crate::ranged_conduit_next::FIRST
+                && i != crate::ranged_aux_catalog::FIRST_FOURTH
             {
                 assert!(spec.unlock > GUNS[i - 1].unlock);
             }

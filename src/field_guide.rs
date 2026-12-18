@@ -196,6 +196,14 @@ fn motion_name(motion: Motion) -> &'static str {
         Motion::ConNextDrain => "ОТВОД ЖИВОЙ ЦЕЛИ",
         Motion::ConNextEcho => "ДВА КРАЯ ВЕЕРА",
         Motion::ConNextReleased => "СНАРЯД ПОСЛЕ ЧАР",
+        Motion::AuxSoloYoke | Motion::AuxSoloBranch => "СВОБОДНАЯ РУКА",
+        Motion::AuxDonorCoil | Motion::AuxDonorLeft | Motion::AuxDonorRight => "ДОНОРНАЯ ДУГА",
+        Motion::AuxBladeBend | Motion::AuxBladeAfter => "ОТВОД ВЗМАХОМ",
+        Motion::AuxGearTempo | Motion::AuxTempoZero | Motion::AuxTempoOne | Motion::AuxTempoDone => "ТАКТ ВТОРОЙ РУКИ",
+        Motion::AuxQuietCoil => "ХОДОВАЯ СКОРОСТЬ",
+        Motion::AuxMuzzleTether | Motion::AuxMuzzleOut => "ЗАЖИМ У ДУЛА",
+        Motion::AuxShuttleLeft | Motion::AuxShuttleRight => "ДВА ПОПАДАНИЯ",
+        Motion::AuxFadingGuide | Motion::AuxGuideFollow => "СЛЕД ПРОБЫ",
     }
 }
 

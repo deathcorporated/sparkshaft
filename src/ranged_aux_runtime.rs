@@ -216,6 +216,7 @@ impl Run {
         if self.enemies[n].hp >= before {
             return;
         }
+        self.aux_iv_hit(p,n);
         if p.motion == Motion::AuxShortBelt && !guardian(self.enemies[n].kind) {
             self.enemies[n].lunge = self.enemies[n].lunge.min(2);
         }

@@ -2,13 +2,14 @@
 //! An append-only authored catalog block, numbered by relative offset. Append
 //! after the main waves, not between existing records.
 use crate::gun_catalog::{GunSpec, Motion, Ray};
-pub const COUNT: usize = 24;
+pub const COUNT: usize = 32;
 const BAND: usize = 8;
 /// Real catalog markers allow another wave between the two auxiliary bands.
 /// Therefore existing IDs never change when this second band ships later.
 pub const FIRST: usize = first_of(0);
 pub const FIRST_NEXT: usize = first_of(1);
 pub const FIRST_THIRD: usize = first_of(2);
+pub const FIRST_FOURTH: usize = first_of(3);
 const fn first_of(band: usize) -> usize {
     let mut i = 0;
     loop {
@@ -20,6 +21,7 @@ const fn first_of(band: usize) -> usize {
             if (band == 1 && matches!(ray.motion, Motion::AuxBrickStitch))
                 || (band == 0 && matches!(ray.motion, Motion::AuxTwoCount))
                 || (band == 2 && matches!(ray.motion, Motion::AuxSlotLatch))
+                || (band == 3 && matches!(ray.motion, Motion::AuxSoloYoke))
             {
                 return i;
             }
@@ -28,23 +30,18 @@ const fn first_of(band: usize) -> usize {
     }
 }
 pub fn relative(id: usize) -> Option<usize> {
-    if let Some(n) = id.checked_sub(FIRST).filter(|&n| n < BAND) {
-        return Some(n);
-    }
-    if let Some(n) = id.checked_sub(FIRST_NEXT).filter(|&n| n < BAND) {
-        return Some(n + BAND);
-    }
-    id.checked_sub(FIRST_THIRD)
-        .filter(|&n| n < BAND)
-        .map(|n| n + 2 * BAND)
+    [FIRST, FIRST_NEXT, FIRST_THIRD, FIRST_FOURTH]
+        .into_iter()
+        .enumerate()
+        .find_map(|(i, b)| {
+            id.checked_sub(b)
+                .filter(|&n| n < BAND)
+                .map(|n| n + i * BAND)
+        })
 }
 pub const fn id(n: usize) -> Option<usize> {
-    if n < BAND {
-        Some(FIRST + n)
-    } else if n < 2 * BAND {
-        Some(FIRST_NEXT + n - BAND)
-    } else if n < COUNT {
-        Some(FIRST_THIRD + n - 2 * BAND)
+    if n < COUNT {
+        Some([FIRST, FIRST_NEXT, FIRST_THIRD, FIRST_FOURTH][n / BAND] + n % BAND)
     } else {
         None
     }
@@ -66,6 +63,11 @@ pub const fn browser_tag(m: Motion) -> Option<u8> {
         | AuxReceiptOut => 16,
         AuxTapSplit | AuxSplitOut => 1,
         AuxManualNock | AuxManualArmed => 32,
+        AuxSoloYoke | AuxSoloBranch | AuxShuttleLeft | AuxShuttleRight => 1,
+        AuxDonorCoil | AuxDonorLeft | AuxDonorRight | AuxBladeBend | AuxBladeAfter
+        | AuxFadingGuide | AuxGuideFollow => 2,
+        AuxGearTempo | AuxTempoZero | AuxTempoOne | AuxTempoDone | AuxQuietCoil
+        | AuxMuzzleTether | AuxMuzzleOut => 8,
         _ => return None,
     })
 }
@@ -326,6 +328,90 @@ pub const AUX: [GunSpec; COUNT] = [
         34,
         AuxReceiptPath,
         0.95
+    ),
+    gun!(
+        "ОДИНОЧНАЯ ЦАПФА",
+        "Свободная вторая рука даёт две слабые ветви вместо одного прямого заряда.",
+        17,
+        2,
+        32,
+        AuxSoloYoke,
+        1.00
+    ),
+    gun!(
+        "ДОНОРНАЯ КАТУШКА",
+        "Первый спаянный донор задаёт сторону дуги. Без донора летит прямо.",
+        20,
+        0,
+        31,
+        AuxDonorCoil,
+        0.99
+    ),
+    gun!(
+        "КЛИНОВОЙ ОТВОД",
+        "Действующий ближний взмах отклоняет один собственный заряд рядом.",
+        24,
+        1,
+        38,
+        AuxBladeBend,
+        1.01
+    ),
+    gun!(
+        "ТАКТ ВТОРОЙ РУКИ",
+        "Настоящий выстрел другой руки однократно ускоряет прежний заряд.",
+        27,
+        0,
+        28,
+        AuxGearTempo,
+        0.95
+    ),
+    gun!(
+        "ХОДОВАЯ КАТУШКА",
+        "Снаряд ускоряется в движении героя и медленнее летит на месте.",
+        30,
+        2,
+        34,
+        AuxQuietCoil,
+        0.96
+    ),
+    gun!(
+        "ЗАЖИМ У ДУЛА",
+        "Удерживай заряд у дула. Отпусти, чтобы отправить его по новому прицелу.",
+        34,
+        0,
+        37,
+        AuxMuzzleTether,
+        0.91
+    ),
+    GunSpec {
+        name: "ДВА ЧЕЛНОКА",
+        desc: "Две ветви одного залпа должны попасть по разным целям: вернут 7 сил.",
+        unlock: 38,
+        chassis: 1,
+        cooldown: 36,
+        pattern: &[
+            Ray {
+                angle: -0.25,
+                delay: 0,
+                motion: Motion::AuxShuttleLeft,
+                speed: 1.00,
+            },
+            Ray {
+                angle: 0.25,
+                delay: 0,
+                motion: Motion::AuxShuttleRight,
+                speed: 1.00,
+            },
+        ],
+    },
+    gun!(
+        "ЗАТУХАЮЩАЯ ЛИНЕЙКА",
+        "Проба, исчезнувшая в воздухе, задаёт точку одному следующему заряду.",
+        42,
+        0,
+        32,
+        AuxFadingGuide,
+        0.96
     ),
 ];
 #[cfg(test)]
