@@ -28,6 +28,8 @@ pub mod supercraft_wave_a;
 
 #[path = "masterwork_c.rs"]
 pub mod masterwork_c;
+#[path = "supercraft_wave_b.rs"]
+pub mod supercraft_wave_b;
 
 pub fn guardian(kind: u8) -> bool {
     kind == 4 || crate::bestiary_boss::boss(kind).is_some()
@@ -170,6 +172,7 @@ pub struct Shot {
     elapsed: u16,
     heading: (f32, f32),
     pair: Option<weapon_profiles::Stamp>,
+    wave_b_slot: Option<u8>,
 }
 
 #[derive(Clone, Copy)]
@@ -225,6 +228,8 @@ pub enum CaseReward {
 
 pub struct Run {
     pub workshop_c: masterwork_c::Field,
+    pub wave_b: supercraft_wave_b::Combat,
+    wave_b_hit_serial: u64,
     pub wave_a: supercraft_wave_a::WaveCombat,
     pub extra_guardians: extra_guardians::ExtraGuardians,
     pub guardian_trial: Option<guardian_trials::TrialState>,
@@ -374,6 +379,8 @@ impl Run {
             ranged_h: Default::default(),
             contour: Default::default(),
             workshop_c: Default::default(),
+            wave_b: Default::default(),
+            wave_b_hit_serial: 0,
             wave_a: Default::default(),
             extra_guardians: Default::default(),
             guardian_trial: None,
@@ -576,6 +583,7 @@ impl Run {
         self.aim = (0., -1.);
         self.aim_manual = self.aim;
         self.wave_a_enter();
+        self.wave_b_enter();
         self.workshop_c_enter();
         self.extra_guardians = Default::default();
         self.melee = Default::default();
@@ -1265,6 +1273,7 @@ impl Run {
                         echo: false,
                         charge: false,
                         pair: None,
+                wave_b_slot: None,
                     });
                     self.effect(u, v, 10., 20, 5);
                 }
@@ -1580,7 +1589,9 @@ impl Run {
         self.wave_h_tick(pointing);
 
         self.invuln = self.invuln.saturating_sub(1);
+        let was_dodging = self.dodge > 0;
         self.dodge = self.dodge.saturating_sub(1);
+        if self.dodge == 0 && (i.dx != 0 || i.dy != 0) { self.wave_b_observe_retreat(); }
         self.stamina_delay = self.stamina_delay.saturating_sub(1);
         self.shot_cd = self.shot_cd.saturating_sub(1);
         self.mech_wave_cd = self.mech_wave_cd.saturating_sub(1);
@@ -1594,6 +1605,8 @@ impl Run {
             && self.stamina >= dash_cost
             && self.stamina_delay <= 18
         {
+            self.wave_b_event(supercraft_wave_b::Event::SafeRecovery);
+            self.wave_b_observe_retreat();
             self.dodge_footprints = [Some((self.px, self.py)), None];
             self.dodge =
                 11 + u16::from(s.level(Mod::Phase)) + if self.magic.long_dash > 0 { 4 } else { 0 };
@@ -1664,6 +1677,8 @@ impl Run {
         self.wave_f_dash_crossover(before_motion);
         self.wave_h_retrieve();
 
+        if was_dodging && self.dodge == 0 { self.wave_b_event(supercraft_wave_b::Event::DodgeEnded); }
+        self.workshop_b_tick();
         if self.dodge == 5
             && self.dodge_footprints[0]
                 .is_some_and(|(x, y)| dist2(self.px - x, self.py - y) >= 11. * 11.)
@@ -1977,6 +1992,12 @@ impl Run {
                 }
             }
         }
+        if !echo && self.wave_b.active().is_some() {
+            let slot = self.fusion.slots.iter().position(|g| g.is_some_and(|g| g.weapon.index() == self.weapon));
+            if let (Some(slot), Some(projectile)) = (slot, self.shots.get_mut(start..).and_then(|p| p.iter_mut().find(|p| !p.subshot))) {
+                projectile.wave_b_slot = Some(slot as u8);
+            }
+        }
         if gun < 3 {
             for projectile in &mut self.shots[start..] {
                 projectile.pair = pair;
@@ -2127,6 +2148,7 @@ impl Run {
             elapsed: 0,
             heading: (dx, dy),
             pair,
+            wave_b_slot: None,
         });
     }
 
@@ -2453,6 +2475,7 @@ impl Run {
             self.workshop_c_projectile(&mut p);
             let px = p.x + p.vx;
             let py = p.y + p.vy;
+            if self.wave_b_projectile(&p, (px, py)) { continue; }
             if self.wave_d_shadow_waits(&p, (px, py)) {
                 kept.push(p);
                 continue;
@@ -2636,6 +2659,10 @@ impl Run {
         let previous_mark = self.enemies[n].marked;
         let marked = previous_mark > 0;
         let before = self.enemies[n].hp;
+        let witness = p.wave_b_slot.filter(|_| p.hit_mask == 0).map(|slot| {
+            self.wave_b_hit_serial = self.wave_b_hit_serial.saturating_add(1);
+            supercraft_wave_b::Hit { serial: self.wave_b_hit_serial, slot, profile: p.frame as u16, target: n, marked: marked || s.mark }
+        });
         if !self.guardian_program_immune(n) && self.wave_g_breach(p, n) {
             self.damage_commit(n, p.damage.saturating_add(i16::from(self.magic.exposed(n))));
         } else {
@@ -2648,12 +2675,19 @@ impl Run {
             }
             self.wave_a_signal(supercraft_wave_a::Signal::RangedLanded { target: n });
         }
+        if landed && let Some(witness) = witness {
+            let bonus = self.wave_b_take_boost(witness);
+            if bonus > 0 { self.damage(n, bonus); }
+        }
         let moved_mark = marked && self.enemies[n].marked == 0;
         if s.mark && !moved_mark && self.enemies[n].hp > 0 {
             self.enemies[n].marked = 75 + u16::from(s.level(Mod::Mark)) * 30;
             if p.pierce > 0 {
                 self.synergies += 1;
             }
+        }
+        if landed && let Some(witness) = witness {
+            self.wave_b_event(supercraft_wave_b::Event::Hit(witness));
         }
         if s.split && !p.subshot && p.hit_mask == 0 {
             let count = usize::from(s.level(Mod::Split)) + 1;
