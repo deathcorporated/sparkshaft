@@ -7,6 +7,7 @@ use crate::{
 impl Run {
     pub(crate) fn open_atelier(&mut self) {
         self.atelier = true;
+        self.atelier_browser = Default::default();
         self.atelier_sel = (self.active_gun_id() + 1) % GUNS.len();
         self.bench_notice = 0;
     }
@@ -56,6 +57,19 @@ impl Run {
         }
     }
 
+    pub fn atelier_browse(&mut self, nav: crate::blueprint_browser::Nav) {
+        if !self.atelier {
+            return;
+        }
+        if let Some(id) =
+            self.atelier_browser
+                .choose(&GUNS, self.room.saturating_add(1), self.atelier_sel, nav)
+        {
+            self.atelier_sel = id;
+        }
+        self.bench_notice = 0;
+    }
+
     pub(crate) fn atelier_step(&mut self, i: Input) {
         if i.forge || i.escape {
             self.atelier = false;
@@ -66,16 +80,25 @@ impl Run {
             self.shift_weapon();
         }
         if i.nav != 0 {
-            self.atelier_sel = (self.atelier_sel as i32 + i.nav.signum() as i32)
-                .rem_euclid(GUNS.len() as i32) as usize;
-            self.bench_notice = 0;
+            self.atelier_browse(crate::blueprint_browser::Nav::Row(i.nav.signum()));
         }
         if !i.confirm {
             return;
         }
         let id = self.atelier_sel;
-        let spec = &GUNS[id];
-        if spec.unlock > self.room + 1 {
+        let Some(spec) = GUNS.get(id) else {
+            return;
+        };
+        if !crate::blueprint_browser::visible_ids(
+            self.atelier_browser,
+            &GUNS,
+            self.room.saturating_add(1),
+        )
+        .any(|visible| visible == id)
+        {
+            return;
+        }
+        if spec.unlock > self.room.saturating_add(1) {
             self.bench_notice = 4;
             return;
         }

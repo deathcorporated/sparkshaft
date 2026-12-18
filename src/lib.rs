@@ -14,6 +14,7 @@ pub mod delve_forge;
 pub mod town;
 pub mod town_contracts;
 
+pub mod blueprint_browser;
 mod delve_atelier;
 pub mod gun_catalog;
 

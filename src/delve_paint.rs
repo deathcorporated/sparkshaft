@@ -12,6 +12,8 @@ use sparkshaft::{
 
 #[path = "bench_grid_paint.rs"]
 pub(crate) mod bench_grid_paint;
+#[path = "blueprint_browser_paint.rs"]
+pub(crate) mod blueprint_browser_paint;
 
 const W: i32 = 384;
 const H: i32 = 216;
@@ -619,7 +621,6 @@ fn gun_model(r: &Run, with: Option<usize>) -> crate::forge_visual::DisplayGun {
 
 fn workshop(c: &mut Canvas<'_>, r: &Run) {
     use sparkshaft::{
-        gun_catalog::GUNS,
         supercraft::{MASTERWORKS, master_synergies},
     };
     c.dim();
@@ -665,40 +666,7 @@ fn workshop(c: &mut Canvas<'_>, r: &Run) {
         );
         c.center("1-3 / СТРЕЛКИ · ENTER СОБРАТЬ · F НАЗАД", 192, 178, 1, GOLD);
     } else {
-        let q = &GUNS[r.atelier_sel];
-        c.center("ОРУЖЕЙНЫЕ ЧЕРТЕЖИ", 192, 51, 2, ICE);
-        c.center(
-            &format!("{:02}/{}  {}", r.atelier_sel + 1, GUNS.len(), q.name),
-            192,
-            74,
-            1,
-            GOLD,
-        );
-        crate::gun_texture::draw(c.0, r.atelier_sel, (100., 120.), (1., 0.), 2.3, r.tick, 0);
-        c.wrap(q.desc, 185, 101, 25, 4, PAPER);
-        c.center(
-            &format!(
-                "РУБЕЖ {:02} | РАЗРЕШЕНО СЛИЯНИЙ {}",
-                q.unlock,
-                r.fusion.remaining()
-            ),
-            192,
-            148,
-            1,
-            if q.unlock <= r.room + 1 { ICE } else { RED },
-        );
-        c.center(
-            match r.bench_notice {
-                4 => "ЧЕРТЁЖ ЕЩЁ ЗАКРЫТ",
-                5 => "ЭТА ПУШКА УЖЕ АКТИВНА",
-                _ => "МОДУЛИ И РЕЛИКВИИ СОХРАНЯЮТСЯ",
-            },
-            192,
-            162,
-            1,
-            PAPER,
-        );
-        c.center("СТРЕЛКИ · ENTER СОБРАТЬ · F НАЗАД", 192, 179, 1, GOLD);
+        blueprint_browser_paint::draw(c,r);
     }
 }
 fn slot_name(r: &Run, slot: usize) -> &str {

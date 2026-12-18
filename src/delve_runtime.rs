@@ -2432,9 +2432,36 @@ fn update(
         }
         p.pulse.escape |= tap(Bind::Bag);
     }
-    p.pulse.confirm |= enter
+    let atelier = p.run.bench_ui && p.run.atelier;
+    let atelier_enter = if atelier {
+        use sparkshaft::blueprint_browser::Nav;
+        let shortcut = [
+            (PageUp, Nav::Page(-1)),
+            (PageDown, Nav::Page(1)),
+            (Home, Nav::First),
+            (End, Nav::Last),
+        ].into_iter().find_map(|(k, nav)| {
+            (keys.just_pressed(k) && !crate::controls::Action::ALL.iter().any(|&action| {
+                let b = p.controls.binding(action);
+                b.primary == k || b.secondary == Some(k)
+            })).then_some(nav)
+        });
+        delve_paint::blueprint_browser_paint::route(
+            &mut p.run,
+            menu_dir,
+            shortcut,
+            pointer.point.and_then(|(x,y)| delve_paint::blueprint_browser_paint::hit(x,y)),
+            pointer.pressed,
+            pointer.released,
+            enter,
+            interact || keys.just_pressed(Escape),
+        )
+    } else {
+        enter
+    };
+    p.pulse.confirm |= atelier_enter
         || bench_mouse_confirm
-        || (!grid_bench && p.run.mode == Mode::Fork && tap(Bind::ForkEnter));
+        || (!atelier && !grid_bench && p.run.mode == Mode::Fork && tap(Bind::ForkEnter));
     p.pulse.loot_scrap |= p.run.mode == Mode::Fork && !p.run.bench_ui && tap(Bind::ForkScrap);
     p.pulse.dodge |= p.run.mode == Mode::Fight && tap(Bind::Dodge);
     p.pulse.escape |= keys.just_pressed(Escape);
@@ -2483,7 +2510,7 @@ fn update(
     let menu_back = tap(Bind::MenuLeft) || tap(Bind::MenuUp);
     let menu_next =
         tap(Bind::MenuRight) || tap(Bind::MenuDown) || (!p.run.bench_ui && keys.just_pressed(Tab));
-    if !grid_bench && (menu_back || menu_next) {
+    if !grid_bench && !atelier && (menu_back || menu_next) {
         p.pulse.nav = menu_next as i8 - menu_back as i8;
     }
     if interact {
@@ -4804,3 +4831,7 @@ mod public_tab_qa;
 #[cfg(test)]
 #[path = "relic_route_public_qa.rs"]
 mod relic_route_public_qa;
+
+#[cfg(test)]
+#[path = "blueprint_browser_qa.rs"]
+mod blueprint_browser_qa;
