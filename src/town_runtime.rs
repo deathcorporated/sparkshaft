@@ -159,6 +159,11 @@ impl Town {
                 pulse.artifact_tab = false;
                 return true;
             }
+            // These editing actions are not active until a school is picked.
+            // Leave the picker's fixed 1–5 shortcuts usable.
+            if self.hero.school.is_none() {
+                return menu_nav;
+            }
             let tab = hit(Bind::TownMagicTab);
             let clear = hit(Bind::TownMagicClear);
             let scrap = hit(Bind::TownMagicScrap);
@@ -985,7 +990,12 @@ mod item_toggle_tests {
             keyboard.press(key);
         }
         let mut keys = Keys::default();
-        town.modal_keys(&mut keys, &controls.snapshot(&keyboard));
+        if !town.modal_keys(&mut keys, &controls.snapshot(&keyboard)) {
+            use KeyCode::*;
+            keys.select = [Digit1, Digit2, Digit3, Digit4, Digit5]
+                .into_iter().position(|key| keyboard.just_pressed(key));
+        }
+        keys.enter = Controls::confirm(&keyboard);
         town.step(keys);
     }
 
@@ -1013,6 +1023,31 @@ mod item_toggle_tests {
         press(&mut town, &controls, &[KeyX]);
         assert_eq!(town.magic_pending, Some(0)); // It takes two new presses.
         assert_eq!(town.hero, before);
+    }
+
+    #[test]
+    fn school_picker_keeps_digits_even_when_learned_book_edits_use_them() {
+        use KeyCode::*;
+        use sparkshaft::hero_progress::Progress;
+        let mut controls = Controls::default();
+        controls.set(Bind::TownMagicScrap, Some(Digit5), None).unwrap();
+        controls.set(Bind::TownMagicClear, Some(Digit4), None).unwrap();
+        controls.set(Bind::TownMagicTab, Some(Digit3), None).unwrap();
+        let mut town = Town::default();
+        town.hero.xp = Progress::threshold(15);
+        town.hero.tasks = 0b111;
+        press(&mut town, &controls, &[KeyB]);
+        press(&mut town, &controls, &[Digit3]);
+        assert_eq!(town.magic_selected, 2);
+        press(&mut town, &controls, &[Digit4]);
+        assert_eq!(town.magic_selected, 3);
+        press(&mut town, &controls, &[Digit5]);
+        assert_eq!(town.magic_selected, 4);
+        press(&mut town, &controls, &[Enter]);
+        assert_eq!(town.hero.school, None);
+        assert_eq!(town.school_pending, Some(4));
+        press(&mut town, &controls, &[NumpadEnter]);
+        assert_eq!(town.hero.school, Some(4));
     }
 
     #[test]
