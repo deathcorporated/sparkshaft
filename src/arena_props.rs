@@ -203,11 +203,25 @@ impl Run {
             let at = (prop.x, prop.y);
             self.wave_h_release_fixture(at, prop.kind);
             let blast = prop.kind == BARREL;
+            let cone = if blast {
+                self.wave_i_cone_release(at)
+            } else {
+                None
+            };
             let radius = if blast { BARREL_RADIUS } else { VALVE_RADIUS };
-            self.effect(at.0, at.1, radius, 24, if blast { 8 } else { 9 });
+            self.effect(
+                at.0,
+                at.1,
+                if cone.is_some() { 10. } else { radius },
+                24,
+                if blast { 8 } else { 9 },
+            );
             for n in 0..self.enemies.len() {
                 let enemy = &self.enemies[n];
-                if enemy.hp <= 0 || !in_effect(&self.layout.cover, at, (enemy.x, enemy.y), radius) {
+                if enemy.hp <= 0
+                    || !in_effect(&self.layout.cover, at, (enemy.x, enemy.y), radius)
+                    || !ranged_wave_i::cone_contains(&self.layout.cover, cone, (enemy.x, enemy.y))
+                {
                     continue;
                 }
                 if blast {
@@ -222,7 +236,9 @@ impl Run {
                 }
             }
             if blast {
-                if in_effect(&self.layout.cover, at, (self.px, self.py), radius) {
+                if in_effect(&self.layout.cover, at, (self.px, self.py), radius)
+                    && ranged_wave_i::cone_contains(&self.layout.cover, cone, (self.px, self.py))
+                {
                     self.hurt();
                 }
                 // A visible delayed chain, rather than a silent instant blast.
@@ -230,6 +246,11 @@ impl Run {
                     if barrel.kind == BARREL
                         && !barrel.spent
                         && in_effect(&self.layout.cover, at, (barrel.x, barrel.y), radius)
+                        && ranged_wave_i::cone_contains(
+                            &self.layout.cover,
+                            cone,
+                            (barrel.x, barrel.y),
+                        )
                     {
                         barrel.fuse = if barrel.fuse == 0 {
                             14

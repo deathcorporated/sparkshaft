@@ -67,6 +67,8 @@ pub mod ranged_wave_f;
 pub mod ranged_wave_g;
 #[path = "ranged_wave_h.rs"]
 pub mod ranged_wave_h;
+#[path = "ranged_wave_i.rs"]
+pub mod ranged_wave_i;
 #[path = "side_contour.rs"]
 pub mod side_contour;
 #[path = "weapon_profiles.rs"]
@@ -252,6 +254,7 @@ pub struct Run {
     ranged_f: ranged_wave_f::Kit,
     ranged_g: ranged_wave_g::Kit,
     ranged_h: ranged_wave_h::Kit,
+    ranged_i: ranged_wave_i::Kit,
     pub room: usize,
     pub route: u8,
     pub layout: Layout,
@@ -384,7 +387,10 @@ impl Run {
             ranged_f: Default::default(),
             ranged_g: Default::default(),
             ranged_h: Default::default(),
+            ranged_i: Default::default(),
             contour: Default::default(),
+            mech: Default::default(),
+            mech_wave_cd: 0,
             workshop_c: Default::default(),
             workshop_d: Default::default(),
             wave_b: Default::default(),
@@ -395,8 +401,6 @@ impl Run {
             guardian_wave_b_trial: None,
             guardian_wave_c_trial: None,
             guardian_program: None,
-            mech: Default::default(),
-            mech_wave_cd: 0,
             expedition_tools: Default::default(),
             exit_menu: false,
             case_taken: false,
@@ -607,6 +611,7 @@ impl Run {
         self.ranged_f = Default::default();
         self.ranged_g = Default::default();
         self.ranged_h = Default::default();
+        self.ranged_i = Default::default();
         self.aim_target = None;
         self.spell_lock = None;
         self.dodge = 0;
@@ -1556,6 +1561,9 @@ impl Run {
             }
             let from = self.weapon;
             self.shift_weapon();
+            if self.weapon != from {
+                self.wave_i_draw(from);
+            }
             if self.weapon != from && self.hero.signature(5) {
                 self.hero_switch_echo = true;
             }
@@ -1590,6 +1598,7 @@ impl Run {
         self.wave_e_tick(i);
         self.wave_f_tick();
         self.wave_g_tick();
+        self.wave_i_tick();
         let mut pointing = unit(i.ax.signum() as f32, i.ay.signum() as f32);
         if pointing == (0., 0.)
             && let Some((x, y)) = i.pointer_aim
@@ -1700,6 +1709,7 @@ impl Run {
         );
         self.wave_f_dash_crossover(before_motion);
         self.wave_h_retrieve();
+        self.wave_i_movement(before_motion);
 
         if was_dodging && self.dodge == 0 {
             self.wave_b_event(supercraft_wave_b::Event::DodgeEnded);
@@ -1738,6 +1748,7 @@ impl Run {
             self.aim = weapon_aim;
             if old == Some(0) && self.spell_cooldown.get(slot).is_some_and(|c| *c > 0) {
                 self.wave_e_remember_spell(used_aim);
+                self.wave_i_spell_trade(slot, spell_reach > 0.);
                 if let Some(n) = spell_target {
                     self.spell_lock = Some((n, 12, spell_reach));
                 }
@@ -1753,9 +1764,11 @@ impl Run {
         let melee = self.melee_frame(self.active_melee_tool(), i);
         self.wave_b_tick(i, melee);
         let gun_id = self.active_gun_id();
+        let tether = self.wave_i_anchor_press(gun_id, i, melee);
         let queued_dodge = self.wave_g_fire(gun_id, i.fire, melee);
         let fire = self.wave_f_fire(gun_id, i.fire, melee) || queued_dodge.is_some();
         if !melee
+            && !tether
             && fire
             && self.shot_cd == 0
             && self.dodge == 0
@@ -1820,6 +1833,7 @@ impl Run {
                             || ranged_wave_f::controlled(ray.motion)
                             || ranged_wave_g::controlled(ray.motion)
                             || ranged_wave_h::controlled(ray.motion)
+                            || ranged_wave_i::controlled(ray.motion)
                         {
                             Motion::Normal
                         } else {
@@ -1889,8 +1903,10 @@ impl Run {
         self.hazards_tick();
         let trip_positions = self.wave_c_crossing_snapshot();
         let photo_positions = self.wave_d_before_motion();
+        self.wave_i_think_before();
         self.think();
         self.gravity_step();
+        self.wave_i_think_after();
         self.wave_c_crosses(trip_positions);
         self.wave_d_after_motion(photo_positions);
         self.move_shots(s);
@@ -1970,6 +1986,7 @@ impl Run {
     }
 
     fn shoot(&mut self, aim: (f32, f32), s: Stats, echo: bool, gun: usize) {
+        let aim = self.wave_i_aim(gun, echo, aim);
         let ((x, y), aim) = self.wave_e_launch(gun, echo, aim);
         let cross = self.wave_g_pair_origin(gun, echo, aim);
         let (x, y) = cross.unwrap_or((x, y));
@@ -2111,7 +2128,8 @@ impl Run {
             && (ranged_wave_e::controlled(motion)
                 || ranged_wave_f::controlled(motion)
                 || ranged_wave_g::controlled(motion)
-                || ranged_wave_h::controlled(motion))
+                || ranged_wave_h::controlled(motion)
+                || ranged_wave_i::controlled(motion))
         {
             Motion::Normal
         } else {
@@ -2179,6 +2197,7 @@ impl Run {
                 && !ranged_wave_f::controlled(motion)
                 && !ranged_wave_g::controlled(motion)
                 && !ranged_wave_h::controlled(motion)
+                && !ranged_wave_i::controlled(motion)
                 && (echo
                     || matches!(motion, Motion::Ghost)
                     || (s.phase
@@ -2505,6 +2524,7 @@ impl Run {
         self.wave_d_crosswind(&mut existing);
         self.wave_e_collisions(&mut existing);
         self.wave_f_redirect_retort(&mut existing);
+        self.wave_i_intercepts(&mut existing);
         let mut kept = Vec::with_capacity(existing.len());
         for mut p in existing.drain(..) {
             if p.age == 0 {
@@ -2561,7 +2581,7 @@ impl Run {
                         }
                         continue;
                     }
-                    if self.wave_h_recoil(&p) {
+                    if self.wave_i_anchor_cover(&p) || self.wave_h_recoil(&p) {
                         continue;
                     }
                     if self.wave_g_notch(&mut p, cx, cy, corner) {
@@ -2636,7 +2656,8 @@ impl Run {
                     }
                     ranged_wave_d::PropHit::None => {}
                 }
-                if self.wave_h_salvage(&p, (px, py))
+                if self.wave_i_prop(&p, (px, py))
+                    || self.wave_h_salvage(&p, (px, py))
                     || self.wave_h_fixture(&p, (px, py))
                     || self.wave_g_curtain(&p, (px, py))
                     || self.wave_g_guard(&p, (px, py))
@@ -2672,6 +2693,12 @@ impl Run {
                         p.motion = Motion::Normal;
                         self.effect(p.x, p.y, 5., 9, 0);
                         kept.push(p);
+                        continue;
+                    }
+                    if matches!(
+                        p.motion,
+                        Motion::SpellDebt | Motion::Listen | Motion::TetherAnchor
+                    ) {
                         continue;
                     }
                     if let Some(retain) = self.wave_h_body(&mut p, n) {
