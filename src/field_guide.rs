@@ -294,7 +294,7 @@ fn motion_name(motion: Motion) -> &'static str {
         Motion::AuxEngineDrop => "ТЯГОТЕНИЕ К ПОЛУ",
         Motion::AuxEnginePull => "ПОДТЯГИВАНИЕ",
         Motion::AuxEngineReturn | Motion::AuxEngineBackRay => "СЛЕДОМ",
-        Motion::AuxEngineTrace | Motion::AuxEnginePin | Motion::AuxEngineGuide => "КОПИР",
+        Motion::AuxEngineTrace | Motion::AuxEngineTraceAlt | Motion::AuxEnginePin | Motion::AuxEnginePinAlt | Motion::AuxEngineGuide => "КОПИР",
         Motion::AuxEngineSide => "БОКОВОЙ ТОЛЧОК",
     }
 }
