@@ -226,3 +226,207 @@ impl Run {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        magic_catalog::{Effect, SPELLS},
+        ranged_aux_catalog,
+    };
+    fn foe(x: f32, y: f32) -> Enemy {
+        Enemy {
+            x,
+            y,
+            hp: 40,
+            max_hp: 40,
+            kind: 0,
+            windup: 0,
+            recovery: 360,
+            attack_dir: (1., 0.),
+            marked: 0,
+            cooldown: 360,
+            lunge: 0,
+        }
+    }
+    fn lab(relative: usize) -> Run {
+        let mut r = Run::new();
+        r.enter(1, 0);
+        r.px = 180.;
+        r.py = 125.;
+        r.auto_aim = false;
+        r.layout.cover.clear();
+        r.props.clear();
+        r.enemies = vec![foe(345., 194.)];
+        r.gun_ids[0] = ranged_aux_catalog::id(relative).unwrap() as u16;
+        r
+    }
+    fn fire(r: &mut Run) {
+        r.step(Input {
+            ax: 1,
+            fire: true,
+            ..Default::default()
+        });
+    }
+    fn tick(r: &mut Run, n: usize) {
+        for _ in 0..n {
+            r.step(Input::default());
+        }
+    }
+    #[test]
+    fn auxiliary_two_count_marks_first_and_hurts_second_once() {
+        let mut r = lab(0);
+        r.enemies.extend([foe(202., 125.), foe(227., 125.)]);
+        fire(&mut r);
+        tick(&mut r, 13);
+        assert_eq!(r.enemies[1].hp, 40);
+        assert!(r.enemies[1].marked > 0);
+        assert!(r.enemies[2].hp <= 37);
+    }
+    #[test]
+    fn auxiliary_siphon_consumes_actual_spell_exposure_after_contact() {
+        let mut r = lab(1);
+        r.enemies.push(foe(211., 125.));
+        let id = SPELLS
+            .iter()
+            .position(|s| s.primary == Effect::Mark && s.secondary == Effect::Drain)
+            .unwrap();
+        r.set_spellbook([Some(id as u16), None, None, None, None]);
+        r.step(Input {
+            ax: 1,
+            spell: Some(0),
+            ..Default::default()
+        });
+        assert!(r.magic.exposed(1));
+        let old = r.enemies[1].hp;
+        fire(&mut r);
+        tick(&mut r, 8);
+        assert!(!r.magic.exposed(1));
+        assert!(r.enemies[1].hp <= old - 4);
+    }
+    #[test]
+    fn auxiliary_brush_hits_engine_chill_only_on_real_near_miss() {
+        let mut r = lab(2);
+        r.enemies.extend([foe(208., 135.5), foe(231., 137.5)]);
+        fire(&mut r);
+        tick(&mut r, 12);
+        assert_eq!(r.enemies[1].hp, 40);
+        assert_eq!(r.enemies[2].hp, 40);
+        assert!((r.tick..r.tick + 2).any(|t| r.magic.enemy_waits(1, t)));
+        assert!(!(r.tick..r.tick + 2).any(|t| r.magic.enemy_waits(2, t)));
+    }
+    #[test]
+    fn auxiliary_swap_respects_clear_occupied_and_guardian_boundaries() {
+        let mut r = lab(3);
+        r.enemies.extend([foe(205., 125.), foe(211., 145.)]);
+        fire(&mut r);
+        tick(&mut r, 8);
+        assert_eq!((r.enemies[1].x, r.enemies[1].y), (211., 145.));
+        assert_eq!((r.enemies[2].x, r.enemies[2].y), (205., 125.));
+        let mut r = lab(3);
+        r.enemies.extend([foe(205., 125.), foe(211., 145.)]);
+        r.layout.cover.push(Rect {
+            x: 201,
+            y: 134,
+            w: 20,
+            h: 4,
+        });
+        fire(&mut r);
+        tick(&mut r, 8);
+        assert_eq!((r.enemies[1].x, r.enemies[1].y), (205., 125.));
+        assert!(r.enemies[1].hp < 40);
+    }
+    #[test]
+    fn auxiliary_bore_awards_damage_only_after_long_uninterrupted_flight() {
+        fn landed(x: f32) -> i16 {
+            let mut r = lab(4);
+            r.enemies.push(foe(x, 125.));
+            fire(&mut r);
+            tick(&mut r, 37);
+            r.enemies[1].hp
+        }
+        assert_eq!(landed(212.) - landed(336.), 2);
+    }
+    #[test]
+    fn auxiliary_wait_latches_a_real_windup_and_releases_when_enemy_fires() {
+        let mut r = lab(5);
+        let mut shooter = foe(210., 125.);
+        shooter.kind = 1;
+        shooter.windup = 8;
+        shooter.attack_dir = (0., 1.);
+        r.enemies.push(shooter);
+        fire(&mut r);
+        tick(&mut r, 1);
+        let shot = r
+            .shots
+            .iter()
+            .find(|s| s.motion == Motion::AuxWaitLatched)
+            .unwrap();
+        let x = shot.x;
+        tick(&mut r, 3);
+        assert_eq!(
+            r.shots
+                .iter()
+                .find(|s| s.motion == Motion::AuxWaitLatched)
+                .unwrap()
+                .x,
+            x
+        );
+        assert_eq!(r.enemies[1].hp, 40);
+        tick(&mut r, 15);
+        assert!(r.shots.iter().any(|s| s.hostile));
+        assert!(r.enemies[1].hp < 40);
+    }
+    #[test]
+    fn auxiliary_cross_requires_another_chassis_and_only_transfers_one_damage() {
+        let frame = crate::ranged_aux_catalog::AUX[6].chassis;
+        let mut r = lab(6);
+        r.friendly(
+            195.,
+            125.,
+            (-1., 0.),
+            r.build.stats(),
+            false,
+            false,
+            (frame + 1) % 3,
+        );
+        let damage = r.shots[0].damage;
+        fire(&mut r);
+        tick(&mut r, 2);
+        let charged = r
+            .shots
+            .iter()
+            .find(|s| s.motion == Motion::AuxChargedRail)
+            .unwrap();
+        assert_eq!(charged.damage, damage + 1);
+        assert!(charged.vx < 0.);
+        assert!(!r.shots.iter().any(|s| s.motion == Motion::AuxCrossedRails));
+        let mut r = lab(6);
+        r.friendly(195., 125., (-1., 0.), r.build.stats(), false, false, frame);
+        fire(&mut r);
+        tick(&mut r, 2);
+        assert!(!r.shots.iter().any(|s| s.motion == Motion::AuxChargedRail));
+    }
+    #[test]
+    fn auxiliary_echo_releases_one_short_rear_fragment_only_on_kill() {
+        let mut r = lab(7);
+        r.enemies.push(foe(205., 125.));
+        r.enemies[1].hp = 1;
+        fire(&mut r);
+        tick(&mut r, 6);
+        assert_eq!(r.enemies[1].hp, 0);
+        assert_eq!(
+            r.shots
+                .iter()
+                .filter(|s| s.vx < 0. && !s.hostile && s.age <= 15)
+                .count(),
+            1
+        );
+        let mut r = lab(7);
+        r.enemies.push(foe(205., 125.));
+        fire(&mut r);
+        tick(&mut r, 6);
+        assert!(r.enemies[1].hp > 0);
+        assert!(!r.shots.iter().any(|s| s.vx < 0.));
+    }
+}

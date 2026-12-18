@@ -360,10 +360,8 @@ const SPECS: [Spec; 126] = [
 
 #[path = "ranged_aux_art.rs"]
 mod ranged_aux_art;
-fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
-    let mut s = Stamp([0; (SW * SH) as usize]);
-    if !sparkshaft::ranged_aux_catalog::relative(id).is_some_and(|i|ranged_aux_art::stamp(&mut s,i)) {
-    let Spec(form, base, hi, glow) = SPECS[id.min(SPECS.len()-1)];
+fn legacy_stamp(mut s: &mut Stamp, id: usize, tick: u32) {
+    let Spec(form, base, hi, glow) = SPECS[id.min(SPECS.len() - 1)];
     s.plate(-2, 1, 6, 6, STEEL, EDGE);
     s.box_at(7, 0, 15, 3, 0x4a4155);
     s.plate(0, -3, 13, 7, base, hi);
@@ -1403,6 +1401,14 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
     let steel_trim = [0x6a8292, 0x577688, 0x92a6ac][id % 3];
     s.micro(-7, 11, 12, 1, steel_trim);
     s.micro(-7, 15, 9 + (id % 4) as i32, 1, tint(steel_trim, INK));
+}
+
+fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
+    let mut s = Stamp([0; (SW * SH) as usize]);
+    if !sparkshaft::ranged_aux_catalog::relative(id)
+        .is_some_and(|i| ranged_aux_art::stamp(&mut s, i))
+    {
+        legacy_stamp(&mut s, id, tick);
     }
     // Same physical parts and positions on every weapon. These don't define weapon identity.
     if relic & 1 != 0 {
@@ -1420,16 +1426,36 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
     s
 }
 
-pub(super) fn aux_miniature(id:usize)->Option<[u8;7]> {
-    sparkshaft::ranged_aux_catalog::relative(id)?;
-    let src=shape(id,0,0);
-    Some(std::array::from_fn(|y| std::array::from_fn::<_,7,_>(|x| {
-        let (x0,x1)=(x*SW as usize/7,(x+1)*SW as usize/7);
-        let (y0,y1)=(y*SH as usize/7,(y+1)*SH as usize/7);
-        let filled=(y0..y1).flat_map(|v|(x0..x1).map(move |u|(u,v)))
-            .filter(|&(u,v)|src.0[v*SW as usize+u]!=0).count();
-        if filled*5>(x1-x0)*(y1-y0) {1u8<<(6-x)}else{0}
-    }).into_iter().fold(0u8,|a,b|a|b)))
+pub(super) fn aux_miniature(id: usize) -> Option<[u8; 7]> {
+    use sparkshaft::ranged_aux_catalog::{self, COUNT};
+    use std::sync::OnceLock;
+    static GLYPHS: OnceLock<[[u8; 7]; COUNT]> = OnceLock::new();
+    let r = ranged_aux_catalog::relative(id)?;
+    GLYPHS
+        .get_or_init(|| std::array::from_fn(aux_sample))
+        .get(r)
+        .copied()
+}
+
+fn aux_sample(relative: usize) -> [u8; 7] {
+    let src = shape(relative + sparkshaft::ranged_aux_catalog::FIRST, 0, 0);
+    std::array::from_fn(|y| {
+        std::array::from_fn::<_, 7, _>(|x| {
+            let (x0, x1) = (x * SW as usize / 7, (x + 1) * SW as usize / 7);
+            let (y0, y1) = (y * SH as usize / 7, (y + 1) * SH as usize / 7);
+            let filled = (y0..y1)
+                .flat_map(|v| (x0..x1).map(move |u| (u, v)))
+                .filter(|&(u, v)| src.0[v * SW as usize + u] != 0)
+                .count();
+            if filled * 5 > (x1 - x0) * (y1 - y0) {
+                1u8 << (6 - x)
+            } else {
+                0
+            }
+        })
+        .into_iter()
+        .fold(0u8, |a, b| a | b)
+    })
 }
 /// Blit one original fantasy mechanism at logical coordinates into a 1× or 4× framebuffer.
 /// Each bit of `relic` mounts the same independent applique regardless of weapon ID.

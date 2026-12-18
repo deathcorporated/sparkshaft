@@ -126,6 +126,14 @@ fn motion_name(motion: Motion) -> &'static str {
         Motion::MarkedDetour => "ПОВОРОТ ОТ МЕТКИ",
         Motion::CatchFlight => "ЛОВЛЯ СВОЕЙ ПУЛИ",
         Motion::SteamSample => "РАСХОД ПАРА",
+        Motion::AuxTwoCount => "МЕТКА, ЗАТЕМ УДАР",
+        Motion::AuxExposeSiphon => "РАСХОД ПРОСВЕТА",
+        Motion::AuxEdgeBrush => "КАСАТЕЛЬНЫЙ ХОЛОД",
+        Motion::AuxShiftSeats => "ОБМЕН ПОЗИЦИЙ",
+        Motion::AuxStillBore => "ДАЛЬНИЙ УДАР",
+        Motion::AuxFalseReload | Motion::AuxWaitLatched | Motion::AuxWaitReleased => "ОЖИДАНИЕ ВРАГА",
+        Motion::AuxCrossedRails | Motion::AuxChargedRail => "ПЕРЕКРЁСТНЫЙ ЗАРЯД",
+        Motion::AuxLastEcho => "ОСКОЛОК НАЗАД",
     }
 }
 

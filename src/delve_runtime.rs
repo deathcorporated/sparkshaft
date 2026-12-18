@@ -4835,3 +4835,7 @@ mod relic_route_public_qa;
 #[cfg(test)]
 #[path = "blueprint_browser_qa.rs"]
 mod blueprint_browser_qa;
+
+#[cfg(test)]
+#[path = "ranged_aux_qa.rs"]
+mod ranged_aux_qa;
