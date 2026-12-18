@@ -103,6 +103,8 @@ pub mod ranged_wave_k;
 pub mod ranged_signal;
 #[path = "ranged_threadwork.rs"]
 pub mod ranged_threadwork;
+#[path = "ranged_clearance.rs"]
+pub mod ranged_clearance;
 #[path = "ranged_wave_l.rs"]
 pub mod ranged_wave_l;
 #[path = "ranged_wave_m.rs"]
@@ -216,6 +218,7 @@ fn physical_ballistics(m: Motion) -> bool {
         || crate::ranged_spell_conduit::motion(m)
         || ranged_signal::controlled(m)
         || ranged_threadwork::controlled(m)
+        || ranged_clearance::controlled(m)
         || crate::ranged_conduit_next::physical(m)
         || crate::ranged_tech_rack::native_motion(m)
         || crate::ranged_guardrails::physical(m)
@@ -347,6 +350,7 @@ pub struct Run {
     ranged_k: ranged_wave_k::Kit,
     ranged_signal: ranged_signal::Kit,
     threadwork: ranged_threadwork::Kit,
+    clearance: ranged_clearance::Kit,
     ranged_l: ranged_wave_l::Kit,
     ranged_m: ranged_wave_m::Kit,
     ranged_n: ranged_wave_n::Kit,
@@ -496,6 +500,7 @@ impl Run {
             ranged_k: Default::default(),
             ranged_signal: Default::default(),
             threadwork: Default::default(),
+            clearance: Default::default(),
             ranged_l: Default::default(),
             ranged_m: Default::default(),
             ranged_n: Default::default(),
@@ -747,6 +752,7 @@ impl Run {
         self.ranged_k = Default::default();
         self.ranged_signal = Default::default();
         self.threadwork = Default::default();
+        self.clearance = Default::default();
         self.ranged_l = Default::default();
         self.ranged_m = Default::default();
         self.ranged_n = Default::default();
@@ -2073,10 +2079,12 @@ impl Run {
         let gate_before = self.wave_o_before_foes();
         self.wave_q_foe_snapshot();
         self.signal_before();
+        self.clearance_before();
         self.think();
         self.wave_o_gate(gate_before);
         self.wave_p_ring_step();
         self.signal_after();
+        self.clearance_after();
         self.workshop_h_after_enemy(&h_before);
         self.workshop_j_tether_step();
         self.gravity_step();
@@ -2523,6 +2531,7 @@ impl Run {
                 || ranged_rescue::controlled(motion)
                 || ranged_signal::controlled(motion)
                 || ranged_threadwork::controlled(motion)
+                || ranged_clearance::controlled(motion)
                 || crate::ranged_conduit_next::physical(motion)
                 || crate::ranged_tech_rack::native_motion(motion)
                 || crate::ranged_guardrails::physical(motion))
@@ -3002,6 +3011,7 @@ impl Run {
             self.wave_l_catch(&mut p);
             self.wave_l_divert(&mut p);
             self.signal_guide(&mut p);
+            self.clearance_motion(&mut p);
             if p.motion == Motion::ThreadHeld {
                 kept.push(p);
                 continue;
@@ -3356,6 +3366,14 @@ impl Run {
                     if self.signal_contact(&p, n) {
                         continue;
                     }
+                    if self.clearance_skip(&mut p,n) {
+                        kept.push(p);
+                        continue;
+                    }
+                    if let Some(retain) = self.clearance_shell(&mut p,n) {
+                        if retain { kept.push(p); }
+                        continue;
+                    }
                     if let Some(retain) = self.aux_pre_contact(&mut p, n) {
                         if retain { kept.push(p); }
                         continue;
@@ -3379,7 +3397,7 @@ impl Run {
                         self.wave_e_landed(&p, n, mark_before);
                         self.signal_landed(&p, n);
                         self.rescue_impact(&p);
-                        if self.wave_p_rebound(&mut p, n) {
+                        if self.wave_p_rebound(&mut p, n) || self.clearance_landed(&mut p, n) {
                             kept.push(p);
                             continue;
                         }

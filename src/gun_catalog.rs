@@ -299,6 +299,15 @@ pub enum Motion {
     ThreadAnchor,
     ThreadHeld,
     ThreadComb,
+    ClearanceNotch,
+    ClearanceTangent,
+    ClearanceArcLeft,
+    ClearanceArcRight,
+    ClearancePress,
+    ClearanceShell,
+    ClearanceStroke,
+    ClearanceTail,
+
 
 
     StormLamp,
@@ -378,7 +387,7 @@ pub fn encode_slot(id: Option<GunId>) -> String {
     id.map_or_else(|| "-".into(), |id| id.to_string())
 }
 
-pub const GUNS: [GunSpec; 166 + crate::ranged_aux_catalog::COUNT + crate::ranged_spell_conduit::COUNT + crate::ranged_signal_catalog::COUNT + crate::delve::ranged_stormwork::COUNT + crate::ranged_conduit_next::COUNT + crate::ranged_tech_rack::COUNT + crate::ranged_threadwork_catalog::COUNT + crate::delve::ranged_rescue::COUNT + crate::ranged_guardrails::COUNT] = [
+pub const GUNS: [GunSpec; 166 + crate::ranged_aux_catalog::COUNT + crate::ranged_spell_conduit::COUNT + crate::ranged_signal_catalog::COUNT + crate::delve::ranged_stormwork::COUNT + crate::ranged_conduit_next::COUNT + crate::ranged_tech_rack::COUNT + crate::ranged_threadwork_catalog::COUNT + crate::delve::ranged_rescue::COUNT + crate::ranged_guardrails::COUNT + crate::ranged_clearance_catalog::COUNT] = [
     gun!("ИМПУЛЬС","Быстрый прямой одиночный выстрел.",0,0,13;
         ray(0.,0,Normal,1.0)),
     gun!("ВЕЕР","Прямой заряд и два боковых луча.",0,1,18;
@@ -835,9 +844,16 @@ pub const GUNS: [GunSpec; 166 + crate::ranged_aux_catalog::COUNT + crate::ranged
     crate::ranged_aux_catalog::AUX[45],
     crate::ranged_aux_catalog::AUX[46],
     crate::ranged_aux_catalog::AUX[47],
+    crate::ranged_clearance_catalog::CATALOG[0],
+    crate::ranged_clearance_catalog::CATALOG[1],
+    crate::ranged_clearance_catalog::CATALOG[2],
+    crate::ranged_clearance_catalog::CATALOG[3],
+    crate::ranged_clearance_catalog::CATALOG[4],
+    crate::ranged_clearance_catalog::CATALOG[5],
 ];
 pub const SIGNAL_FIRST: usize = crate::ranged_signal_catalog::first(&GUNS);
 pub const THREADWORK_FIRST: usize = crate::ranged_threadwork_catalog::first(&GUNS);
+pub const CLEARANCE_FIRST: usize = crate::ranged_clearance_catalog::first(&GUNS);
 
 #[cfg(test)]
 mod tests {
@@ -894,6 +910,7 @@ mod tests {
                 && i != crate::ranged_spell_conduit::FIRST
                 && i != SIGNAL_FIRST
                 && i != THREADWORK_FIRST
+                && i != CLEARANCE_FIRST
                 && i != crate::delve::ranged_stormwork::FIRST
                 && i != crate::ranged_conduit_next::FIRST
                 && i != crate::ranged_tech_rack::FIRST

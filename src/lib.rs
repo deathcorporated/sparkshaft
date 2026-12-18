@@ -50,3 +50,4 @@ pub mod ranged_signal_catalog;
 pub mod ranged_threadwork_catalog;
 
 mod release_scope;
+pub mod ranged_clearance_catalog;
