@@ -307,6 +307,8 @@ pub(super) fn free_town(p: &ArenaPlay) -> bool {
         && !p.town.academy_menu
         && !p.town.whistle_page
         && p.story_page.is_none()
+        && p.story_battle.is_none()
+        && p.pair_menu.is_none()
         && p.loadout_menu.is_none()
         && p.melee_depot.focus.is_none()
 }

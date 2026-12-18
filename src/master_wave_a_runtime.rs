@@ -247,7 +247,7 @@ fn toggle(controls: &Controls) -> KeyCode {
             k != super::guardian_desk_runtime::town_toggle(controls)
                 && !Bind::ALL.iter().any(|&a| {
                     let b = controls.binding(a);
-                    b.primary == k || b.secondary == Some(k)
+                    a != Bind::PairConsole && (b.primary == k || b.secondary == Some(k))
                 })
         })
         .unwrap_or(F12)
