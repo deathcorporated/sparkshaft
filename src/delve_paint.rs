@@ -1348,8 +1348,16 @@ fn arena_props(c: &mut Canvas<'_>, r: &Run) {
             let half = sparkshaft::delve::VENT_HALF as i32;
             let ink = if p.spent { MUTE } else { ICE };
             if p.fuse > 0 {
-                for y2 in (y - half..=y + half).step_by(if active { 3 } else { 7 }) {
-                    c.r(x - 2, y2, 5, 1, if active { 0x56ada9 } else { 0xa77b52 });
+                let normal = r.workshop_f_vent_normal(idx);
+                for u in (-half..=half).step_by(if active { 3 } else { 7 }) {
+                    let a = (
+                        (x as f32 - u as f32 * normal.1).round() as i32,
+                        (y as f32 + u as f32 * normal.0).round() as i32,
+                    );
+                    let k = if active { 0x56ada9 } else { 0xa77b52 };
+                    let nx = (2. * normal.0).round() as i32;
+                    let ny = (2. * normal.1).round() as i32;
+                    c.line((a.0 - nx, a.1 - ny), (a.0 + nx, a.1 + ny), k, false);
                 }
             }
             c.r(x - 9, y - 6, 18, 13, INK);

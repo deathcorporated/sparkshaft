@@ -122,15 +122,21 @@ impl Run {
     }
 
     fn blocks_hostile(&self, p: &Shot, nx: f32, ny: f32) -> bool {
-        let dx = nx - p.x;
         p.hostile
-            && dx.abs() > f32::EPSILON
-            && self.props.iter().any(|v| {
+            && self.props.iter().enumerate().any(|(i, v)| {
                 if v.kind != VENT || v.spent || !(1..=VENT_ACTIVE).contains(&v.fuse) {
                     return false;
                 }
-                let t = (v.x - p.x) / dx;
-                (0. ..=1.).contains(&t) && (p.y + (ny - p.y) * t - v.y).abs() <= VENT_HALF
+                let n = self.workshop_f_vent_normal(i);
+                let a = (p.x - v.x) * n.0 + (p.y - v.y) * n.1;
+                let b = (nx - v.x) * n.0 + (ny - v.y) * n.1;
+                if (a - b).abs() <= f32::EPSILON {
+                    return false;
+                }
+                let t = a / (a - b);
+                let x = p.x + (nx - p.x) * t - v.x;
+                let y = p.y + (ny - p.y) * t - v.y;
+                (0. ..=1.).contains(&t) && (x * n.1 - y * n.0).abs() <= VENT_HALF
             })
     }
 
@@ -188,19 +194,21 @@ impl Run {
 
     pub(super) fn props_tick(&mut self) {
         let mut releases = Vec::new();
-        for prop in self.props.iter_mut() {
+        for (index, prop) in self.props.iter_mut().enumerate() {
             if prop.fuse > 0 && !prop.spent {
                 prop.fuse -= 1;
                 if prop.fuse == 0 {
                     prop.spent = true;
                     if prop.kind != VENT {
-                        releases.push(*prop);
+                        releases.push((index, *prop));
                     }
                 }
             }
         }
-        for prop in releases {
+        for (index, prop) in releases {
             let at = (prop.x, prop.y);
+            let shield = self.workshop_f_release(index, &prop);
+            let exposed = |target| !super::masterwork_f::in_sleeve(at, target, shield);
             self.wave_h_release_fixture(at, prop.kind);
             let blast = prop.kind == BARREL;
             let cone = if blast {
@@ -219,6 +227,7 @@ impl Run {
             for n in 0..self.enemies.len() {
                 let enemy = &self.enemies[n];
                 if enemy.hp <= 0
+                    || !exposed((enemy.x, enemy.y))
                     || !in_effect(&self.layout.cover, at, (enemy.x, enemy.y), radius)
                     || !ranged_wave_i::cone_contains(&self.layout.cover, cone, (enemy.x, enemy.y))
                 {
@@ -236,7 +245,8 @@ impl Run {
                 }
             }
             if blast {
-                if in_effect(&self.layout.cover, at, (self.px, self.py), radius)
+                if exposed((self.px, self.py))
+                    && in_effect(&self.layout.cover, at, (self.px, self.py), radius)
                     && ranged_wave_i::cone_contains(&self.layout.cover, cone, (self.px, self.py))
                 {
                     self.hurt();
@@ -245,6 +255,7 @@ impl Run {
                 for barrel in &mut self.props {
                     if barrel.kind == BARREL
                         && !barrel.spent
+                        && exposed((barrel.x, barrel.y))
                         && in_effect(&self.layout.cover, at, (barrel.x, barrel.y), radius)
                         && ranged_wave_i::cone_contains(
                             &self.layout.cover,

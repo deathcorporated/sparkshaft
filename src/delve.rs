@@ -32,6 +32,8 @@ pub mod masterwork_c;
 pub mod masterwork_d;
 #[path = "masterwork_e.rs"]
 pub mod masterwork_e;
+#[path = "masterwork_f.rs"]
+pub mod masterwork_f;
 #[path = "supercraft_wave_b.rs"]
 pub mod supercraft_wave_b;
 
@@ -239,6 +241,7 @@ pub struct Run {
     pub workshop_c: masterwork_c::Field,
     pub workshop_d: masterwork_d::State,
     pub workshop_e: masterwork_e::State,
+    pub workshop_f: masterwork_f::State,
     pub wave_b: supercraft_wave_b::Combat,
     wave_b_hit_serial: u64,
     pub wave_a: supercraft_wave_a::WaveCombat,
@@ -402,6 +405,7 @@ impl Run {
             workshop_c: Default::default(),
             workshop_d: Default::default(),
             workshop_e: Default::default(),
+            workshop_f: Default::default(),
             wave_b: Default::default(),
             wave_b_hit_serial: 0,
             wave_a: Default::default(),
@@ -610,6 +614,7 @@ impl Run {
         self.wave_b_enter();
         self.workshop_d_enter();
         self.workshop_e_enter();
+        self.workshop_f_enter();
         self.workshop_c_enter();
         self.extra_guardians = Default::default();
         self.melee = Default::default();
@@ -1545,7 +1550,8 @@ impl Run {
     }
 
     fn fight(&mut self, i: Input) {
-        if i.forge {
+        let used_fixture_tool = self.workshop_f_interact(i);
+        if i.forge && !used_fixture_tool {
             self.toggle_vent();
         }
         self.pair_tick();
@@ -1726,6 +1732,7 @@ impl Run {
         self.wave_h_retrieve();
         self.wave_i_movement(before_motion);
 
+        self.workshop_f_after_motion(start_walk, i.dx != 0 || i.dy != 0);
         if i.dx != 0 || i.dy != 0 {
             self.workshop_e_walk(start_walk);
         }
