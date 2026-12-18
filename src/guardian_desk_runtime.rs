@@ -734,6 +734,37 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
     #[test]
+    fn archive_partial_final_sheet_wraps_to_real_last_boss() {
+        use KeyCode::*;
+        let root = temp();
+        let p = migrated(root.clone());
+        let mut app = inputs(p);
+        tap(&mut app, KeyN);
+        tap(&mut app, ArrowLeft);
+        tap(&mut app, ArrowUp);
+        assert_eq!(
+            app.world()
+                .resource::<ArenaPlay>()
+                .guardian_desk
+                .program_menu
+                .page(),
+            3
+        );
+        tap(&mut app, NumpadEnter);
+        let r = app
+            .world()
+            .resource::<ArenaPlay>()
+            .guardian_desk
+            .arena()
+            .unwrap();
+        assert_eq!(r.guardian_program.unwrap().key, 33);
+        tap(&mut app, Escape);
+        let p = app.world().resource::<ArenaPlay>();
+        assert!(p.guardian_desk.arena().is_none());
+        assert!(!p.guardian_desk.proof(33));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
     fn first_real_campaign_clear_opens_desk_and_can_paint_a_native_page_and_arena() {
         use KeyCode::*;
         let root = temp();
