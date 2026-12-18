@@ -55,11 +55,7 @@ const NUMBERS: [u16; 7] = [
 pub fn draw(out: &mut [u8], family: usize, x: i32, y: i32, rank: u8, usable: bool) {
     let (art, tint) = ART[family];
     let rank = rank.min(6);
-    let mut native = if crate::hi_canvas::is_native(out) {
-        Some(crate::hi_canvas::Canvas::new(out))
-    } else {
-        None
-    };
+    let native = crate::hi_canvas::is_native(out);
     let energized = usable || rank > 0;
     for (i, row) in art.split('/').enumerate() {
         for (j, cell) in row.bytes().enumerate() {
@@ -71,7 +67,8 @@ pub fn draw(out: &mut [u8], family: usize, x: i32, y: i32, rank: u8, usable: boo
                 _ => continue,
             };
             let (u, v) = (x + 3 + j as i32 * 2, y + 2 + i as i32 * 2);
-            if let Some(c) = &mut native {
+            if native {
+                let mut c = crate::hi_canvas::Canvas::new(out);
                 c.rect(u * 4, v * 4, 8, 8, color);
                 c.rect(u * 4, v * 4 + 7, 8, 1, 0x554032);
                 if cell == b'*' {
@@ -89,7 +86,8 @@ pub fn draw(out: &mut [u8], family: usize, x: i32, y: i32, rank: u8, usable: boo
         }
     }
     let mut stamp = |u: i32, v: i32, w: i32, h: i32, color| {
-        if let Some(c) = &mut native {
+        if native {
+            let mut c = crate::hi_canvas::Canvas::new(out);
             c.rect(u * 4, v * 4, w * 4, h * 4, color);
         } else {
             crate::font::rect(out, u, v, w, h, color);
