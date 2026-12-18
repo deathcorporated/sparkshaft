@@ -48,9 +48,9 @@ fn key(a: &mut App, k: KeyCode) {
     a.update();
 }
 #[test]
-fn twenty_four_added_models_fabricate_via_real_seeded_workbench_keyboard() {
-    assert_eq!(GUNS.len(), 62);
-    for id in 38..62 {
+fn thirty_two_added_models_fabricate_via_real_seeded_workbench_keyboard() {
+    assert_eq!(GUNS.len(), 70);
+    for id in 38..70 {
         let home = Profile::new();
         let mut a = app(&home.0);
         {
@@ -81,8 +81,8 @@ fn twenty_four_added_models_fabricate_via_real_seeded_workbench_keyboard() {
     }
 }
 #[test]
-fn twenty_four_added_models_are_real_seeded_case_loot_and_are_saved() {
-    for id in 38u16..62 {
+fn thirty_two_added_models_are_real_seeded_case_loot_and_are_saved() {
+    for id in 38u16..70 {
         let home = Profile::new();
         let mut a = app(&home.0);
         {
@@ -281,9 +281,14 @@ fn production_composer_renders_reduced_motion_brace_and_then_the_live_pair_modal
 }
 
 #[test]
-fn eight_spatial_rewards_use_physical_fixed_depth_refills_through_update() {
+fn ten_spatial_and_signal_rewards_use_physical_fixed_depth_refills_through_update() {
     use sparkshaft::delve::ranged_wave_c::TRAINING_DEPTHS;
-    for (n, depth) in TRAINING_DEPTHS.into_iter().enumerate() {
+    let schedule = TRAINING_DEPTHS
+        .into_iter()
+        .enumerate()
+        .map(|(n, d)| (d, (46 + n) as u16))
+        .chain([(21, 64), (28, 65)]);
+    for (depth, expected) in schedule {
         let home = Profile::new();
         let mut a = app(&home.0);
         {
@@ -302,7 +307,6 @@ fn eight_spatial_rewards_use_physical_fixed_depth_refills_through_update() {
             p.run.bag_transfer(5, 0).unwrap();
             (p.run.px, p.run.py) = p.run.crate_spot();
         }
-        let expected = (46 + n) as u16;
         assert_eq!(p(&a).run.spatial_refill_offer(), Some(expected));
         key(&mut a, KeyF);
         assert!(p(&a).run.gun_ids.contains(&expected));
