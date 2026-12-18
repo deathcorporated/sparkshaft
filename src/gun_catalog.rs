@@ -807,8 +807,9 @@ mod tests {
                 && i != crate::ranged_tech_rack::FIRST
                 && i != crate::ranged_aux_catalog::FIRST_FOURTH
                 && i != crate::ranged_aux_catalog::FIRST_FIFTH
+                && i != crate::ranged_spell_conduit::FIRST
             {
-                assert!(spec.unlock > GUNS[i - 1].unlock);
+                assert!(spec.unlock > GUNS[i - 1].unlock,"unlock order at {i}: {}",spec.name);
             }
         }
         assert_eq!(GUNS[LEGACY_GUN_COUNT - 1].unlock, 43);
