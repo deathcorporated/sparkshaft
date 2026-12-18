@@ -1508,7 +1508,10 @@ fn staple_keyboard_draws_two_actual_contact_lobes_and_leaves_middle_foe_alone() 
     {
         let mut v=a.world_mut().resource_mut::<ArenaPlay>();
         v.home=false;v.options.reduced=true;v.options.auto_aim=false;
-        v.run.resume_seeded(0,0,1,55);
+        assert!((0..12).any(|depth| {
+            v.run.resume_seeded(depth,0,1,55);
+            v.run.mode==Mode::Fight && v.run.enemies.len()>=3
+        }));
         (v.run.px,v.run.py)=(160.,100.);
         v.run.layout.cover.clear();v.run.props.clear();
         v.run.enemies.truncate(3);
