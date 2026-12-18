@@ -482,22 +482,58 @@ mod tests {
         r.gun_ids[0] = 4; // a newly chosen vacant model must not change the archive
         r.bag_enter(3).unwrap();
         assert_eq!(r.fusion.encode(), old);
-        assert_eq!(r.gun_ids, [14, 20, 21]);
+        assert_eq!(r.equipped_models(1), Some([14, 20, 21]));
         assert_eq!(r.masterguns[1], 2);
     }
 
     #[test]
-    fn a_shared_donor_with_a_different_model_refuses_without_swapping() {
+    fn two_equipped_weapons_can_share_a_frame_index_without_sharing_its_model() {
         let mut r = Run::new();
         r.bag_transfer(5, 0).unwrap();
-        // Impulse can have inherited the Fan pattern in a previous weld.
         r.fusion.slots[0].as_mut().unwrap().patterns |= 2;
         r.gun_ids[1] = 15;
-        let old = (r.fusion.slots, r.spare_guns, r.spare_gun_meta, r.gun_ids);
-        assert_eq!(r.bag_enter(0), Err(ArenaInventoryError::Incompatible));
-        assert_eq!(
-            (r.fusion.slots, r.spare_guns, r.spare_gun_meta, r.gun_ids),
-            old
-        );
+        r.bag_enter(0).unwrap();
+        assert_eq!(r.spare_guns[0], None);
+        assert_eq!(r.equipped_models(0), Some([0, 15, 2]));
+        assert_eq!(r.equipped_models(1), Some([0, 1, 2]));
+        assert_eq!(r.gun_ids[1], 1);
+        assert_eq!(r.fusion.reserve(), Some(Weapon::Drill));
+        r.bag_enter(5).unwrap();
+        assert_eq!(r.spare_guns[0], Some(1));
+        assert_eq!(r.equipped_models(0), Some([0, 15, 2]));
+    }
+
+    #[test]
+    fn same_authored_chassis_can_equipment_rebase_even_after_a_full_hybrid() {
+        let mut r = Run::new();
+        assert!(r.fusion.open(6, false, false));
+        r.fusion.fuse_guns(0).unwrap();
+        r.fusion.claim_reserve(1).unwrap();
+        r.fusion.fuse_guns(0).unwrap();
+        r.gun_ids = [14, 20, 21];
+        r.spare_guns[0] = Some(6);
+        r.bag_enter(0).unwrap();
+        assert_eq!(r.fusion.slots[0].unwrap().patterns, 7);
+        assert_eq!(r.equipped_models(0), Some([14, 20, 21]));
+        let second = r.fusion.slots[1].unwrap();
+        assert_ne!(second.weapon, r.fusion.slots[0].unwrap().weapon);
+        assert_eq!(r.gun_ids[second.weapon.index()], 6);
+        assert_eq!(r.spare_guns[0], None);
+    }
+
+    #[test]
+    fn bronze_crate_never_consumes_reserve_when_full_and_can_stash_once() {
+        let mut r = Run::new();
+        r.spare_guns = [Some(3), Some(4), Some(5), Some(6)];
+        assert_eq!(r.field_crate_offer(), FieldCrate::Full);
+        assert_eq!(r.take_field_crate(), 4);
+        assert_eq!(r.fusion.reserve(), Some(Weapon::Drill));
+        assert!(!r.field_crate_taken);
+        r.spare_guns[0] = None;
+        assert_eq!(r.take_field_crate(), 2);
+        assert_eq!(r.spare_guns[0], Some(2));
+        assert_eq!(r.fusion.reserve(), None);
+        assert_eq!(r.take_field_crate(), 5);
+        assert_eq!(r.spare_guns, [Some(2), Some(4), Some(5), Some(6)]);
     }
 }

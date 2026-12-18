@@ -367,15 +367,17 @@ mod tests {
     }
 
     #[test]
-    fn invalid_pattern_and_overfilled_recipe_do_not_spend_a_charge() {
+    fn identical_model_and_overfilled_recipe_do_not_spend_a_charge() {
         let mut r = opened();
-        r.spare_guns[0] = Some(3);
+        // Same model and no new socket cannot improve a base. A different
+        // model sharing its authored chassis is now an independent pattern.
+        r.spare_guns[0] = Some(0);
         r.fusion.award_relic(Item::RingEtching);
         key(&mut r, 7);
         key(&mut r, 13);
         assert_eq!(r.bench_preview(), Err(FusionError::AlreadyFused));
         key(&mut r, 3);
-        assert_eq!(r.spare_guns[0], Some(3));
+        assert_eq!(r.spare_guns[0], Some(0));
         key(&mut r, 1);
         key(&mut r, 8);
         key(&mut r, 10);
@@ -413,7 +415,7 @@ mod stored_tests {
         );
         r.bench_commit().unwrap();
         assert_eq!(r.fusion.slots[0], Some(result.gun));
-        assert_eq!(r.gun_ids, [14, 20, 21]);
+        assert_eq!(r.equipped_models(0), Some([14, 20, 21]));
         assert_eq!(r.spare_guns[3], None);
         assert_eq!(r.spare_gun_meta[3], None);
         assert_eq!(r.fusion.remaining(), 0);
