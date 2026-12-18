@@ -40,6 +40,8 @@ pub mod masterwork_g;
 pub mod masterwork_h;
 #[path = "masterwork_i.rs"]
 pub mod masterwork_i;
+#[path = "masterwork_j.rs"]
+pub mod masterwork_j;
 #[path = "supercraft_wave_b.rs"]
 pub mod supercraft_wave_b;
 
@@ -255,6 +257,7 @@ pub struct Run {
     pub workshop_g: masterwork_g::State,
     pub workshop_h: masterwork_h::State,
     pub workshop_i: masterwork_i::State,
+    pub workshop_j: masterwork_j::State,
     pub wave_b: supercraft_wave_b::Combat,
     wave_b_hit_serial: u64,
     pub wave_a: supercraft_wave_a::WaveCombat,
@@ -427,6 +430,7 @@ impl Run {
             workshop_g: Default::default(),
             workshop_h: Default::default(),
             workshop_i: Default::default(),
+            workshop_j: Default::default(),
             wave_b: Default::default(),
             wave_b_hit_serial: 0,
             wave_a: Default::default(),
@@ -640,6 +644,7 @@ impl Run {
         self.workshop_g_enter();
         self.workshop_h_enter();
         self.workshop_i_enter();
+        self.workshop_j_enter();
         self.workshop_c_enter();
         self.extra_guardians = Default::default();
         self.melee = Default::default();
@@ -1735,6 +1740,7 @@ impl Run {
         self.workshop_e_step(i);
         self.workshop_g_step(i);
         self.workshop_i_step(i);
+        self.workshop_j_step(i);
         let haste = if self.magic.haste > 0 { 0.62 } else { 0. };
         let (direction, speed) = if self.dodge > 0 {
             self.wave_c_dash_motion(4.65)
@@ -1975,6 +1981,7 @@ impl Run {
         let h_before = self.workshop_h_watch();
         self.think();
         self.workshop_h_after_enemy(&h_before);
+        self.workshop_j_tether_step();
         self.gravity_step();
         self.wave_i_think_after();
         self.wave_c_crosses(trip_positions);
@@ -2399,6 +2406,7 @@ impl Run {
         self.hp = self.hp.saturating_sub(damage);
         if self.hp < old_hp {
             self.wave_f_lost_hp();
+            self.workshop_j_damage();
         }
         self.invuln = 60;
         self.effect(self.px, self.py, 13., 15, 0);
@@ -2505,7 +2513,11 @@ impl Run {
                             let width = dx * aim.1 - dy * aim.0;
                             let range = if e.kind == 3 { 22. } else { 18. };
                             // Rectangular attack lane, not a homing hitbox.
-                            hurt |= los && (-4. ..=range).contains(&proj) && width.abs() <= 9.;
+                            let hit = los && (-4. ..=range).contains(&proj) && width.abs() <= 9.;
+                            if !hit {
+                                self.workshop_j.missed(n, origin, near, los);
+                            }
+                            hurt |= hit;
                             e.recovery = if e.kind == 3 { 39 } else { 26 };
                             e.cooldown = 24;
                         }

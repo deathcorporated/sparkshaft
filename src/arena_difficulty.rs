@@ -155,12 +155,15 @@ impl Run {
                     // A soft push never teleports, disables movement, or beats a dodge.
                     let (dx, dy) = (hazard.x - self.px, hazard.y - self.py);
                     let strength = 0.62 / dx.hypot(dy).max(5.);
+                    let push = self
+                        .workshop_j
+                        .gravity((self.px, self.py), (dx * strength, dy * strength));
                     move_body(
                         &self.layout.cover,
                         &mut self.px,
                         &mut self.py,
-                        dx * strength,
-                        dy * strength,
+                        push.0,
+                        push.1,
                         PLAYER_R,
                     );
                 }

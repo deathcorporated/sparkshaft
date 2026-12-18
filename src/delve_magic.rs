@@ -154,13 +154,19 @@ impl Run {
         let radius = spec.radius * if self.magic_mastery >= 2 { 1.15 } else { 1. };
         let power = f32::from(spec.potency);
         let target = self.magic_focus(radius, lock);
+        let seal = self.workshop_j_spell([spec.primary, spec.secondary]);
         for fx in [spec.primary, spec.secondary] {
             let aimed = self.aim;
             if fx == Magic::Blink {
                 self.aim = self.aim_manual;
             }
             let at = (self.px, self.py);
-            self.magic_effect(fx, at, target, radius, power, s);
+            let focus = if super::masterwork_j::targeted(fx) {
+                seal.unwrap_or(target)
+            } else {
+                target
+            };
+            self.magic_effect(fx, at, focus, radius, power, s);
             self.aim = aimed;
         }
         self.aim = gun_aim;

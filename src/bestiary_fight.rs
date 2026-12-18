@@ -310,11 +310,11 @@ impl Run {
                 let dy = p.1 - o.1;
                 let f = dx * a.0 + dy * a.1;
                 let across = dx * a.1 - dy * a.0;
-                if (0. ..=s.range + 3.).contains(&f)
-                    && across.abs() < 11.
-                    && line_clear(&self.layout.cover, o, p)
-                {
+                let sight = line_clear(&self.layout.cover, o, p);
+                if (0. ..=s.range + 3.).contains(&f) && across.abs() < 11. && sight {
                     self.hurt();
+                } else if !echo {
+                    self.workshop_j.missed(n, o, p, sight);
                 }
             }
             1 => self.bestiary_round(o, a, 3.3, 103),
