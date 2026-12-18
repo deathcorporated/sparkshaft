@@ -20,6 +20,7 @@ pub(super) struct Charge {
     pub(super) origin: (f32, f32),
     max_step_sq: f32,
     tagged: Option<usize>,
+    pub(super) dodge_seen: bool,
 }
 impl Charge {
     pub(super) fn at(r: &Run) -> Self {
@@ -27,9 +28,11 @@ impl Charge {
             origin: (r.px, r.py),
             max_step_sq: 0.,
             tagged: None,
+            dodge_seen: false,
         }
     }
     pub(super) fn track(&mut self, r: &Run) {
+        self.dodge_seen |= r.dodge > 0;
         self.max_step_sq = self
             .max_step_sq
             .max(dist2(r.px - self.origin.0, r.py - self.origin.1));

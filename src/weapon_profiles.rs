@@ -42,6 +42,8 @@ pub fn profile(unit: WeaponUnit) -> Option<WeaponProfile> {
                 FerrulePin | BracketJaw | OrbitCutter => Verbs::one(Tempo),
                 CableWinch | SootSpreader | BaffleRake | RivetDismantler => Verbs::one(Link),
                 BoilerBrake => Verbs::one(Push),
+                TallyBlade | Tailcomb | TorqueSling | DodgeCleaver => Verbs::one(Tempo),
+                AxialComb | SafetyFork | HallmarkCompass | VentWick => Verbs::one(Link),
             },
             false,
         ),
