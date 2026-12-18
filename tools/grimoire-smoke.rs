@@ -284,8 +284,17 @@ fn full_book_and_scrap() {
     assert_eq!(h.hero.slots[0], Some(1));
     assert!(h.hero.knows(0));
     let before = h.hero.xp;
-    let scrap = Keys {
+    let artifact_key = Keys {
         artifact_remove: true,
+        ..Keys::default()
+    };
+    h.step(artifact_key);
+    h.step(artifact_key);
+    assert_eq!(h.hero.xp, before);
+    assert_eq!(h.hero.slots[0], Some(1));
+    assert!(h.hero.knows(1));
+    let scrap = Keys {
+        magic_scrap: true,
         ..Keys::default()
     };
     h.step(scrap);
