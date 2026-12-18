@@ -217,7 +217,7 @@ pub const PROGRAMS: [Program; 20] = [
     },
     Program {
         key: 33,
-        title: "К РЕЛЬСУ",
+        title: "РЕЛЬСОВОЙ СПРИНТЕР",
         counter: "ПЕРЕСЕКИ ШОВ ИМЕННО В РЫВКЕ",
         attacks: [a(BlueShift, 64, 60, 55), a(Cantilever, 58, 32, 63)],
         zone: 3,
@@ -910,6 +910,136 @@ mod tests {
         let mut pass = trial(25, (192., 180.));
         until(&mut pass, Phase::Live, 9);
         assert_eq!(pass.hp, HP);
+    }
+    #[test]
+    fn mirror_orientation_is_real_aim_not_body_position() {
+        let mut bad = trial(26, (192., 180.));
+        until(&mut bad, Phase::Live, 9);
+        assert!(bad.hp < HP);
+        let mut yes = trial(26, (192., 180.));
+        until(&mut yes, Phase::Live, 7);
+        yes.step(Input {
+            ax: 1,
+            ay: -1,
+            ..Input::default()
+        });
+        assert_eq!(yes.hp, HP);
+    }
+    #[test]
+    fn fusebox_order_cannot_be_faked_by_repeating_same_plate() {
+        let mut bad = trial(27, (192., 180.));
+        drive(&mut bad, 0, 0, false, false);
+        walk(&mut bad, (227., 151.));
+        for _ in 0..3 {
+            bad.step(Input {
+                forge: true,
+                ..Input::default()
+            });
+        }
+        until(&mut bad, Phase::Live, 9);
+        assert!(bad.hp < HP);
+        let mut yes = trial(27, (192., 173.));
+        drive(&mut yes, 0, 0, false, false);
+        for at in [(157., 154.), (227., 151.)] {
+            walk(&mut yes, at);
+            yes.step(Input {
+                forge: true,
+                ..Input::default()
+            });
+        }
+        until(&mut yes, Phase::Live, 9);
+        assert_eq!(yes.hp, HP);
+    }
+    #[test]
+    fn platform_requires_sustained_weight_not_brief_contact() {
+        let mut bad = trial(28, (192., 180.));
+        until(&mut bad, Phase::Tell, 55);
+        walk(&mut bad, (213., 154.));
+        until(&mut bad, Phase::Live, 9);
+        assert!(bad.hp < HP);
+        let mut yes = trial(28, (192., 180.));
+        drive(&mut yes, 0, 0, false, false);
+        walk(&mut yes, (213., 154.));
+        until(&mut yes, Phase::Live, 9);
+        assert_eq!(yes.hp, HP);
+    }
+    #[test]
+    fn baffle_uses_real_primary_bullet_contact_not_hold_attack() {
+        let mut bad = trial(29, (199., 180.));
+        drive(&mut bad, 0, 0, false, false);
+        for _ in 0..42 {
+            drive(&mut bad, 0, 0, true, false);
+        }
+        until(&mut bad, Phase::Live, 9);
+        assert!(bad.hp < HP);
+        let mut yes = trial(29, (199., 180.));
+        drive(&mut yes, 0, 0, false, false);
+        walk(&mut yes, (223., 180.));
+        for _ in 0..35 {
+            drive(&mut yes, 0, 0, true, false);
+        }
+        assert!(yes.guardian_program.unwrap().cue.unwrap().marked);
+        until(&mut yes, Phase::Live, 9);
+        assert_eq!(yes.hp, HP);
+    }
+    #[test]
+    fn scanner_reads_a_real_carried_weapon_change() {
+        let mut bad = trial(30, (192., 180.));
+        until(&mut bad, Phase::Live, 9);
+        assert!(bad.hp < HP);
+        let mut yes = trial(30, (192., 180.));
+        drive(&mut yes, 0, 0, false, false);
+        let equip = yes.active_gun_id();
+        yes.step(Input {
+            weapon_shift: 1,
+            ..Input::default()
+        });
+        assert_ne!(equip, yes.active_gun_id());
+        until(&mut yes, Phase::Live, 9);
+        assert_eq!(yes.hp, HP);
+    }
+    #[test]
+    fn haul_requires_distance_without_returning_before_release() {
+        let mut bad = trial(31, (192., 180.));
+        until(&mut bad, Phase::Live, 9);
+        assert!(bad.hp < HP);
+        let mut yes = trial(31, (192., 180.));
+        drive(&mut yes, 0, 0, false, false);
+        walk(&mut yes, (233., 180.));
+        until(&mut yes, Phase::Live, 9);
+        assert_eq!(yes.hp, HP);
+    }
+    #[test]
+    fn two_stones_require_switching_between_distinct_impacts() {
+        let mut bad = trial(32, (192., 180.));
+        drive(&mut bad, 0, 0, false, false);
+        walk(&mut bad, (151., 150.));
+        until(&mut bad, Phase::Live, 54);
+        assert!(bad.hp < HP);
+        let mut yes = trial(32, (192., 180.));
+        drive(&mut yes, 0, 0, false, false);
+        walk(&mut yes, (151., 150.));
+        until(&mut yes, Phase::Live, 8);
+        walk(&mut yes, (224., 136.));
+        until(&mut yes, Phase::Live, 54);
+        assert_eq!(yes.hp, HP);
+    }
+    #[test]
+    fn blue_seam_requires_actual_dash_crossing_not_normal_walking() {
+        for dash in [false, true] {
+            let mut r = trial(33, (192., 166.));
+            drive(&mut r, 0, 0, false, false);
+            if dash {
+                drive(&mut r, 1, 0, false, true);
+                for _ in 0..5 {
+                    drive(&mut r, 1, 0, false, false);
+                }
+            } else {
+                walk(&mut r, (218., 166.));
+            }
+            until(&mut r, Phase::Live, 9);
+            assert_eq!(r.hp == HP, dash);
+        }
     }
     #[test]
     fn genuine_ballistics_can_end_program_and_credit_once() {

@@ -161,6 +161,82 @@ pub(crate) fn cue(out: &mut [u8], s: Cue, cover: &[Rect], reduced: bool) {
                 ring(&mut c, s.point, 42., BRASS);
             }
         }
+        Orientation => {
+            ring(&mut c, s.pin, 10., SAFE);
+            let d = (s.pin.0 - s.point.0, s.pin.1 - s.point.1);
+            let near = (s.pin.0 - d.0 * 0.23, s.pin.1 - d.1 * 0.23);
+            dash(&mut c, near, s.pin, SAFE, cover);
+            c.rect(px(s.pin.0) - 6, px(s.pin.1) - 2, 12, 4, primary);
+        }
+        TwoFuses => {
+            for (i, p) in [s.pin, (227., 151.)].into_iter().enumerate() {
+                let active = i < usize::from(s.progress);
+                ring(&mut c, p, 13., if active { SAFE } else { primary });
+                for k in 0..=i {
+                    c.rect(
+                        px(p.0) - 6 + k as i32 * 7,
+                        px(p.1),
+                        5,
+                        8,
+                        if active { SAFE } else { primary },
+                    );
+                }
+            }
+        }
+        Dwell => {
+            ring(&mut c, s.pin, 15., if s.marked { SAFE } else { primary });
+            c.rect(px(s.pin.0) - 24, px(s.pin.1) + 13, 48, 5, INK);
+            c.rect(
+                px(s.pin.0) - 24,
+                px(s.pin.1) + 13,
+                48 * i32::from(s.progress.min(18)) / 18,
+                5,
+                SAFE,
+            );
+        }
+        Baffle => {
+            let hue = if s.marked { SAFE } else { primary };
+            ring(&mut c, s.pin, 8., hue);
+            c.rect(px(s.pin.0) - 12, px(s.pin.1) - 9, 24, 18, METAL);
+            c.rect(px(s.pin.0) - 6, px(s.pin.1) - 3, 12, 6, hue);
+        }
+        WeaponScan => {
+            let y = px(s.point.1) - 38;
+            let x = px(s.point.0);
+            c.rect(x - 13, y - 8, 26, 16, INK);
+            c.rect(x - 9, y - 5, 18, 4, primary);
+            c.rect(x - 5, y + 1, 4, 5, SAFE);
+        }
+        HaulTether => {
+            ring(&mut c, s.pin, 54., SAFE);
+            ring(&mut c, s.pin, 8., if s.marked { SAFE } else { primary });
+        }
+        SteppingStones => {
+            for (i, p) in [s.pin, (224., 136.)].into_iter().enumerate() {
+                let due = if s.phase == Phase::Tell || s.tick <= 7 {
+                    i == 0
+                } else {
+                    i == 1
+                };
+                ring(&mut c, p, 19., if due { SAFE } else { primary });
+                for n in 0..=i {
+                    c.rect(
+                        px(p.0) - 8 + n as i32 * 7,
+                        px(p.1),
+                        4,
+                        7,
+                        if due { SAFE } else { primary },
+                    );
+                }
+            }
+        }
+        BlueShift => {
+            let hue = if s.marked { SAFE } else { primary };
+            let (x, y) = s.pin;
+            for d in [-5., 5.] {
+                dash(&mut c, (x + d, y - 24.), (x + d, y + 24.), hue, &[]);
+            }
+        }
     }
 }
 fn shape(c: &mut Canvas, center: Point, points: &[(i32, i32)], hue: u32) {
@@ -171,7 +247,7 @@ fn shape(c: &mut Canvas, center: Point, points: &[(i32, i32)], hue: u32) {
     }
     c.poly(&projected[..points.len()], hue);
 }
-const BODIES: [&[(i32, i32)]; 12] = [
+const BODIES: [&[(i32, i32)]; 20] = [
     &[
         (-35, 3),
         (-22, -17),
@@ -295,9 +371,90 @@ const BODIES: [&[(i32, i32)]; 12] = [
         (-42, 14),
         (-41, -10),
     ],
+    &[
+        (-43, -3),
+        (-17, -31),
+        (18, -34),
+        (39, -6),
+        (25, 24),
+        (-22, 25),
+    ],
+    &[
+        (-31, -22),
+        (-18, -28),
+        (-10, -9),
+        (10, -9),
+        (17, -28),
+        (29, -22),
+        (35, 15),
+        (19, 27),
+        (-19, 27),
+        (-35, 14),
+    ],
+    &[
+        (-38, -13),
+        (-17, -34),
+        (19, -33),
+        (40, -14),
+        (36, 22),
+        (-36, 22),
+    ],
+    &[
+        (-42, -20),
+        (-18, -20),
+        (-14, -29),
+        (18, -27),
+        (22, -17),
+        (41, -12),
+        (26, 26),
+        (-27, 26),
+    ],
+    &[
+        (-23, -35),
+        (24, -35),
+        (24, -20),
+        (35, -15),
+        (25, 28),
+        (-25, 28),
+        (-35, -15),
+        (-23, -20),
+    ],
+    &[
+        (-48, -14),
+        (-25, -15),
+        (-18, -31),
+        (17, -31),
+        (26, -15),
+        (46, -3),
+        (36, 17),
+        (12, 26),
+        (-24, 22),
+    ],
+    &[
+        (-39, -17),
+        (-17, -17),
+        (-17, -33),
+        (14, -33),
+        (14, -15),
+        (39, -14),
+        (36, 22),
+        (-38, 22),
+    ],
+    &[
+        (-37, -31),
+        (-12, -27),
+        (-3, -8),
+        (3, -8),
+        (11, -27),
+        (39, -28),
+        (39, 25),
+        (17, 26),
+        (-17, 26),
+        (-37, 25),
+    ],
 ];
 pub(crate) fn actor(out: &mut [u8], key: u16, center: Point, phase: Phase, reduced: bool) {
-    if !hi_canvas::is_native(out) || !(14..26).contains(&key) {
+    if !hi_canvas::is_native(out) || !(14..34).contains(&key) {
         return;
     }
     let i = usize::from(key - 14);
@@ -315,7 +472,9 @@ pub(crate) fn actor(out: &mut [u8], key: u16, center: Point, phase: Phase, reduc
         Phase::Live => HOT,
         Phase::Rest => SAFE,
     };
-    let strip = [5, 14, 9, 12, 8, 17, 11, 7, 10, 16, 13, 18][i];
+    let strip = [
+        5, 14, 9, 12, 8, 17, 11, 7, 10, 16, 13, 18, 19, 20, 9, 7, 12, 10, 22, 14,
+    ][i];
     shape(
         &mut c,
         center,
@@ -394,7 +553,7 @@ pub(crate) fn page(out: &mut [u8], first: GuardianDesk, desk: Desk) {
 mod tests {
     use super::*;
     #[test]
-    fn twelve_authored_native_shapes_and_fixed_recovery() {
+    fn twenty_authored_native_shapes_and_fixed_recovery() {
         let mut silhouette = std::collections::HashSet::new();
         for p in PROGRAMS {
             let mut out = vec![0; hi_canvas::WIDTH * hi_canvas::HEIGHT * 4];
