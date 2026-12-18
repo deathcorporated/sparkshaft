@@ -109,6 +109,13 @@ impl Run {
             if dist2(e.x - before.0, e.y - before.1) < 0.2 {
                 e.lunge = 0;
             }
+            if self
+                .workshop_d
+                .lunge(&self.layout.cover, before, (e.x, e.y))
+            {
+                e.lunge = 0;
+                return;
+            }
             if dist2(e.x - p.0, e.y - p.1) < (r + 5.).powi(2)
                 && line_clear(&self.layout.cover, (e.x, e.y), p)
             {
@@ -118,9 +125,10 @@ impl Run {
         }
 
         if e.windup > 0 {
+            let locked = self.workshop_d_lamp_keeps_lock(n);
             let e = &mut self.enemies[n];
             e.windup -= 1;
-            if s.trick == 0 && e.windup == 10 && los {
+            if s.trick == 0 && e.windup == 10 && los && !locked {
                 e.attack_dir = if s.brain == 7 {
                     (p.0 - o.0, p.1 - o.1)
                 } else {
@@ -201,10 +209,16 @@ impl Run {
         };
         if (e.cooldown == 0 || support.is_some()) && d <= s.range && los {
             e.windup = support.unwrap_or(s.windup);
-            e.attack_dir = if s.brain == 7 {
-                (p.0 - o.0, p.1 - o.1)
+            let decoy = if matches!(s.brain, 1 | 3 | 5 | 6 | 7 | 8) {
+                self.workshop_d.decoy(&self.layout.cover, o, p, n, s.range)
             } else {
-                aim
+                None
+            };
+            let focus = decoy.unwrap_or(p);
+            e.attack_dir = if s.brain == 7 {
+                (focus.0 - o.0, focus.1 - o.1)
+            } else {
+                unit(focus.0 - o.0, focus.1 - o.1)
             };
             if support.is_some() {
                 self.effect(o.0, o.1, r + 4., 13, 2);

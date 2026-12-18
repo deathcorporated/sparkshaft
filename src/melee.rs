@@ -1042,6 +1042,7 @@ impl Run {
                 continue;
             }
             s.hit |= 1 << n;
+            self.workshop_d_melee(n);
             self.wave_a_signal(super::supercraft_wave_a::Signal::MeleeLanded { target: n });
             let e = &mut self.enemies[n];
             let old_pos = (e.x, e.y);

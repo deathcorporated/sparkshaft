@@ -86,6 +86,9 @@ fn strike(r: &mut Run, s: &Swing, n: usize, power: i16, event: Option<EventKind>
     let hp = r.enemies[n].hp;
     r.damage(n, power);
     let connected = r.enemies[n].hp < hp;
+    if connected {
+        r.workshop_d_melee(n);
+    }
     if connected
         && r.enemies[n].hp > 0
         && let Some(stamp) = s.pair

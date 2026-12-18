@@ -28,6 +28,8 @@ pub mod supercraft_wave_a;
 
 #[path = "masterwork_c.rs"]
 pub mod masterwork_c;
+#[path = "masterwork_d.rs"]
+pub mod masterwork_d;
 #[path = "supercraft_wave_b.rs"]
 pub mod supercraft_wave_b;
 
@@ -228,6 +230,7 @@ pub enum CaseReward {
 
 pub struct Run {
     pub workshop_c: masterwork_c::Field,
+    pub workshop_d: masterwork_d::State,
     pub wave_b: supercraft_wave_b::Combat,
     wave_b_hit_serial: u64,
     pub wave_a: supercraft_wave_a::WaveCombat,
@@ -379,6 +382,7 @@ impl Run {
             ranged_h: Default::default(),
             contour: Default::default(),
             workshop_c: Default::default(),
+            workshop_d: Default::default(),
             wave_b: Default::default(),
             wave_b_hit_serial: 0,
             wave_a: Default::default(),
@@ -584,6 +588,7 @@ impl Run {
         self.aim_manual = self.aim;
         self.wave_a_enter();
         self.wave_b_enter();
+        self.workshop_d_enter();
         self.workshop_c_enter();
         self.extra_guardians = Default::default();
         self.melee = Default::default();
@@ -1652,6 +1657,7 @@ impl Run {
                     .min(STAMINA);
         }
         self.workshop_c_input(i, movement, pointing);
+        self.workshop_d_step(i);
         let haste = if self.magic.haste > 0 { 0.62 } else { 0. };
         let (direction, speed) = if self.dodge > 0 {
             self.wave_c_dash_motion(4.65)
@@ -1995,7 +2001,10 @@ impl Run {
                 }
             }
         }
-        if !echo && self.wave_b.active().is_some() {
+        if !echo
+            && (self.wave_b.active().is_some()
+                || self.workshop_d.selected() == Some(masterwork_d::Id::Delay))
+        {
             let slot = self
                 .fusion
                 .slots
@@ -2234,6 +2243,7 @@ impl Run {
             let r = e.radius();
             let los = line_clear(&self.layout.cover, (e.x, e.y), near);
             if e.lunge > 0 {
+                let before = (e.x, e.y);
                 e.lunge -= 1;
                 move_body(
                     &self.layout.cover,
@@ -2243,6 +2253,14 @@ impl Run {
                     e.attack_dir.1 * 3.25,
                     r,
                 );
+                if e.kind == 2
+                    && self
+                        .workshop_d
+                        .lunge(&self.layout.cover, before, (e.x, e.y))
+                {
+                    e.lunge = 0;
+                    continue;
+                }
                 hurt |= dist2(near.0 - e.x, near.1 - e.y) <= 14. * 14.
                     && line_clear(&self.layout.cover, (e.x, e.y), near);
                 continue;
@@ -2315,7 +2333,14 @@ impl Run {
             let aim = unit(dx, dy);
             if e.cooldown == 0 && los && d2 <= range * range {
                 e.windup = windup;
-                e.attack_dir = aim;
+                let origin = (e.x, e.y);
+                let decoy = if e.kind == 1 {
+                    self.workshop_d
+                        .decoy(&self.layout.cover, origin, near, n, range)
+                } else {
+                    None
+                };
+                e.attack_dir = decoy.map_or(aim, |p| unit(p.0 - origin.0, p.1 - origin.1));
                 continue;
             }
             if !los || d2 > range * range {
@@ -2488,7 +2513,7 @@ impl Run {
             self.workshop_c_projectile(&mut p);
             let px = p.x + p.vx;
             let py = p.y + p.vy;
-            if self.wave_b_projectile(&p, (px, py)) {
+            if self.wave_b_projectile(&p, (px, py)) || self.workshop_d_capture(&p, (px, py)) {
                 continue;
             }
             if self.wave_d_shadow_waits(&p, (px, py)) {
@@ -2698,6 +2723,9 @@ impl Run {
                 self.wave_a_signal(supercraft_wave_a::Signal::PiercedMark { target: n });
             }
             self.wave_a_signal(supercraft_wave_a::Signal::RangedLanded { target: n });
+        }
+        if landed && witness.is_some() {
+            self.workshop_d_ranged(n);
         }
         if landed && let Some(witness) = witness {
             let bonus = self.wave_b_take_boost(witness);
