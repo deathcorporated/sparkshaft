@@ -404,7 +404,7 @@ pub fn battle_portal(
     for u in [-6, -1, 4] {
         rect(out, x + u, y - 14, 2, 5, 0x9fe4df);
     }
-    let action = format!("{key}: ПОДОЙТИ К ФОРПОСТУ");
+    let action = format!("{key}: ОСМОТРЕТЬ СЮЖЕТНЫЙ ЛЮК");
     card(
         out,
         113,
@@ -422,24 +422,32 @@ pub fn battle_offer(out: &mut [u8], case: sparkshaft::story_expeditions::Case) {
     let body: &[&str] = match (case.episode, case.recipient) {
         (Episode::Echo, Recipient::Sonya) => &[
             "СОНЯ ПОВЕСИЛА СИНЮЮ МЕТКУ У ЛОЖНОЙ ЛИНИИ.",
-            "ВНУТРИ ТРИ СТАРЫХ АВТОМАТА. ОТТЕСНИ ИХ.",
+            "ВНУТРИ ТРИ СТАРЫХ АВТОМАТА. УБЕРИ ДОЗОР.",
             "ПОСЛЕ БОЯ ПРОВЕРЬ ПРОВОД В ПОДСВЕТКЕ.",
             "ENTER: ВОЙТИ    ESC: НЕ СЕЙЧАС",
         ],
         (Episode::Echo, Recipient::Foma) => &[
             "ФОМА ОСТАВИЛ ЗАПИСКУ НА ЛОЖНОЙ ЛИНИИ.",
-            "ВНУТРИ ТРИ СТАРЫХ АВТОМАТА. ОТТЕСНИ ИХ.",
+            "ВНУТРИ ТРИ СТАРЫХ АВТОМАТА. УБЕРИ ДОЗОР.",
             "ПОСЛЕ БОЯ ПРОВЕРЬ ПРОВОД В ПОДСВЕТКЕ.",
             "ENTER: ВОЙТИ    ESC: НЕ СЕЙЧАС",
         ],
         (Episode::Outpost, _) => &[
             "ОБРАТЧИК СТОИТ У ВОРОТ.",
             "ПОКА КАБЕЛЬ ПОД ТОКОМ, ЕГО ЩИТ НЕ ПАДАЕТ.",
-            "ШАГНИ НА ГОЛУБУЮ ПЛИТУ И ВСТУПИ В БОЙ.",
+            "ПЛИТА С ЧЕТЫРЬМЯ ПОЛОСАМИ СНИМАЕТ ЩИТ.",
             "ENTER: ВОЙТИ    ESC: НЕ СЕЙЧАС",
         ],
     };
     card(out, 105, case.title(), body);
+}
+
+fn shield_hint(case: sparkshaft::story_expeditions::Case) -> &'static str {
+    if case.scene_spot().0 > sparkshaft::story_expeditions::PORTAL.0 {
+        "ЩИТ ВКЛЮЧЁН. ПЛИТА С 4 ПОЛОСАМИ СПРАВА."
+    } else {
+        "ЩИТ ВКЛЮЧЁН. ПЛИТА С 4 ПОЛОСАМИ СЛЕВА."
+    }
 }
 
 pub fn battle(
@@ -533,24 +541,24 @@ pub fn battle(
             (Episode::Echo, Phase::Won) if fight.case.witness == Witness::Print => &[
                 "[ЗА ЖЕТОНОМ: МЕДНЫЙ МОСТИК МЕЖДУ ЖИЛАМИ.]",
                 "НЕ ЧЕЛОВЕК ОТВЕЧАЛ. МОСТИК ПОВТОРЯЛ СИГНАЛ.",
-                "ENTER: ВЕРНУТЬСЯ К СМЕНЕ",
+                "ENTER / ESC: ВЕРНУТЬСЯ К СМЕНЕ",
             ],
             (Episode::Echo, Phase::Won) => &[
                 "[ЛАМПА ГАСНЕТ, КОГДА ТЫ СНИМАЕШЬ ПЕРЕМЫЧКУ.]",
                 "ОТВЕТ ПОСЫЛАЛ ЗАМКНУТЫЙ ОБХОД, НЕ ДЕЖУРНЫЙ.",
-                "ENTER: ВЕРНУТЬСЯ К СМЕНЕ",
+                "ENTER / ESC: ВЕРНУТЬСЯ К СМЕНЕ",
             ],
-            (Episode::Outpost, Phase::Shielded) => &["ЩИТ ДЕРЖИТСЯ. ШАГНИ НА ГОЛУБУЮ ПЛИТУ."],
+            (Episode::Outpost, Phase::Shielded) => &[shield_hint(fight.case)],
             (Episode::Outpost, Phase::Grounded) => &[ground.as_str()],
             (Episode::Outpost, Phase::Won) if fight.case.recipient == Recipient::Sonya => &[
                 "СОНЯ СТАВИТ НА КАРТЕ ЗНАК: ПРОХОД СВОБОДЕН.",
                 "ИМЯ ДЕЖУРНОГО ВОЗВРАЩЕНО В НАРЯД.",
-                "ENTER: ВЕРНУТЬСЯ К СМЕНЕ",
+                "ENTER / ESC: ВЕРНУТЬСЯ К СМЕНЕ",
             ],
             (Episode::Outpost, Phase::Won) => &[
                 "ФОМА ПРИНОСИТ ДЕЖУРНОМУ ЗАПАСНУЮ ЛАМПУ.",
                 "ПОСТ СНОВА ОТВЕЧАЕТ СВОИМ ГОЛОСОМ.",
-                "ENTER: ВЕРНУТЬСЯ К СМЕНЕ",
+                "ENTER / ESC: ВЕРНУТЬСЯ К СМЕНЕ",
             ],
             _ => &[],
         }
@@ -566,5 +574,23 @@ pub fn battle(
         rect(out, left, 46, w, 11, 0x202b36);
         font::seam(out, left, 46, w, 11, BRASS, 0x59381f);
         font::label(out, text, left + 9, 48, 1, PAPER);
+    }
+}
+
+#[cfg(test)]
+mod route_cues_tests {
+    use super::*;
+    use sparkshaft::story_expeditions::{Case, Episode};
+
+    #[test]
+    fn shield_text_uses_actual_recipients_side_and_noncolor_cue() {
+        for (recipient, expected_right) in [(Recipient::Foma, false), (Recipient::Sonya, true)] {
+            let case = Case { recipient, episode: Episode::Outpost, witness: Witness::Lamp };
+            let cue = shield_hint(case);
+            assert_eq!(case.scene_spot().0 > 192, expected_right);
+            assert!(cue.contains(if expected_right { "СПРАВА" } else { "СЛЕВА" }));
+            assert!(cue.contains("4 ПОЛОСАМИ"));
+            assert!(cue.chars().count() * 6 + 18 <= 318);
+        }
     }
 }
