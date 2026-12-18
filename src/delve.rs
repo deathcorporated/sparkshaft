@@ -36,6 +36,8 @@ pub mod masterwork_e;
 pub mod masterwork_f;
 #[path = "masterwork_g.rs"]
 pub mod masterwork_g;
+#[path = "masterwork_h.rs"]
+pub mod masterwork_h;
 #[path = "supercraft_wave_b.rs"]
 pub mod supercraft_wave_b;
 
@@ -245,6 +247,7 @@ pub struct Run {
     pub workshop_e: masterwork_e::State,
     pub workshop_f: masterwork_f::State,
     pub workshop_g: masterwork_g::State,
+    pub workshop_h: masterwork_h::State,
     pub wave_b: supercraft_wave_b::Combat,
     wave_b_hit_serial: u64,
     pub wave_a: supercraft_wave_a::WaveCombat,
@@ -410,6 +413,7 @@ impl Run {
             workshop_e: Default::default(),
             workshop_f: Default::default(),
             workshop_g: Default::default(),
+            workshop_h: Default::default(),
             wave_b: Default::default(),
             wave_b_hit_serial: 0,
             wave_a: Default::default(),
@@ -620,6 +624,7 @@ impl Run {
         self.workshop_e_enter();
         self.workshop_f_enter();
         self.workshop_g_enter();
+        self.workshop_h_enter();
         self.workshop_c_enter();
         self.extra_guardians = Default::default();
         self.melee = Default::default();
@@ -1510,10 +1515,8 @@ impl Run {
             return None;
         }
         let d = dist2(e.x - self.px, e.y - self.py);
-        (d > 0.01
-            && d <= reach * reach
-            && line_clear(&self.layout.cover, (self.px, self.py), (e.x, e.y)))
-        .then_some(d)
+        (d > 0.01 && d <= reach * reach && self.workshop_h_visible((self.px, self.py), (e.x, e.y)))
+            .then_some(d)
     }
 
     pub fn display_aim_target(&self) -> Option<usize> {
@@ -1556,7 +1559,8 @@ impl Run {
 
     fn fight(&mut self, i: Input) {
         let used_fixture_tool = self.workshop_f_interact(i);
-        if i.forge && !used_fixture_tool {
+        let used_h = self.workshop_h_step(i);
+        if i.forge && !used_fixture_tool && !used_h {
             self.toggle_vent();
         }
         self.pair_tick();
@@ -1938,7 +1942,9 @@ impl Run {
         let trip_positions = self.wave_c_crossing_snapshot();
         let photo_positions = self.wave_d_before_motion();
         self.wave_i_think_before();
+        let h_before = self.workshop_h_watch();
         self.think();
+        self.workshop_h_after_enemy(&h_before);
         self.gravity_step();
         self.wave_i_think_after();
         self.wave_c_crosses(trip_positions);
@@ -2078,7 +2084,8 @@ impl Run {
                 || matches!(
                     self.workshop_g.selected(),
                     Some(masterwork_g::Id::Chute | masterwork_g::Id::Counter)
-                ))
+                )
+                || self.workshop_h.selected() == Some(masterwork_h::Id::Skid))
             && let Some(shot) = self
                 .shots
                 .get_mut(start..)
@@ -2332,6 +2339,7 @@ impl Run {
             let d2 = dist2(dx, dy);
             let r = e.radius();
             let los = line_clear(&self.layout.cover, (e.x, e.y), near);
+            let visible = los && !self.workshop_h.occludes((e.x, e.y), near);
             if e.lunge > 0 {
                 let before = (e.x, e.y);
                 e.lunge -= 1;
@@ -2421,7 +2429,7 @@ impl Run {
                 _ => (151., 0.68, 34),
             };
             let aim = unit(dx, dy);
-            if e.cooldown == 0 && los && d2 <= range * range {
+            if e.cooldown == 0 && visible && d2 <= range * range {
                 e.windup = windup;
                 let origin = (e.x, e.y);
                 let decoy = if e.kind == 1 {
@@ -2433,7 +2441,7 @@ impl Run {
                 e.attack_dir = decoy.map_or(aim, |p| unit(p.0 - origin.0, p.1 - origin.1));
                 continue;
             }
-            if !los || d2 > range * range {
+            if !visible || d2 > range * range {
                 let first = steer(&self.layout.cover, (e.x, e.y), near, r);
                 move_body(
                     &self.layout.cover,
@@ -2641,6 +2649,7 @@ impl Run {
             let corner = (!p.ghost || p.bounce > 0) && inside(px, py) && !cx && !cy;
             if wall_x || wall_y || cx || cy || corner {
                 if !p.hostile && !wall_x && !wall_y && (cx || cy || corner) {
+                    self.workshop_h_wall(&p, (px, py));
                     if let Some(keep) = ranged_wave_c::glance(&mut p, cx, cy, corner) {
                         if keep {
                             self.effect(p.x, p.y, 5., 9, 0);

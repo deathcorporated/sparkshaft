@@ -84,6 +84,7 @@ impl Run {
         let aim = unit(p.0 - o.0, p.1 - o.1);
         let d = dist2(p.0 - o.0, p.1 - o.1).sqrt();
         let los = line_clear(&self.layout.cover, o, p);
+        let visible = los && !self.workshop_h.occludes(o, p);
         let r = e.radius();
         let tier = if self.is_campaign() {
             self.layout.zone.min(3) as u8
@@ -195,7 +196,7 @@ impl Run {
             return;
         }
 
-        let support = if los && d <= s.range && (5..=15).contains(&e.cooldown) {
+        let support = if visible && d <= s.range && (5..=15).contains(&e.cooldown) {
             self.formation_tell(n, s, p)
         } else {
             None
@@ -207,7 +208,7 @@ impl Run {
         } else {
             -1.
         };
-        if (e.cooldown == 0 || support.is_some()) && d <= s.range && los {
+        if (e.cooldown == 0 || support.is_some()) && d <= s.range && visible {
             e.windup = support.unwrap_or(s.windup);
             let decoy = if matches!(s.brain, 1 | 3 | 5 | 6 | 7 | 8) {
                 self.workshop_d.decoy(&self.layout.cover, o, p, n, s.range)
@@ -227,7 +228,7 @@ impl Run {
         }
         let side = rotate(aim, std::f32::consts::FRAC_PI_2 * sign);
         let approach = steer(&self.layout.cover, o, p, r);
-        let direction = if !los || d > s.range + 12. {
+        let direction = if !visible || d > s.range + 12. {
             approach
         } else {
             // Each brain reacts independently to spacing; all steering falls

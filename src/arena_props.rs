@@ -194,7 +194,11 @@ impl Run {
 
     pub(super) fn props_tick(&mut self) {
         let mut releases = Vec::new();
+        let brake = self.workshop_h_brake();
         for (index, prop) in self.props.iter_mut().enumerate() {
+            if brake == Some(index) {
+                continue;
+            }
             if prop.fuse > 0 && !prop.spent {
                 prop.fuse -= 1;
                 if prop.fuse == 0 {
