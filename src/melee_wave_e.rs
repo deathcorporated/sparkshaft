@@ -147,11 +147,12 @@ fn wound(r: &mut Run, s: &Swing, n: usize, damage: i16, event: EventKind) -> boo
     let before = r.enemies[n].hp;
     r.damage(n, damage);
     let success = r.enemies[n].hp < before;
-    if success
-        && r.enemies[n].hp > 0
-        && let Some(stamp) = s.pair
-    {
-        r.pair_event(stamp, event, Some(n));
+    if success && r.enemies[n].hp > 0 {
+        r.workshop_d_melee(n);
+        r.workshop_e_melee(n);
+        if let Some(stamp) = s.pair {
+            r.pair_event(stamp, event, Some(n));
+        }
     }
     success
 }

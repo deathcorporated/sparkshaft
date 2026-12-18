@@ -156,7 +156,10 @@ pub(super) fn active(r: &mut Run, s: &mut Swing, t: u8) -> bool {
             })
             .map(|(i, _)| i)
         {
-            hit(r, s.pair, i, 1, EventKind::LinkHit);
+            if hit(r, s.pair, i, 1, EventKind::LinkHit) && r.enemies[i].hp > 0 {
+                r.workshop_d_melee(i);
+                r.workshop_e_melee(i);
+            }
         }
     }
     r.melee.fixture = Some(f);
