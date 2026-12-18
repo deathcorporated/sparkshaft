@@ -35,6 +35,7 @@ pub struct Keys {
     pub magic: bool,
     pub magic_page: i8,
     pub magic_clear: bool,
+    pub magic_scrap: bool,
 }
 
 pub struct Town {
@@ -139,6 +140,37 @@ pub enum TownSlot {
 }
 
 impl Town {
+    /// Only bindings owned by the current pane can become edit actions.
+    /// The return value suppresses the old digit shortcut when this key was
+    /// explicitly rebound to an active editing or navigation action.
+    pub(super) fn modal_keys(&self, pulse: &mut Keys, pressed: &crate::controls::Actions) -> bool {
+        use crate::controls::Action as Bind;
+        let hit = |action| pressed.hit(action);
+        let menu_nav = [Bind::MenuLeft, Bind::MenuRight, Bind::MenuUp, Bind::MenuDown]
+            .into_iter().any(hit);
+        if self.magic_menu {
+            let tab = hit(Bind::TownMagicTab);
+            let clear = hit(Bind::TownMagicClear);
+            let scrap = hit(Bind::TownMagicScrap);
+            pulse.artifact_tab |= tab;
+            pulse.magic_clear |= clear;
+            pulse.magic_scrap |= scrap;
+            menu_nav || tab || clear || scrap
+        } else if self.artifact_menu {
+            let tab = hit(Bind::ArtifactTab);
+            let remove = hit(Bind::ArtifactRemove);
+            let upgrade = hit(Bind::ArtifactUpgrade);
+            pulse.artifact_tab |= tab;
+            pulse.artifact_remove |= remove;
+            pulse.artifact_upgrade |= upgrade;
+            menu_nav || tab || remove || upgrade
+        } else {
+            let open = hit(Bind::TownMagic);
+            pulse.magic |= open;
+            open
+        }
+    }
+
     pub fn grid_hit(&self, x: i32, y: i32) -> Option<TownSlot> {
         if self.magic_menu && self.hero.school.is_some() {
             SPELL_STORE
@@ -365,11 +397,15 @@ impl Town {
                 self.activate_slot();
                 return;
             }
-            if k.magic_clear && i >= 10 {
-                self.hero.clear_slot(i - 10);
+            if k.magic_clear {
+                self.magic_pending = None;
+                self.message = None;
+                if i >= 10 {
+                    self.hero.clear_slot(i - 10);
+                }
                 return;
             }
-            if !k.artifact_remove {
+            if !k.magic_scrap {
                 return;
             }
             if (if i < 10 {
@@ -402,9 +438,11 @@ impl Town {
         let id = self.hero.school.unwrap() as u16 * 30 + self.magic_selected as u16;
         if k.magic_clear {
             self.hero.clear_slot(self.magic_slot);
+            self.magic_pending = None;
             self.message = Some("БОЕВОЙ СЛОТ СВОБОДЕН");
+            return;
         }
-        if k.artifact_remove {
+        if k.magic_scrap && !k.enter {
             if self.magic_pending == Some(id) {
                 let scrapped = self.hero.scrap(id);
                 self.message = Some(if scrapped {
@@ -415,7 +453,7 @@ impl Town {
                 self.magic_pending = None;
             } else {
                 self.magic_pending = Some(id);
-                self.message = Some("РАЗБОР НЕОБРАТИМ. НАЖМИ X ЕЩЁ РАЗ.");
+                self.message = Some("РАЗБОР НЕОБРАТИМ. НАЖМИ ЕЩЁ РАЗ.");
             }
         }
         if k.enter {
@@ -435,7 +473,7 @@ impl Town {
                 && !self.hero.is_scrapped(id)
                 && sparkshaft::magic_catalog::spell(id).is_some_and(|s| s.tier <= self.hero.tier())
             {
-                "ГРИМУАР ПОЛОН. X РАЗОБРАТЬ ЗА XP."
+                "ГРИМУАР ПОЛОН. МОЖНО РАЗОБРАТЬ ЗА XP."
             } else {
                 "УРОВЕНЬ ЗАКРЫТ ИЛИ ЗАКЛИНАНИЕ РАЗОБРАНО"
             });

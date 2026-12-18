@@ -1166,7 +1166,10 @@ fn master_store(c: &mut Canvas<'_>, h: &Town) {
     );
 }
 
-fn artifact_bag(c: &mut Canvas<'_>, h: &Town) {
+fn artifact_bag(c: &mut Canvas<'_>, h: &Town, controls: Option<&crate::controls::Controls>) {
+    use crate::controls::{Action, quick_key};
+    let upgrade = quick_key(controls, Action::ArtifactUpgrade);
+    let tab = quick_key(controls, Action::ArtifactTab);
     use crate::ui_icons::Icon;
     use sparkshaft::artifacts::ARTIFACTS;
 
@@ -1304,10 +1307,10 @@ fn artifact_bag(c: &mut Canvas<'_>, h: &Town) {
         );
         let next = if !can {
             let (depth, contracts) = h.artifacts.requirement(selected).unwrap_or_default();
-            format!("U: {} Ж / РУБЕЖ {} ИЛИ ДЕЛА {}", price, depth, contracts)
+            format!("{upgrade}: {} Ж / РУБЕЖ {} ИЛИ ДЕЛА {}", price, depth, contracts)
         } else {
             format!(
-                "U УЛУЧШИТЬ: {} ЖЕТОНОВ / У ТЕБЯ {}",
+                "{upgrade} УЛУЧШИТЬ: {} ЖЕТОНОВ / У ТЕБЯ {}",
                 price, h.profile.tokens
             )
         };
@@ -1326,7 +1329,7 @@ fn artifact_bag(c: &mut Canvas<'_>, h: &Town) {
         c.t("УНИКАЛЬНЫЙ ЭФФЕКТ АКТИВЕН, ЕСЛИ НАДЕТ", 28, 180, 1, GOLD);
     }
     c.t(
-        "СТРЕЛКИ ЯЧЕЙКА / ENTER ПЕРЕНОС / U РАНГ / ESC НАЗАД",
+        &format!("{tab} ГРУППА / ENTER ПЕРЕНОС / {upgrade} РАНГ / ESC НАЗАД"),
         28,
         192,
         1,
@@ -1455,7 +1458,7 @@ pub(super) fn paint_bound(out: &mut [u8], h: &Town, controls: Option<&crate::con
         return;
     }
     if h.magic_menu {
-        crate::grimoire_paint::paint(out, h);
+        crate::grimoire_paint::paint_bound(out, h, controls);
         return;
     }
     let mut c = Canvas(out);
@@ -1463,7 +1466,7 @@ pub(super) fn paint_bound(out: &mut [u8], h: &Town, controls: Option<&crate::con
     if h.academy_menu {
         academy_board(&mut c, h);
     } else if h.artifact_menu {
-        artifact_bag(&mut c, h);
+        artifact_bag(&mut c, h, controls);
     } else if h.trial_menu {
         trials(&mut c, h);
     } else if h.master_shop {

@@ -89,7 +89,7 @@ const SCHOOL_HINTS: [&str; 5] = [
     "Волны, ярость и натиск.",
     "Уклонение и хитрые рывки.",
 ];
-const KEYS: [&str; 5] = ["Q", "E", "1", "2", "3"];
+use crate::controls::{Action as Bind, Controls, quick_key, SPELL_ACTIONS};
 
 fn book(c: &mut Canvas<'_>, h: &Town, title: &str, tone: C) {
     c.dim();
@@ -201,7 +201,12 @@ fn schools(c: &mut Canvas<'_>, h: &Town) {
     );
 }
 
-fn grimoire(c: &mut Canvas<'_>, h: &Town, school: usize) {
+fn grimoire(c: &mut Canvas<'_>, h: &Town, school: usize, controls: Option<&Controls>) {
+    let key = |action| quick_key(controls, action);
+    let combat_keys = SPELL_ACTIONS.map(key).join(" ");
+    let tab = key(Bind::TownMagicTab);
+    let clear = key(Bind::TownMagicClear);
+    let scrap = key(Bind::TownMagicScrap);
     let school = school.min(SCHOOL_TONES.len() - 1);
     let tone = SCHOOL_TONES[school];
     let level = h.hero.level();
@@ -211,7 +216,7 @@ fn grimoire(c: &mut Canvas<'_>, h: &Town, school: usize) {
     book(c, h, SCHOOLS[school], tone);
     c.r(16, 10, 352, 11, DARK);
     c.fit(
-        "В БОЮ: Q E 1 2 3 / СТРЕЛКИ: ПРИЦЕЛ / O: НАСТРОЙКИ",
+        &format!("В БОЮ: {combat_keys} / {} НАСТРОЙКИ", key(Bind::Settings)),
         22,
         12,
         56,
@@ -390,34 +395,34 @@ fn grimoire(c: &mut Canvas<'_>, h: &Town, school: usize) {
                 false,
             );
         }
-        c.t(
-            KEYS[slot],
-            r.x + 15,
-            181,
-            1,
-            if focus { GOLD } else { PAPER },
-        );
+        let shown = key(SPELL_ACTIONS[slot]);
+        c.t(shown, r.x + 15, 181, 1, if focus { GOLD } else { PAPER });
         if let Some(s) = cell.and_then(spell) {
-            c.fit(s.name, r.x + 23, 181, 7, if focus { PAPER } else { MUTE });
+            let extra = shown.chars().count().saturating_sub(1);
+            c.fit(s.name, r.x + 23 + (6 * extra) as i32, 181, 7 - extra,
+                if focus { PAPER } else { MUTE });
         }
     }
+    let footer = if h.magic_focus.is_some() {
+        format!("{tab} КНИГА / ENTER ПЕРЕНОС / {scrap} РАЗБОР / {clear} СНЯТЬ")
+    } else {
+        format!("{tab} СУМКА / ENTER УЧИТЬ / {scrap} ДВАЖДЫ РАЗБОР / {clear} СНЯТЬ")
+    };
     c.fit(
-        if h.magic_focus.is_some() {
-            "TAB КНИГА / СТРЕЛКИ ЯЧЕЙКА / ENTER ПЕРЕНОС / X РАЗБОР"
-        } else {
-            "TAB СУМКА / ENTER ИЗУЧИТЬ / X ДВАЖДЫ РАЗОБРАТЬ / C СНЯТЬ"
-        },
+        &footer,
         25,
         193,
         56,
         PAPER,
     );
-    let status = if let Some(msg) = h.message {
+    let status = if h.magic_pending.is_some() {
+        format!("НЕОБРАТИМО. ДЛЯ РАЗБОРА НАЖМИ {scrap} ЕЩЁ РАЗ.")
+    } else if let Some(msg) = h.message {
         msg.to_owned()
     } else if let Some(task) = h.hero.task_needed() {
         format!("РУБЕЖ {}: {}", (level / 5 + 1) * 5, task)
     } else {
-        "ESC НАЗАД / Q E 1 2 3 В БОЮ".into()
+        format!("ESC НАЗАД / {combat_keys} В БОЮ")
     };
     c.fit(
         &status,
@@ -429,6 +434,10 @@ fn grimoire(c: &mut Canvas<'_>, h: &Town, school: usize) {
 }
 
 pub fn paint(out: &mut [u8], h: &Town) {
+    paint_bound(out, h, None);
+}
+
+pub fn paint_bound(out: &mut [u8], h: &Town, controls: Option<&Controls>) {
     if out.len() < (W * H * 4) as usize {
         return;
     }
@@ -436,7 +445,7 @@ pub fn paint(out: &mut [u8], h: &Town) {
     if h.hero.level() < 5 {
         progress(&mut c, h);
     } else if let Some(school) = h.hero.school {
-        grimoire(&mut c, h, school as usize);
+        grimoire(&mut c, h, school as usize, controls);
     } else {
         schools(&mut c, h);
     }

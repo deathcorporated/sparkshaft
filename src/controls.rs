@@ -152,6 +152,7 @@ actions! {
     PairConsole, PairSetup, Press, "pair-console", "Стенд парных механизмов", KeyP, None;
     RackSlot, Rack, Press, "rack-slot", "Стойка: поменять слот", Tab, None;
     TownTraining, Town, Press, "town-training", "Учебная площадка", KeyT, None;
+    TownMagicScrap, Grimoire, Press, "town-magic-scrap", "Разобрать заклинание", KeyX, None;
 }
 
 macro_rules! key_tokens {
@@ -387,7 +388,7 @@ impl Controls {
         })
     }
     pub fn encode(&self) -> String {
-        self.encode_rows("controls-v3", Action::ALL)
+        self.encode_rows("controls-v4", Action::ALL)
     }
     fn encode_rows(&self, version: &str, actions: &[Action]) -> String {
         let mut out = String::from(version);
@@ -405,7 +406,7 @@ impl Controls {
         }
         out
     }
-    /// Exact released v1 (.13) and v2 (.14) preserve all existing assignments.
+    /// Released v1–v3 preserve all existing assignments.
     /// Missing actions choose a free default in order without changing earlier
     /// assignments. Loading never writes the options file.
     pub fn decode(raw: &str) -> Option<Self> {
@@ -416,10 +417,12 @@ impl Controls {
         let version = rows.next()?;
         let v1 = &Action::ALL[..=Action::StartEndless as usize];
         let v2 = &Action::ALL[..=Action::RackSlot as usize];
+        let v3 = &Action::ALL[..=Action::TownTraining as usize];
         let expected = match version {
             "controls-v1" => v1,
             "controls-v2" => v2,
-            "controls-v3" => Action::ALL,
+            "controls-v3" => v3,
+            "controls-v4" => Action::ALL,
             _ => return None,
         };
         let mut result = Self::default();
@@ -449,13 +452,37 @@ impl Controls {
                 result.fit_missing(new_action, v2)?;
             }
         }
-        if version != "controls-v3" {
-            result.fit_missing(Action::TownTraining, Action::ALL)?;
+        if matches!(version, "controls-v1" | "controls-v2") {
+            result.fit_missing(Action::TownTraining, v3)?;
+        }
+        if version != "controls-v4" {
+            result.migrate_spell_scrap()?;
         }
         Action::ALL
             .iter()
             .all(|&a| result.conflict(a).is_none())
             .then_some(result)
+    }
+
+    fn migrate_spell_scrap(&mut self) -> Option<()> {
+        let action = Action::TownMagicScrap;
+        let previous = self.binding(Action::ArtifactRemove);
+        // The old build reused ArtifactRemove in the grimoire without checking
+        // that context. First keep whichever inherited keys are still legal.
+        // Only the new row may change; /load never rewrites the original file.
+        let fallback = action.default_binding().primary;
+        let candidates = [Some(previous.primary), previous.secondary, Some(fallback)];
+        for key in candidates.into_iter().flatten() {
+            if self.set(action, Some(key), None).is_ok() {
+                if key == previous.primary
+                    && let Some(alt) = previous.secondary
+                {
+                    let _ = self.set(action, Some(key), Some(alt));
+                }
+                return Some(());
+            }
+        }
+        self.fit_missing(action, Action::ALL)
     }
 
     fn fit_missing(&mut self, action: Action, active: &[Action]) -> Option<()> {
@@ -602,7 +629,7 @@ mod tests {
         let raw = controls.encode();
         assert_eq!(Controls::load(&dir).unwrap().encode(), raw);
         for bad in [
-            raw.replace("controls-v3", "controls-v9"),
+            raw.replace("controls-v4", "controls-v9"),
             raw.replace("fire:Z,X", "fire:A,X"),
             raw.replace("fire:Z,X", "fire:Escape"),
             raw.replace("fire:Z,X\n", ""),
@@ -642,7 +669,7 @@ mod v1_compatibility {
             assert_eq!(migrated.binding(action), settings.binding(action));
         }
         assert_ne!(migrated.binding(Action::TownTraining).primary, KeyT);
-        assert!(migrated.encode().starts_with("controls-v3\n"));
+        assert!(migrated.encode().starts_with("controls-v4\n"));
         assert!(Controls::decode(&migrated.encode()).is_some());
         assert!(Controls::decode(&old.replace("rack-slot:V,Tab\n", "")).is_none());
     }
@@ -663,5 +690,53 @@ mod v1_compatibility {
         assert!(Controls::decode(&read.encode()).is_some());
         let bad = old.replace("fire:Z,X", "fire:A,X");
         assert!(Controls::decode(&bad).is_none());
+    }
+}
+
+#[cfg(test)]
+mod spell_scrap_compatibility {
+    use super::*;
+
+    #[test]
+    fn v3_dangerous_collision_is_split_without_rewriting_other_keys_or_disk() {
+        use KeyCode::*;
+        let mut old = Controls::default();
+        old.set(Action::ArtifactRemove, Some(KeyC), None).unwrap();
+        old.set(Action::TownMagicTab, Some(F12), None).unwrap();
+        old.set(Action::Bag, Some(KeyZ), None).unwrap();
+        let released = &Action::ALL[..=Action::TownTraining as usize];
+        let raw = old.encode_rows("controls-v3", released);
+        let path = std::env::temp_dir().join(format!("spark-controls-scrap-{}", std::process::id()));
+        fs::create_dir_all(&path).unwrap();
+        fs::write(path.join(FILE_NAME), &raw).unwrap();
+        let mut loaded = Controls::load(&path).unwrap();
+        for &a in released {
+            assert_eq!(loaded.binding(a), old.binding(a), "{}", a.id());
+        }
+        assert_eq!(loaded.binding(Action::TownMagicScrap).primary, KeyX);
+        assert_eq!(fs::read_to_string(path.join(FILE_NAME)).unwrap(), raw);
+        assert_eq!(
+            loaded.set(Action::TownMagicScrap, Some(KeyC), None),
+            Err(ChangeError::Conflict(Action::TownMagicClear))
+        );
+        loaded.set(Action::TownMagicScrap, Some(Digit1), Some(F4)).unwrap();
+        loaded.save(&path).unwrap();
+        let written = fs::read_to_string(path.join(FILE_NAME)).unwrap();
+        assert!(written.starts_with("controls-v4\n"));
+        assert_eq!(Controls::load(&path).unwrap().encode(), written);
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn v3_safe_legacy_remove_key_is_kept_and_only_unsafe_secondary_dropped() {
+        use KeyCode::*;
+        let mut old = Controls::default();
+        let released = &Action::ALL[..=Action::TownTraining as usize];
+        old.set(Action::ArtifactRemove, Some(F5), Some(KeyC)).unwrap();
+        let raw = old.encode_rows("controls-v3", released);
+        let loaded = Controls::decode(&raw).unwrap();
+        assert_eq!(loaded.binding(Action::ArtifactRemove).secondary,Some(KeyC));
+        assert_eq!(loaded.binding(Action::TownMagicScrap),Binding{primary:F5,secondary:None});
+        assert!(Controls::decode(&loaded.encode().replace("town-magic-scrap:F5\n","")).is_none());
     }
 }

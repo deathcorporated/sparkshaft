@@ -2248,26 +2248,21 @@ fn update(
         p.home_pulse.enter |= enter;
         p.home_pulse.talk |= tap(Bind::TownTalk);
         p.home_pulse.blueprints |= tap(Bind::TownTools);
-        p.home_pulse.magic |= tap(Bind::TownMagic);
-        p.home_pulse.magic_clear |= tap(Bind::TownMagicClear);
+        let modal_hit = {
+            let p = &mut *p;
+            p.town.modal_keys(&mut p.home_pulse, &pressed)
+        };
         let page_pos = tap(Bind::MenuRight);
         let page_neg = tap(Bind::MenuLeft);
         if page_pos || page_neg {
             p.home_pulse.magic_page = page_pos as i8 - page_neg as i8;
         }
         p.home_pulse.inventory |= tap(Bind::Bag);
-        let focus_key = if p.town.magic_menu {
-            Bind::TownMagicTab
-        } else {
-            Bind::ArtifactTab
-        };
-        p.home_pulse.artifact_tab |= tap(focus_key);
-        p.home_pulse.artifact_remove |= tap(Bind::ArtifactRemove);
-        p.home_pulse.artifact_upgrade |= tap(Bind::ArtifactUpgrade);
         p.home_pulse.back |= keys.just_pressed(Escape);
-        if let Some(i) = [Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7]
-            .into_iter()
-            .position(|k| keys.just_pressed(k))
+        if !modal_hit
+            && let Some(i) = [Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7]
+                .into_iter()
+                .position(|k| keys.just_pressed(k))
         {
             p.home_pulse.select = Some(i);
         }
@@ -4129,6 +4124,119 @@ mod cache_receipt_tests {
         expect_glyph(&frame(&a),"BSP",(8,207),&[0x8be0dc,0x8ce9e7,0x8e849a]);
         press(&mut a, Backspace);
         assert!(a.world().resource::<ArenaPlay>().run.spell_cooldown[0]>0);
+    }
+
+    #[test]
+    fn grimoire_remap_split_uses_two_real_presses_without_clearing_a_different_spell() {
+        use KeyCode::*;
+        use sparkshaft::hero_progress::Progress as HeroProgress;
+        let mut p = load_play(&[], None).unwrap();
+        p.home = true;
+        p.town.magic_menu = true;
+        p.town.hero.xp = HeroProgress::threshold(15);
+        p.town.hero.tasks = 0b111;
+        assert!(p.town.hero.choose_school(0));
+        assert!(p.town.hero.learn(0) && p.town.hero.learn(1));
+        assert!(p.town.hero.equip(1, 0));
+        let mut previous = Controls::default();
+        previous.set(Bind::ArtifactRemove, Some(KeyC), None).unwrap();
+        previous.set(Bind::TownMagicTab, Some(F12), None).unwrap();
+        let older = previous.encode().replace("controls-v4", "controls-v3")
+            .replace("town-magic-scrap:X\n", "");
+        p.controls = Controls::decode(&older).unwrap();
+        assert_eq!(p.controls.binding(Bind::ArtifactRemove).primary, KeyC);
+        assert_eq!(p.controls.binding(Bind::TownMagicScrap).primary, KeyX);
+        p.controls.set(Bind::TownMagicScrap, Some(Digit1), None).unwrap();
+        p.controls.set(Bind::ArtifactUpgrade, Some(F2), None).unwrap();
+        p.controls.set(Bind::Spell1, Some(Backspace), None).unwrap();
+        let root = std::env::temp_dir().join(format!("spark-grimoire-v4-proof-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let profile = root.join(crate::save_slots::TOWN);
+        p.profile_file = Some(profile.clone());
+        save_town(&mut p);
+        let initial = std::fs::read_to_string(&profile).unwrap();
+
+        const W: usize = 1536;
+        const H: usize = 864;
+        let mut images = Assets::<Image>::default();
+        let texture = images.add(Image::new_fill(
+            Extent3d { width: W as u32, height: H as u32, depth_or_array_layers: 1 },
+            TextureDimension::D2, &[0,0,0,255], TextureFormat::Rgba8UnormSrgb,
+            RenderAssetUsages::default(),
+        ));
+        let mut a = App::new();
+        a.init_resource::<Time>()
+            .insert_resource(ButtonInput::<KeyCode>::default())
+            .insert_resource(images)
+            .insert_resource(Display { texture: texture.clone(), target: None })
+            .insert_resource(p)
+            .add_systems(Update, (update, compose).chain());
+        let press = |a: &mut App, keys: &[KeyCode]| {
+            let mut input = ButtonInput::default();
+            for key in keys { input.press(*key); }
+            a.world_mut().insert_resource(input);
+            a.world_mut().resource_mut::<Time>().advance_by(Duration::from_micros(16667));
+            a.update();
+        };
+        let glyph = |a: &App, message: &str, x, y, color| {
+            let images = a.world().resource::<Assets<Image>>();
+            let frame = images.get(&texture).unwrap().data.as_ref().unwrap();
+            let mut expected = vec![0;W*H*4];
+            crate::font::label(&mut expected, message, x, y, 1, color);
+            let pixels = expected.chunks_exact(4).zip(frame.chunks_exact(4))
+                .filter(|(want,_)|want[3]!=0).collect::<Vec<_>>();
+            assert!(!pixels.is_empty());
+            assert!(pixels.iter().all(|(want,got)| want==got), "no {message:?} at {x},{y}");
+        };
+        press(&mut a,&[Tab]);
+        assert_eq!(a.world().resource::<ArenaPlay>().town.magic_focus,None);
+        press(&mut a,&[F12]);
+        assert_eq!(a.world().resource::<ArenaPlay>().town.magic_focus,Some(0));
+        press(&mut a,&[F12]);
+        assert_eq!(a.world().resource::<ArenaPlay>().town.magic_focus,None);
+        press(&mut a,&[KeyX]);
+        assert_eq!(a.world().resource::<ArenaPlay>().town.magic_pending,None);
+
+        // Clear+scrap simultaneously must cancel confirmation and only clear
+        // the requested slot. Re-equip the other spell, then retry explicitly.
+        press(&mut a,&[Digit1]);
+        assert_eq!(std::fs::read_to_string(&profile).unwrap(), initial);
+        glyph(&a,"НЕОБРАТИМО. ДЛЯ РАЗБОРА НАЖМИ 1 ЕЩЁ РАЗ.",25,202,0xefb46d);
+        glyph(&a,"BSP",40,181,0xefb46d);
+        press(&mut a,&[KeyC,Digit1]);
+        {
+            let mut p = a.world_mut().resource_mut::<ArenaPlay>();
+            assert_eq!(p.town.magic_pending,None);
+            assert!(p.town.hero.knows(0));
+            assert_eq!(p.town.hero.slots[0],None);
+            assert!(p.town.hero.equip(1,0));
+            p.town.magic_slot = 2; // Digit1 is claimed by scrap, not this slot selection.
+            save_town(&mut p);
+        }
+        let ready = std::fs::read_to_string(&profile).unwrap();
+        press(&mut a,&[Digit1]);
+        assert_eq!(std::fs::read_to_string(&profile).unwrap(), ready);
+        {
+            let p = a.world().resource::<ArenaPlay>();
+            assert_eq!(p.town.magic_slot,2);
+            assert_eq!(p.town.magic_pending,Some(0));
+            assert!(p.town.hero.knows(0));
+            assert_eq!(p.town.hero.slots[0],Some(1));
+        }
+        press(&mut a,&[Digit1]);
+        {
+            let p = a.world().resource::<ArenaPlay>();
+            assert!(p.town.hero.is_scrapped(0) && !p.town.hero.knows(0));
+            assert_eq!(p.town.hero.slots[0],Some(1));
+            let saved = std::fs::read_to_string(&profile).unwrap();
+            assert_ne!(saved, ready);
+            assert!(saved.contains(&p.town.hero.encode()));
+        }
+        press(&mut a,&[Escape]);
+        press(&mut a,&[KeyI]);
+        assert!(a.world().resource::<ArenaPlay>().town.artifact_menu);
+        glyph(&a,"TAB ГРУППА / ENTER ПЕРЕНОС / F2 РАНГ / ESC НАЗАД",28,192,0xf2deb7);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
