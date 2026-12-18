@@ -846,3 +846,7 @@ mod tests {
         assert!(r.weapon_pair_pending().is_some()); // current loadout can open a fresh real window
     }
 }
+
+#[cfg(test)]
+#[path = "universal_pair_0141_qa.rs"]
+mod universal_pair_0141_qa;
