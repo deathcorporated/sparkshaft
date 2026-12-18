@@ -4,8 +4,16 @@ use super::*;
 type Living = [Option<i16>; MAX_TRACK];
 #[derive(Debug)]
 pub(in super::super) enum Extra {
-    Ward { ward: u16, guard: bool, hp: u8 },
-    Swap { prior: Option<usize>, handoffs: u8 },
+    Ward {
+        ward: u16,
+        guard: bool,
+        hp: u8,
+        invuln: u16,
+    },
+    Swap {
+        prior: Option<usize>,
+        handoffs: u8,
+    },
     Pierce,
     Fuse,
     Vent,
