@@ -270,6 +270,15 @@ pub enum Motion {
     CenterTurn,
     FrameLeft,
     FrameRight,
+    CycleTriplet,
+    FollowMuzzle,
+    EllipseRail,
+    TrailingWake,
+    ImpactFan,
+    CrossCurrent,
+    SpeedSwap,
+    SightOnly,
+    SpeedTagged,
     SignalBrace,
     SignalRetreat,
     SignalGate,
@@ -369,7 +378,7 @@ pub fn encode_slot(id: Option<GunId>) -> String {
     id.map_or_else(|| "-".into(), |id| id.to_string())
 }
 
-pub const GUNS: [GunSpec; 158 + crate::ranged_aux_catalog::COUNT + crate::ranged_spell_conduit::COUNT + crate::ranged_signal_catalog::COUNT + crate::delve::ranged_stormwork::COUNT + crate::ranged_conduit_next::COUNT + crate::ranged_tech_rack::COUNT + crate::ranged_threadwork_catalog::COUNT + crate::delve::ranged_rescue::COUNT + crate::ranged_guardrails::COUNT] = [
+pub const GUNS: [GunSpec; 166 + crate::ranged_aux_catalog::COUNT + crate::ranged_spell_conduit::COUNT + crate::ranged_signal_catalog::COUNT + crate::delve::ranged_stormwork::COUNT + crate::ranged_conduit_next::COUNT + crate::ranged_tech_rack::COUNT + crate::ranged_threadwork_catalog::COUNT + crate::delve::ranged_rescue::COUNT + crate::ranged_guardrails::COUNT] = [
     gun!("ИМПУЛЬС","Быстрый прямой одиночный выстрел.",0,0,13;
         ray(0.,0,Normal,1.0)),
     gun!("ВЕЕР","Прямой заряд и два боковых луча.",0,1,18;
@@ -698,6 +707,22 @@ pub const GUNS: [GunSpec; 158 + crate::ranged_aux_catalog::COUNT + crate::ranged
         ray(0.,0,CornerGuide,0.98)),
     gun!("ЦЕНТРАЛЬНАЯ КАСАТЕЛЬНАЯ","При подходе к открытому центру зала один раз переводит заряд на касательную.",43,0,30;
         ray(0.,0,CenterTurn,0.98)),
+    gun!("ТРИ ТАКТА","Последовательно выдаёт пробивной луч, отражённую пару, затем импульс с задержанной пулей.",13,0,30;
+        ray(0.,0,CycleTriplet,1.00)),
+    gun!("ХОДОВАЯ ВТОРАЯ","После первого выстрела шагни: второй выйдет из твоей новой видимой позиции.",16,0,30;
+        ray(0.,0,FollowMuzzle,1.00)),
+    gun!("ЭЛЛИПС","Заряд проводит настоящий овальный контур, после полного круга выходит прямо.",22,0,35;
+        ray(0.,0,EllipseRail,0.95)),
+    gun!("СЛЕД В ЖЕЛОБЕ","Сам передний маяк безвреден. Задевает только короткий хвост по пройденному маршруту.",28,0,33;
+        ray(0.,0,TrailingWake,0.96)),
+    gun!("ПОВОРОТНЫЙ ВЕЕР","Прямой заряд не бьёт цель, а раскрывается веером по ручному прицелу в момент касания.",31,0,32;
+        ray(0.,0,ImpactFan,0.98)),
+    gun!("ПОПЕРЕЧНЫЙ ПОТОК","Один раз сворачивает к живой цели, фактически пересекшей путь впереди, не коснувшись заряда.",36,0,31;
+        ray(0.,0,CrossCurrent,1.00)),
+    gun!("ДОРОЖНЫЙ ОБМЕН","При близкой встрече обменивает скорости с обычным лучом другого корпуса. Направления прежние.",40,1,33;
+        ray(0.,0,SpeedSwap,0.72)),
+    gun!("ВИДИМЫЙ РИКОШЕТ","Может рикошетить, но ранит только там, где ты действительно видишь сам заряд.",43,0,34;
+        ray(0.,0,SightOnly,0.98)),
     crate::ranged_aux_catalog::AUX[0],
     crate::ranged_aux_catalog::AUX[1],
     crate::ranged_aux_catalog::AUX[2],
@@ -862,6 +887,7 @@ mod tests {
                 && i != 134
                 && i != 142
                 && i != 150
+                && i != 158
                 && i != crate::ranged_aux_catalog::FIRST
                 && i != crate::ranged_aux_catalog::FIRST_NEXT
                 && i != crate::ranged_aux_catalog::FIRST_THIRD

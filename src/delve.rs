@@ -113,6 +113,8 @@ pub mod ranged_wave_n;
 pub mod ranged_wave_o;
 #[path = "ranged_wave_p.rs"]
 pub mod ranged_wave_p;
+#[path = "ranged_wave_q.rs"]
+pub mod ranged_wave_q;
 #[path = "side_contour.rs"]
 pub mod side_contour;
 #[path = "weapon_profiles.rs"]
@@ -207,6 +209,7 @@ fn physical_ballistics(m: Motion) -> bool {
         || ranged_wave_n::controlled(m)
         || ranged_wave_o::controlled(m)
         || ranged_wave_p::controlled(m)
+        || ranged_wave_q::controlled(m)
         || crate::ranged_aux_catalog::browser_tag(m).is_some()
         || ranged_stormwork::controlled(m)
         || ranged_rescue::controlled(m)
@@ -350,6 +353,7 @@ pub struct Run {
     guardrails: delve_guardrails::State,
     ranged_o: ranged_wave_o::Kit,
     ranged_p: ranged_wave_p::Kit,
+    ranged_q: ranged_wave_q::Kit,
     ranged_storm: ranged_stormwork::Kit,
     rescue: ranged_rescue::Station,
     pub room: usize,
@@ -498,6 +502,7 @@ impl Run {
             guardrails: Default::default(),
             ranged_o: Default::default(),
             ranged_p: Default::default(),
+            ranged_q: Default::default(),
             ranged_storm: Default::default(),
             rescue: Default::default(),
             contour: Default::default(),
@@ -747,6 +752,7 @@ impl Run {
         self.ranged_n = Default::default();
         self.ranged_o = Default::default();
         self.ranged_p = Default::default();
+        self.ranged_q = Default::default();
         self.storm_enter();
         self.aux_gear = Default::default();
         self.aux_last_hp = self.hp;
@@ -1875,6 +1881,7 @@ impl Run {
         self.wave_i_movement(before_motion);
         self.wave_k_move(before_motion);
         self.wave_o_pickup();
+        self.wave_q_follow(pointing);
 
         self.workshop_f_after_motion(start_walk, i.dx != 0 || i.dy != 0);
         if i.dx != 0 || i.dy != 0 {
@@ -2064,6 +2071,7 @@ impl Run {
         self.wave_i_think_before();
         let h_before = self.workshop_h_watch();
         let gate_before = self.wave_o_before_foes();
+        self.wave_q_foe_snapshot();
         self.signal_before();
         self.think();
         self.wave_o_gate(gate_before);
@@ -2158,6 +2166,7 @@ impl Run {
         let cross = self.wave_g_pair_origin(gun, echo, aim);
         let (x, y) = cross.unwrap_or((x, y));
         let aim = self.wave_p_corner_aim(gun, echo, (x, y), aim);
+        self.wave_q_place_follow(gun, echo, (x, y), aim, s, GUNS[gun].chassis);
         let pair = if echo || cross.is_some() {
             None
         } else {
@@ -2242,6 +2251,7 @@ impl Run {
         if let Some(pattern) = self
             .wave_n_school_shot(gun, echo)
             .or_else(|| self.wave_p_sector(gun, echo))
+            .or_else(|| self.wave_q_cycle(gun, echo))
         {
             for (n, &(a, delay, motion)) in pattern.iter().enumerate() {
                 let ray = QueuedRay {
@@ -2506,6 +2516,7 @@ impl Run {
                 || ranged_wave_n::controlled(motion)
                 || ranged_wave_o::controlled(motion)
                 || ranged_wave_p::controlled(motion)
+                || ranged_wave_q::controlled(motion)
                 || crate::ranged_aux_catalog::browser_tag(motion).is_some()
                 || crate::ranged_spell_conduit::motion(motion)
                 || ranged_stormwork::controlled(motion)
@@ -2568,6 +2579,7 @@ impl Run {
             speed
         };
         let motion = self.aux_emit_motion(motion);
+        let bounce = bounce.saturating_add(u8::from(motion == Motion::SightOnly));
         self.wave_d_emitted(motion);
         self.push_shot(Shot {
             x,
@@ -2964,6 +2976,7 @@ impl Run {
         self.wave_k_cross(&mut existing);
         self.wave_l_join(&mut existing);
         self.wave_o_mark_threat(&mut existing);
+        self.wave_q_swap_speed(&mut existing);
         self.aux_cross(&mut existing);
         self.next_screen_collisions(&mut existing);
         self.aux_next_cross(&mut existing);
@@ -3003,6 +3016,11 @@ impl Run {
             self.wave_o_reload_ray(&mut p);
             self.wave_p_corner_step(&mut p);
             self.wave_p_center(&mut p);
+            if !self.wave_q_ellipse(&mut p) {
+                continue;
+            }
+            self.wave_q_wake(&mut p);
+            self.wave_q_cross(&mut p);
             if let Some(keep) = self.wave_p_rake(&mut p) {
                 if keep {
                     kept.push(p);
@@ -3256,6 +3274,8 @@ impl Run {
                     (e.hp > 0
                         && p.hit_mask & hit_bit(n) == 0
                         && !self.wave_p_dead_zone(&p)
+                        && self.wave_q_sight(&p)
+                        && p.motion != Motion::TrailingWake
                         && self.threadwork_contact_shape(&p, (e.x, e.y), e.radius())
                             .or_else(|| ranged_wave_p::frame_body(&self.layout.cover, &p, e))
                             .or_else(|| ranged_wave_m::contact_shape(&self.layout.cover, &p, e))
@@ -3311,7 +3331,7 @@ impl Run {
                         }
                         continue;
                     }
-                    if self.wave_o_boss_body(&p, n) {
+                    if self.wave_q_impact_fan(&p, n) || self.wave_o_boss_body(&p, n) {
                         continue;
                     }
                     if self.wave_n_thaw(&p, n) {
