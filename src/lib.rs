@@ -54,3 +54,5 @@ pub mod ranged_treadwork_catalog;
 
 mod release_scope;
 pub mod ranged_clearance_catalog;
+
+pub mod town_case_receipts;
