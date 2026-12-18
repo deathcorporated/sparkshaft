@@ -162,7 +162,8 @@ impl Run {
         let hit = self
             .props
             .iter_mut()
-            .filter(|prop| prop.kind != VENT && !prop.spent && prop.fuse == 0)
+            .filter(|prop| prop.kind != VENT && !prop.spent && prop.fuse == 0
+                && (!p.apprentice_high() || prop.kind != BARREL))
             .filter_map(|prop| {
                 let t = if length2 > f32::EPSILON {
                     (((prop.x - p.x) * dx + (prop.y - p.y) * dy) / length2).clamp(0., 1.)
@@ -338,6 +339,7 @@ mod tests {
             storm: Default::default(),
             rescue_hook: false,
             donor_impression: None,
+            apprentice_pair: None,
             primary_trigger_owner: None,
         }
     }

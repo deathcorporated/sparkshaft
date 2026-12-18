@@ -2705,6 +2705,17 @@ pub fn paint_adjusted_bound(
             c.line(a,d,0xe1a985,false);
             c.line((a.0-1,a.1+1),(d.0-1,d.1+1),0x855a58,false);
             c.r(x-1,y-1,3,3,PAPER);
+        if let Some((a,d))=r.apprentice_visible_rotor(b) {
+            let a=(a.0.round() as i32,a.1.round() as i32);
+            let d=(d.0.round() as i32,d.1.round() as i32);
+            c.line(a,d,0xcda2db,false);
+            c.p(b.x.round() as i32,b.y.round() as i32,PAPER);
+            continue;
+        }
+        if b.apprentice_high() && !b.hostile {
+            let (x,y)=(b.x.round() as i32,b.y.round() as i32);
+            c.line((x,y),(x,y-5),0xc5a178,false);
+            c.circle(x,y-6,2,0xf4d6a5,true);
             continue;
         }
         if b.conduit_next_screen() {

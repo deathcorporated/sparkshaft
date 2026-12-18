@@ -524,6 +524,7 @@ impl Run {
             storm: Default::default(),
             rescue_hook: false,
             donor_impression: None,
+            apprentice_pair: None,
             primary_trigger_owner: None,
         });
     }

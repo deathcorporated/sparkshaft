@@ -91,6 +91,8 @@ mod delve_tech_rack;
 mod delve_guardrails;
 #[path = "delve_foundry_primer.rs"]
 mod delve_foundry_primer;
+#[path = "delve_apprentice.rs"]
+mod delve_apprentice;
 #[path = "ranged_wave_g.rs"]
 pub mod ranged_wave_g;
 #[path = "ranged_wave_h.rs"]
@@ -228,6 +230,7 @@ fn physical_ballistics(m: Motion) -> bool {
         || crate::ranged_tech_rack::native_motion(m)
         || crate::ranged_guardrails::physical(m)
         || crate::ranged_foundry_primer::physical(m)
+        || crate::ranged_apprentice::physical(m)
 }
 
 impl Enemy {
@@ -265,6 +268,7 @@ pub struct Shot {
     storm: ranged_stormwork::RayState,
     rescue_hook: bool,
     donor_impression: Option<(usize, GunId)>,
+    apprentice_pair: Option<u32>,
     primary_trigger_owner: Option<(usize, GunId)>,
 }
 
@@ -1996,6 +2000,9 @@ impl Run {
                 let old_shots = self.shots.len();
                 self.shoot(aim, s, false, gun_id);
                 if self.shots.len() > old_shots {
+                    if crate::ranged_apprentice::relative(gun_id)==Some(2) {
+                        self.apprentice_set_twin(old_shots);
+                    }
                     for ray in &mut self.shots[old_shots..] {
                         if !ray.hostile && !ray.subshot
                             && (crate::ranged_guardrails::physical(ray.motion)
@@ -2348,7 +2355,12 @@ impl Run {
                         continue;
                     }
                     let at=(x,y);
-                    let Some(origin)=(if echo { Some(at) } else { self.primer_port(at,aim,motion) })
+                    let Some(origin) = (if echo {
+                        Some(at)
+                    } else {
+                        self.primer_port(at, aim, motion)
+                            .and_then(|port| self.apprentice_origin(port, aim, motion))
+                    })
                     else { continue; };
                     let ray = QueuedRay {
                         frames: delay.saturating_add(1),
@@ -2558,7 +2570,8 @@ impl Run {
                 || crate::ranged_conduit_next::physical(motion)
                 || crate::ranged_tech_rack::native_motion(motion)
                 || crate::ranged_guardrails::physical(motion)
-                || crate::ranged_foundry_primer::physical(motion))
+                || crate::ranged_foundry_primer::physical(motion)
+                || crate::ranged_apprentice::physical(motion))
         {
             Motion::Normal
         } else {
@@ -2569,6 +2582,8 @@ impl Run {
             Motion::RescueSurvey => 5,
             Motion::PrimerBeam => 20,
             Motion::PrimerLoop => 48,
+            Motion::ApprenticeSweep=>13,
+            Motion::ApprenticeRotor=>24,
             Motion::RescueSurveyExtended => 40,
             Motion::Return => 104,
             Motion::Stall => 85,
@@ -2651,6 +2666,7 @@ impl Run {
             storm: Default::default(),
             rescue_hook: false,
             donor_impression: None,
+            apprentice_pair: None,
             primary_trigger_owner: None,
         });
     }
@@ -2911,6 +2927,7 @@ impl Run {
                 storm: Default::default(),
                 rescue_hook: false,
                 donor_impression: None,
+                apprentice_pair: None,
                 primary_trigger_owner: None,
             });
         }
@@ -2922,6 +2939,7 @@ impl Run {
         }
         p.elapsed = p.elapsed.saturating_add(1);
         if let Some(v)=delve_foundry_primer::velocity(p) { (p.vx,p.vy)=v; return true; }
+        if let Some(v)=delve_apprentice::velocity(p){(p.vx,p.vy)=v;return true;}
         if let Some(moved) = self.threadwork_motion(p) { return moved; }
         self.wave_b_guide(p);
         if let Some(v) = ranged_wave_c::velocity(p).or_else(|| ranged_wave_a::velocity(p)) {
@@ -3022,6 +3040,7 @@ impl Run {
         self.tech_slowed_collisions(&mut existing);
         self.threadwork_before_shots(&mut existing);
         let mut tech_receipt = 0.;
+        let apprentice_twins=self.apprentice_live_twins(&existing);
         let mut kept = Vec::with_capacity(existing.len());
         for mut p in existing.drain(..) {
             if p.age == 0 {
@@ -3261,6 +3280,7 @@ impl Run {
                 }
             } else {
                 self.aux_brush(&mut p, (px, py));
+                self.apprentice_near_graze(&mut p,(px,py));
                 if self.aux_v_radius(&p,(px,py)) || self.aux_vi_tips(&p, (px, py), s) {continue;}
                 if self.aux_next_floor(&p,(px,py)) {continue;}
                 if self.wave_f_fan_lane(&mut p, (px, py)) {
@@ -3316,6 +3336,8 @@ impl Run {
             } else {
                 let hit = if p.motion==Motion::PrimerBeam {
                     self.primer_body(&p,(px,py))
+                } else if p.motion == Motion::ApprenticeRotor {
+                    self.apprentice_rotor_hit(&p, (px, py))
                 } else { self.enemies.iter().enumerate().find_map(|(n, e)| {
                     (e.hp > 0
                         && p.hit_mask & hit_bit(n) == 0
@@ -3332,7 +3354,9 @@ impl Run {
                     .then_some(n)
                 }) };
                 if let Some(n) = hit {
-                    if p.motion == Motion::PrimerBeam { p.motion = Motion::Normal; }
+                    if matches!(p.motion, Motion::PrimerBeam | Motion::ApprenticeRotor) {
+                        p.motion = Motion::Normal;
+                    }
                     match self.rescue_spacing_hit(&mut p, n) {
                         ranged_rescue::Contact::Ordinary => {}
                         ranged_rescue::Contact::Slip => {
@@ -3463,6 +3487,7 @@ impl Run {
         kept.append(&mut self.shots);
         kept.truncate(self.wave_e_shot_limit());
         self.tech_backflow_relay(&mut kept, tech_receipt);
+        self.apprentice_spare(&apprentice_twins,&mut kept);
         self.shots = kept;
     }
 
