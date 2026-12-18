@@ -230,3 +230,55 @@ fn trigger_buffer_accepts_real_keys_but_inventory_revokes_ownership() {
     assert_eq!(game(&revoked).run.attack_count,1);
     assert!(game(&revoked).run.guardrail_hint().is_none());
 }
+
+#[test]
+fn primer_first_sector_fabricates_loots_and_fires_without_class_or_tool() {
+    use KeyCode::*;
+    use sparkshaft::ranged_foundry_primer as primer;
+    for id in primer::FIRST..primer::FIRST+primer::COUNT {
+        let mut a=app();
+        {
+            let mut p=a.world_mut().resource_mut::<ArenaPlay>();
+            p.home=false;p.options.auto_aim=false;
+            assert!(p.town.hero.school.is_none());
+            p.run.resume_seeded(5,0,1,55); // first guaranteed real workshop
+            assert!(p.run.forge_available());
+            (p.run.px,p.run.py)=p.run.bench_spot();
+        }
+        key(&mut a,KeyF);assert!(game(&a).run.bench_ui);
+        key(&mut a,Digit6);key(&mut a,Enter);
+        for _ in 0..GUNS.len(){
+            if game(&a).run.atelier_sel==id{break;}
+            key(&mut a,ArrowDown);
+        }
+        assert_eq!(game(&a).run.atelier_sel,id);
+        key(&mut a,Enter);assert_eq!(game(&a).run.active_gun_id(),id);
+        let saved=decode_checkpoint(&checkpoint(&game(&a).run)).unwrap();
+        assert_eq!(saved.active_gun_id(),id);
+        {
+            let mut p=a.world_mut().resource_mut::<ArenaPlay>();
+            p.run=saved;p.run.resume_seeded(1,0,1,116);
+            (p.run.px,p.run.py)=(185.,125.);
+            p.run.layout.cover.clear();p.run.props.clear();
+            assert!(p.run.equipped_expedition_tool().is_none());
+        }
+        key(&mut a,ArrowRight);key(&mut a,KeyJ);
+        assert_eq!(game(&a).run.attack_count,1);
+        assert_eq!(game(&a).run.shots.len(),if id==primer::FIRST+1 {2}else{1});
+
+        let mut loot=app();
+        {
+            let mut p=loot.world_mut().resource_mut::<ArenaPlay>();
+            p.home=false;
+            let seed=(1..30_000).find(|&s|{
+                p.run.resume_seeded(4,0,1,s); // fifth room, cannot be guaranteed workshop
+                p.run.has_case()&&choose_cache_reward(&p)==CaseReward::Gun(id as u16)
+            }).expect("first-sector natural gun loot");
+            p.run.resume_seeded(4,0,1,seed);
+            (p.run.px,p.run.py)=p.run.case_spot();
+        }
+        key(&mut loot,KeyF);
+        assert_eq!(game(&loot).loot_toast.unwrap().item,crate::case_toast::Item::Gun(id as u16));
+        assert!(decode_checkpoint(&checkpoint(&game(&loot).run)).unwrap().spare_guns.contains(&Some(id as u16)));
+    }
+}
