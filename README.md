@@ -1,4 +1,4 @@
-# Искрошахта 0.14.1 · Медная глубина
+# Искрошахта 0.14.1-hotfix.1 · Точные клавиши
 
 Пиксельная аркада для Linux: короткие боевые комнаты, посёлок между
 вылазками и оружие, которое меняет способ игры. Мышь необязательна.
@@ -10,13 +10,20 @@ Linux x86_64, glibc 2.35+, X11/XWayland, Vulkan и ALSA. Без sudo; строк
 обновит только игру и не будет менять сохранения.
 
 ```sh
-bash -c 'set -e; f=$(mktemp); trap "rm -f -- \"\$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/deathcorporated/sparkshaft/v0.14.1/install.sh -o "$f"; bash "$f"'
+bash -c 'set -e; f=$(mktemp); trap "rm -f -- \"\$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/deathcorporated/sparkshaft/v0.14.1-hotfix.1/install.sh -o "$f"; bash "$f"'
 ```
 
-Запуск: `~/.local/bin/sparkshaft`. Можно [скачать архив](https://github.com/deathcorporated/sparkshaft/releases/tag/v0.14.1),
+Запуск: `~/.local/bin/sparkshaft`. Можно [скачать архив](https://github.com/deathcorporated/sparkshaft/releases/tag/v0.14.1-hotfix.1),
 распаковать его и выполнить `./play.sh`.
 
-## Что изменилось
+## Исправление привязок
+
+Разбор заклинания отделён от снятия артефакта. Он по-прежнему требует
+двух нажатий; выход из гримуара отменяет подтверждение. Подсказки
+гримуара, артефактов и ранних сюжетных постов показывают назначенные
+клавиши. Обычные назначения и старые сохранения сохраняются.
+
+## Медная глубина (состав 0.14.1 без изменений)
 
 - **310 единиц дальнего оружия**: прежние 30 и 280 в серии обновлений.
   **80 ближних инструментов**. По сравнению с 0.14.0-hotfix.1 здесь
