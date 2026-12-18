@@ -3,6 +3,9 @@
 use super::*;
 #[path = "ranged_aux_next_runtime.rs"]
 mod ranged_aux_next_runtime;
+#[path="ranged_aux_gear_runtime.rs"]
+mod ranged_aux_gear_runtime;
+pub(super) use ranged_aux_gear_runtime::AuxGear;
 type Point = (f32, f32);
 fn square(a: Point, b: Point) -> f32 {
     dist2(a.0 - b.0, a.1 - b.1)
@@ -126,6 +129,7 @@ impl Run {
         if p.hostile {
             return None;
         }
+        if p.motion==Motion::AuxManualNock && n<64 {p.hit_mask|=hit_bit(n);return Some(true);}
         if p.motion == Motion::AuxQuietStamp
             && !guardian(self.enemies[n].kind)
             && self.enemies[n].recovery >= 14

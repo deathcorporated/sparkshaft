@@ -378,6 +378,8 @@ const SPECS: [Spec; 134] = [
 mod ranged_profile_refinement;
 #[path = "ranged_aux_art.rs"]
 mod ranged_aux_art;
+#[path = "ranged_aux_art_gear.rs"]
+mod ranged_aux_art_gear;
 #[path = "ranged_aux_art_next.rs"]
 mod ranged_aux_art_next;
 #[path = "ranged_spell_conduit_art.rs"]
@@ -1489,8 +1491,10 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
         && !sparkshaft::ranged_aux_catalog::relative(id).is_some_and(|i| {
             if i < 8 {
                 ranged_aux_art::stamp(&mut s, i)
-            } else {
+            } else if i < 16 {
                 ranged_aux_art_next::stamp(&mut s, i - 8)
+            } else {
+                ranged_aux_art_gear::stamp(&mut s, i - 16)
             }
         })
         && !sparkshaft::ranged_spell_conduit::relative(id)

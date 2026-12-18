@@ -2,13 +2,14 @@
 //! An append-only authored catalog block, numbered by relative offset. Append
 //! after the main waves, not between existing records.
 use crate::gun_catalog::{GunSpec, Motion, Ray};
-pub const COUNT: usize = 16;
+pub const COUNT: usize = 24;
 const BAND: usize = 8;
 /// Real catalog markers allow another wave between the two auxiliary bands.
 /// Therefore existing IDs never change when this second band ships later.
-pub const FIRST: usize = first_of(false);
-pub const FIRST_NEXT: usize = first_of(true);
-const fn first_of(second: bool) -> usize {
+pub const FIRST: usize = first_of(0);
+pub const FIRST_NEXT: usize = first_of(1);
+pub const FIRST_THIRD: usize = first_of(2);
+const fn first_of(band: usize) -> usize {
     let mut i = 0;
     loop {
         assert!(
@@ -16,8 +17,9 @@ const fn first_of(second: bool) -> usize {
             "auxiliary registration missing"
         );
         if let Some(ray) = crate::gun_catalog::GUNS[i].pattern.first() {
-            if (second && matches!(ray.motion, Motion::AuxBrickStitch))
-                || (!second && matches!(ray.motion, Motion::AuxTwoCount))
+            if (band == 1 && matches!(ray.motion, Motion::AuxBrickStitch))
+                || (band == 0 && matches!(ray.motion, Motion::AuxTwoCount))
+                || (band == 2 && matches!(ray.motion, Motion::AuxSlotLatch))
             {
                 return i;
             }
@@ -29,15 +31,20 @@ pub fn relative(id: usize) -> Option<usize> {
     if let Some(n) = id.checked_sub(FIRST).filter(|&n| n < BAND) {
         return Some(n);
     }
-    id.checked_sub(FIRST_NEXT)
+    if let Some(n) = id.checked_sub(FIRST_NEXT).filter(|&n| n < BAND) {
+        return Some(n + BAND);
+    }
+    id.checked_sub(FIRST_THIRD)
         .filter(|&n| n < BAND)
-        .map(|n| n + BAND)
+        .map(|n| n + 2 * BAND)
 }
 pub const fn id(n: usize) -> Option<usize> {
     if n < BAND {
         Some(FIRST + n)
-    } else if n < COUNT {
+    } else if n < 2 * BAND {
         Some(FIRST_NEXT + n - BAND)
+    } else if n < COUNT {
+        Some(FIRST_THIRD + n - 2 * BAND)
     } else {
         None
     }
@@ -53,6 +60,12 @@ pub const fn browser_tag(m: Motion) -> Option<u8> {
         | AuxThinSpent => 4,
         AuxShortBelt | AuxQuietStamp | AuxCrown | AuxCrownSpent | AuxSpentCapsule => 16,
         AuxTwinLead | AuxTwinCatch | AuxTwinned => 8,
+        AuxSlotLatch | AuxSlotZero | AuxSlotOne | AuxQueuedShift | AuxQueueMoved
+        | AuxRelayPickup | AuxPickupPark | AuxPickupOut => 8,
+        AuxOrbitSwap | AuxSwapped | AuxBorrowSpare | AuxBorrowed | AuxReceiptPath
+        | AuxReceiptOut => 16,
+        AuxTapSplit | AuxSplitOut => 1,
+        AuxManualNock | AuxManualArmed => 32,
         _ => return None,
     })
 }
@@ -229,6 +242,90 @@ pub const AUX: [GunSpec; COUNT] = [
         34,
         AuxSpentCapsule,
         0.97
+    ),
+    gun!(
+        "МУФТА СЛОТА",
+        "Смена руки ставит её заряд на паузу. Возврат в ту же руку продолжает полёт.",
+        16,
+        0,
+        33,
+        AuxSlotLatch,
+        1.00
+    ),
+    gun!(
+        "ПЕРЕКРЁСТНАЯ ОСЬ",
+        "Две свои пули разных моделей меняются курсами на пересечении.",
+        19,
+        1,
+        33,
+        AuxOrbitSwap,
+        0.99
+    ),
+    gun!(
+        "РЕЗЕРВНЫЙ КАЛИБР",
+        "Первый запасной ствол меняет дугу или пробой. Запаска не тратится.",
+        22,
+        0,
+        33,
+        AuxBorrowSpare,
+        0.97
+    ),
+    gun!(
+        "РАЗЪЁМ ДВОЙНОГО ТАПА",
+        "Отпусти и нажми огонь ещё раз: 8 сил за две слабые ветви одной летящей пули.",
+        25,
+        1,
+        39,
+        AuxTapSplit,
+        0.99
+    ),
+    gun!(
+        "РУЧНОЙ ВЗВОД",
+        "Ручной прицел после выстрела взводит заряд. Без него пуля проходит врагов.",
+        28,
+        2,
+        32,
+        AuxManualNock,
+        1.02
+    ),
+    GunSpec {
+        name: "ПЕРЕХОДНАЯ ИГЛА",
+        desc: "Реальный выстрел другой руки переносит место отложенной иглы без смены её срока.",
+        unlock: 33,
+        chassis: 0,
+        cooldown: 9,
+        pattern: &[
+            Ray {
+                angle: 0.,
+                delay: 0,
+                motion: Motion::Normal,
+                speed: 1.,
+            },
+            Ray {
+                angle: 0.,
+                delay: 23,
+                motion: Motion::AuxQueuedShift,
+                speed: 0.94,
+            },
+        ],
+    },
+    gun!(
+        "КАРМАННЫЙ ШТЫРЬ",
+        "Штырь паркуется. Пройди через него, чтобы пустить по своему прицелу.",
+        37,
+        1,
+        35,
+        AuxRelayPickup,
+        0.92
+    ),
+    gun!(
+        "МУФТА КВИТАНЦИИ",
+        "Новая успешная пара перенаправит один уже летящий заряд к видимой цели.",
+        43,
+        2,
+        34,
+        AuxReceiptPath,
+        0.95
     ),
 ];
 #[cfg(test)]

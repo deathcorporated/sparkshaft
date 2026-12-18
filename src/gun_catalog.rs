@@ -122,6 +122,25 @@ pub enum Motion {
     AuxThinSpent,
     AuxTwinned,
     AuxCrownSpent,
+    AuxSlotLatch,
+    AuxOrbitSwap,
+    AuxBorrowSpare,
+    AuxTapSplit,
+    AuxManualNock,
+    AuxQueuedShift,
+    AuxRelayPickup,
+    AuxReceiptPath,
+    AuxSlotZero,
+    AuxSlotOne,
+    AuxSwapped,
+    AuxBorrowed,
+    AuxSplitOut,
+    AuxManualArmed,
+    AuxQueueMoved,
+    AuxPickupPark,
+    AuxPickupOut,
+    AuxReceiptOut,
+
     ConduitFlare, ConduitIce, ConduitLatched, ConduitCounter, ConduitCrook, ConduitReleased,
     CurtainSalvage,
     TetherAnchor,
@@ -533,6 +552,14 @@ pub const GUNS: [GunSpec; 134 + crate::ranged_aux_catalog::COUNT + crate::ranged
     crate::ranged_aux_catalog::AUX[13],
     crate::ranged_aux_catalog::AUX[14],
     crate::ranged_aux_catalog::AUX[15],
+    crate::ranged_aux_catalog::AUX[16],
+    crate::ranged_aux_catalog::AUX[17],
+    crate::ranged_aux_catalog::AUX[18],
+    crate::ranged_aux_catalog::AUX[19],
+    crate::ranged_aux_catalog::AUX[20],
+    crate::ranged_aux_catalog::AUX[21],
+    crate::ranged_aux_catalog::AUX[22],
+    crate::ranged_aux_catalog::AUX[23],
     crate::ranged_spell_conduit::CATALOG[0],
     crate::ranged_spell_conduit::CATALOG[1],
     crate::ranged_spell_conduit::CATALOG[2],
@@ -564,7 +591,8 @@ mod tests {
                     && r.delay <= 30
             }));
             assert!(spec.chassis < 3);
-            assert!(spec.cooldown > u16::from(spec.pattern.iter().map(|r| r.delay).max().unwrap()));
+            let deliberate_queue = spec.pattern.iter().any(|r|r.motion==Motion::AuxQueuedShift);
+            assert!(deliberate_queue || spec.cooldown > u16::from(spec.pattern.iter().map(|r| r.delay).max().unwrap()));
             assert!(spec.pattern.len() <= 12);
             assert!(!spec.desc.is_empty());
             if i < 3 {
@@ -585,6 +613,7 @@ mod tests {
                 && i != 126
                 && i != crate::ranged_aux_catalog::FIRST
                 && i != crate::ranged_aux_catalog::FIRST_NEXT
+                && i != crate::ranged_aux_catalog::FIRST_THIRD
             {
                 assert!(spec.unlock > GUNS[i - 1].unlock);
             }

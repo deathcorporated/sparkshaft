@@ -285,6 +285,7 @@ pub struct Run {
     ranged_f: ranged_wave_f::Kit,
     ranged_g: ranged_wave_g::Kit,
     aux_last_hp: u8,
+    aux_gear: ranged_aux_runtime::AuxGear,
     ranged_h: ranged_wave_h::Kit,
     ranged_i: ranged_wave_i::Kit,
     ranged_j: ranged_wave_j::Kit,
@@ -424,6 +425,7 @@ impl Run {
             ranged_f: Default::default(),
             ranged_g: Default::default(),
             aux_last_hp: 0,
+            aux_gear: Default::default(),
             ranged_h: Default::default(),
             ranged_i: Default::default(),
             ranged_j: Default::default(),
@@ -1841,6 +1843,7 @@ impl Run {
         let melee = self.melee_frame(self.active_melee_tool(), i);
         self.wave_b_tick(i, melee);
         let gun_id = self.active_gun_id();
+        self.aux_gear_input(gun_id, i, melee, pointing);
         let tether = self.wave_i_anchor_press(gun_id, i, melee);
         let queued_dodge = self.wave_g_fire(gun_id, i.fire, melee);
         let fire = self.wave_f_fire(gun_id, i.fire, melee) || queued_dodge.is_some();
@@ -1864,7 +1867,11 @@ impl Run {
                     .or_else(|| self.wave_j_parry_aim(gun_id))
                     .or_else(|| self.wave_m_guard_aim(gun_id))
                     .unwrap_or(self.aim);
+                let old_shots = self.shots.len();
                 self.shoot(aim, s, false, gun_id);
+                if self.shots.len() > old_shots {
+                    self.aux_gear_after_shot(gun_id);
+                }
                 self.wave_c_counterweight(gun_id);
             }
             if std::mem::take(&mut self.hero_switch_echo) && self.hero.signature(5) {
@@ -2169,6 +2176,11 @@ impl Run {
                     },
                 ) in spec.pattern.iter().enumerate()
                 {
+                    if motion == Motion::AuxQueuedShift && (echo || self.queued_rays.iter().any(|q| {
+                        matches!(q.motion, Motion::AuxQueuedShift | Motion::AuxQueueMoved)
+                    })) {
+                        continue;
+                    }
                     let ray = QueuedRay {
                         frames: delay.saturating_add(1),
                         origin: (x, y),
@@ -2349,6 +2361,7 @@ impl Run {
         } else {
             speed
         };
+        let motion = self.aux_emit_motion(motion);
         self.wave_d_emitted(motion);
         self.push_shot(Shot {
             x,
@@ -2738,6 +2751,7 @@ impl Run {
         self.wave_l_join(&mut existing);
         self.aux_cross(&mut existing);
         self.aux_next_cross(&mut existing);
+        self.aux_gear_cross(&mut existing);
         let mut kept = Vec::with_capacity(existing.len());
         for mut p in existing.drain(..) {
             if p.age == 0 {
@@ -2763,7 +2777,7 @@ impl Run {
                 }
                 continue;
             }
-            if self.aux_wait(&mut p) || self.conduit_wants_wait(&mut p) {
+            if self.aux_wait(&mut p) || self.conduit_wants_wait(&mut p) || self.aux_gear_pause(&mut p) {
                 kept.push(p);
                 continue;
             }

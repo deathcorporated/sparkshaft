@@ -889,6 +889,14 @@ fn arsenal(c: &mut Canvas<'_>, h: &Town) {
             ConduitIce | ConduitLatched => 0xa1e3f8,
             ConduitCounter | ConduitReleased => 0xffd085,
             ConduitCrook => 0xd6a3e6,
+            AuxSlotLatch | AuxSlotZero | AuxSlotOne => 0xffb861,
+            AuxOrbitSwap | AuxSwapped => 0xbbadef,
+            AuxBorrowSpare | AuxBorrowed => 0xb6edb9,
+            AuxTapSplit | AuxSplitOut => 0xff9eb6,
+            AuxManualNock | AuxManualArmed => 0xa9e9f1,
+            AuxQueuedShift | AuxQueueMoved => 0xe5ce9c,
+            AuxRelayPickup | AuxPickupPark | AuxPickupOut => 0xa3e4ca,
+            AuxReceiptPath | AuxReceiptOut => 0xb6c2ff,
         };
         let x = 237 + i32::from(ray.delay).min(24) * 4;
         let y = 154 + (ray.angle * 5.0).round().clamp(-4., 4.) as i32;
