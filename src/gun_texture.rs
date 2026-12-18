@@ -467,6 +467,8 @@ mod ranged_aux_art_ensemble;
 mod ranged_aux_art_ballistic;
 #[path = "ranged_aux_art_flight.rs"]
 mod ranged_aux_art_flight;
+#[path = "ranged_aux_art_machine.rs"]
+mod ranged_aux_art_machine;
 #[path = "ranged_aux_art_gear.rs"]
 mod ranged_aux_art_gear;
 #[path = "ranged_aux_art_next.rs"]
@@ -1799,8 +1801,10 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
                 ranged_aux_art_ensemble::stamp(&mut s, i - 24)
             } else if i < 40 {
                 ranged_aux_art_ballistic::stamp(&mut s, i - 32)
-            } else {
+            } else if i < 48 {
                 ranged_aux_art_flight::stamp(&mut s, i - 40)
+            } else {
+                ranged_aux_art_machine::stamp(&mut s, i - 48)
             }
         })
         && !sparkshaft::ranged_spell_conduit::relative(id)

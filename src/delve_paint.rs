@@ -2724,6 +2724,31 @@ pub fn paint_adjusted_bound(
                 }
             }
         }
+        if let Some((kind, color)) = b.aux_machine_readout() {
+            let (x, y) = (b.x.round() as i32, b.y.round() as i32);
+            if (19..=365).contains(&x) && (61..=196).contains(&y) {
+                match kind {
+                    0 => {
+                        c.circle(x, y, 3, color, false);
+                        c.p(x, y, color);
+                        continue;
+                    }
+                    1 => {
+                        c.circle(x, y, 4, color, false);
+                        c.line((x-3,y),(x+3,y),color,false);
+                        c.line((x,y-3),(x,y+3),color,false);
+                        if let Some((dx, dy)) = b.aux_machine_heading() {
+                            let tip = (x + (dx * 7.).round() as i32, y + (dy * 7.).round() as i32);
+                            c.line((x, y), tip, color, false);
+                            c.p(tip.0, tip.1, PAPER);
+                        }
+                        continue;
+                    }
+                    2 => c.circle(x, y, 3, color, false),
+                    _ => c.p(x, y, color),
+                }
+            }
+        }
         if let Some(tips) = b.aux_shear_edges() {
             for (x, y) in tips.map(|(x, y)| (x.round() as i32, y.round() as i32)) {
                 if (15..=369).contains(&x) && (57..=200).contains(&y) {

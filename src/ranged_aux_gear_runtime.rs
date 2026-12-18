@@ -36,6 +36,11 @@ impl Run {
                 Some(1) => AuxSlotOne,
                 _ => Motion::Normal,
             },
+            AuxEngineTrace => match active_slot(self) {
+                Some(0) => AuxEngineTrace,
+                Some(1) => AuxEngineTraceAlt,
+                _ => Motion::Normal,
+            },
             _ => self.aux_iv_emit(motion),
         }
     }

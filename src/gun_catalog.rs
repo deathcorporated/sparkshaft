@@ -181,6 +181,17 @@ pub enum Motion {
     AuxFlankWrap,
     AuxFlankBite,
     AuxFiniteSpent,
+    AuxEngineCock,
+    AuxEngineDrop,
+    AuxEnginePull,
+    AuxEngineReturn,
+    AuxEngineBackRay,
+    AuxEngineTrace,
+    AuxEngineTraceAlt,
+    AuxEnginePin,
+    AuxEnginePinAlt,
+    AuxEngineGuide,
+    AuxEngineSide,
 
 
 
@@ -879,6 +890,12 @@ pub const GUNS: [GunSpec; 174 + crate::ranged_aux_catalog::COUNT + crate::ranged
     crate::ranged_foundry_primer::CATALOG[1],
     crate::ranged_foundry_primer::CATALOG[2],
     crate::ranged_foundry_primer::CATALOG[3],
+    crate::ranged_aux_catalog::AUX[48],
+    crate::ranged_aux_catalog::AUX[49],
+    crate::ranged_aux_catalog::AUX[50],
+    crate::ranged_aux_catalog::AUX[51],
+    crate::ranged_aux_catalog::AUX[52],
+    crate::ranged_aux_catalog::AUX[53],
 ];
 pub const SIGNAL_FIRST: usize = crate::ranged_signal_catalog::first(&GUNS);
 pub const THREADWORK_FIRST: usize = crate::ranged_threadwork_catalog::first(&GUNS);
@@ -948,6 +965,7 @@ mod tests {
                 && i != crate::ranged_guardrails::FIRST
                 && i != crate::ranged_aux_catalog::FIRST_FOURTH
                 && i != crate::ranged_aux_catalog::FIRST_FIFTH
+                && i != crate::ranged_aux_catalog::FIRST_SEVENTH
                 && i != crate::ranged_aux_catalog::FIRST_SIXTH
                 && i != crate::delve::ranged_rescue::FIRST
             {

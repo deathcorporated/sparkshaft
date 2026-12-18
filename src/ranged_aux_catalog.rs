@@ -2,7 +2,7 @@
 //! An append-only authored catalog block, numbered by relative offset. Append
 //! after the main waves, not between existing records.
 use crate::gun_catalog::{GunSpec, Motion, Ray};
-pub const COUNT: usize = 48;
+pub const COUNT: usize = 54;
 const BAND: usize = 8;
 /// Real catalog markers allow another wave between the two auxiliary bands.
 /// Therefore existing IDs never change when this second band ships later.
@@ -12,6 +12,7 @@ pub const FIRST_THIRD: usize = first_of(2);
 pub const FIRST_FOURTH: usize = first_of(3);
 pub const FIRST_FIFTH: usize = first_of(4);
 pub const FIRST_SIXTH: usize = first_of(5);
+pub const FIRST_SEVENTH: usize = first_of(6);
 const fn first_of(band: usize) -> usize {
     let mut i = 0;
     loop {
@@ -25,6 +26,7 @@ const fn first_of(band: usize) -> usize {
                 || (band == 2 && matches!(ray.motion, Motion::AuxSlotLatch))
                 || (band == 3 && matches!(ray.motion, Motion::AuxSoloYoke))
                 || (band == 4 && matches!(ray.motion, Motion::AuxElliptic))
+                || (band == 6 && matches!(ray.motion, Motion::AuxEngineCock))
                 || (band == 5 && matches!(ray.motion, Motion::AuxOpenSpiral))
             {
                 return i;
@@ -41,6 +43,7 @@ pub fn relative(id: usize) -> Option<usize> {
         FIRST_FOURTH,
         FIRST_FIFTH,
         FIRST_SIXTH,
+        FIRST_SEVENTH,
     ]
     .into_iter()
     .enumerate()
@@ -48,6 +51,7 @@ pub fn relative(id: usize) -> Option<usize> {
         id.checked_sub(b)
             .filter(|&n| n < BAND)
             .map(|n| n + i * BAND)
+            .filter(|&n| n < COUNT)
     })
 }
 pub const fn id(n: usize) -> Option<usize> {
@@ -60,6 +64,7 @@ pub const fn id(n: usize) -> Option<usize> {
                 FIRST_FOURTH,
                 FIRST_FIFTH,
                 FIRST_SIXTH,
+                FIRST_SEVENTH,
             ][n / BAND]
                 + n % BAND,
         )
@@ -97,6 +102,10 @@ pub const fn browser_tag(m: Motion) -> Option<u8> {
         | AuxFlankBite | AuxShearTips => 2,
         AuxImpactRecoil | AuxCounterAim => 8,
         AuxFinitePierce | AuxFiniteSpent => 32,
+        AuxEngineCock => 8,
+        AuxEngineDrop | AuxEnginePull | AuxEngineSide => 2,
+        AuxEngineReturn | AuxEngineBackRay => 1,
+        AuxEngineTrace | AuxEngineTraceAlt | AuxEnginePin | AuxEnginePinAlt | AuxEngineGuide => 16,
         _ => return None,
     })
 }
@@ -597,6 +606,60 @@ pub const AUX: [GunSpec; COUNT] = [
         34,
         AuxFinitePierce,
         0.96
+    ),
+    gun!(
+        "ЗАВОДНАЯ РЕЙКА",
+        "Заряжается коротким ходом назад, затем бьёт прямо по исходному прицелу.",
+        7,
+        0,
+        28,
+        AuxEngineCock,
+        1.10
+    ),
+    gun!(
+        "ОТВЕС",
+        "Заряд всегда изгибает путь вниз по комнате, даже при стрельбе вверх.",
+        11,
+        0,
+        26,
+        AuxEngineDrop,
+        1.02
+    ),
+    gun!(
+        "МЕДНАЯ ТЯГА",
+        "Попадание подтягивает живого обычного врага к точке выстрела. Стены удерживают.",
+        17,
+        2,
+        33,
+        AuxEnginePull,
+        0.96
+    ),
+    gun!(
+        "СЛЕДОМ",
+        "После попадания из точки впереди летит короткая обратная искра. Первую цель не бьёт.",
+        23,
+        1,
+        34,
+        AuxEngineReturn,
+        1.03
+    ),
+    gun!(
+        "КОПИР",
+        "Оставь штифт. Пройди через него новой пулей того же слота: она примет курс штифта.",
+        30,
+        0,
+        30,
+        AuxEngineTrace,
+        0.96
+    ),
+    gun!(
+        "БОКОВОЙ УПОР",
+        "Выстрел смещает героя вправо от прицела; ход стоит 14 выносливости и не защищает.",
+        37,
+        2,
+        34,
+        AuxEngineSide,
+        1.01
     ),
 ];
 #[cfg(test)]

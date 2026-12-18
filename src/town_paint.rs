@@ -1029,6 +1029,12 @@ fn arsenal(c: &mut Canvas<'_>, h: &Town) {
             AuxCounterAim => 0xa8d9e6,
             AuxShearTips => 0xade0ae,
             AuxFinitePierce | AuxFiniteSpent => 0xe9ba8d,
+            AuxEngineCock => 0xf0ab80,
+            AuxEngineDrop => 0xbdc4f5,
+            AuxEnginePull => 0xebaa92,
+            AuxEngineReturn | AuxEngineBackRay => 0xf3ca81,
+            AuxEngineTrace | AuxEngineTraceAlt | AuxEnginePin | AuxEnginePinAlt | AuxEngineGuide => 0x9de7bb,
+            AuxEngineSide => 0x9dd9ed,
         };
         let x = 237 + i32::from(ray.delay).min(24) * 4;
         let y = 154 + (ray.angle * 5.0).round().clamp(-4., 4.) as i32;

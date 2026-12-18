@@ -3017,6 +3017,7 @@ impl Run {
         self.next_screen_collisions(&mut existing);
         self.aux_next_cross(&mut existing);
         self.aux_gear_cross(&mut existing);
+        self.aux_vii_cross(&mut existing);
         self.aux_iv_sample(&existing);
         self.tech_slowed_collisions(&mut existing);
         self.threadwork_before_shots(&mut existing);
@@ -3077,7 +3078,7 @@ impl Run {
                 }
                 continue;
             }
-            if let Some(keep)=self.aux_vi_flight(&mut p).or_else(|| self.aux_v_flight(&mut p)) {
+            if let Some(keep)=self.aux_vii_flight(&mut p).or_else(|| self.aux_vi_flight(&mut p)).or_else(|| self.aux_v_flight(&mut p)) {
                 if keep {kept.push(p);}
                 continue;
             }
@@ -3125,7 +3126,9 @@ impl Run {
             }
             let px = p.x + p.vx;
             let py = p.y + p.vy;
-            if !self.rescue_spacing_clear(&p, (px, py)) {
+            if !self.rescue_spacing_clear(&p, (px, py))
+                || !self.aux_vii_clear(&p, (px, py))
+            {
                 continue;
             }
             if self.wave_b_projectile(&p, (px, py)) || self.workshop_d_capture(&p, (px, py)) {
@@ -3419,6 +3422,9 @@ impl Run {
                     let mark_before = self.enemies[n].marked;
                     self.impact(&p, n, s);
                     self.aux_after_contact(&p, n, before, exposed);
+                    if before > self.enemies[n].hp {
+                        self.aux_vii_landed(&p, n, s);
+                    }
                     p.damage = original_damage;
                     if before > self.enemies[n].hp && (self.aux_v_bank(&mut p,n) || self.aux_vi_landed(&mut p,n)) {
                         kept.push(p);

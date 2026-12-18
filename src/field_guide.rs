@@ -290,6 +290,12 @@ fn motion_name(motion: Motion) -> &'static str {
         Motion::AuxCounterAim => "РУЧНОЙ ТОРМОЗ",
         Motion::AuxShearTips => "ВРАЩАЮЩИЕСЯ КРОМКИ",
         Motion::AuxFinitePierce | Motion::AuxFiniteSpent => "МЯГКИЙ ПРОБОЙ",
+        Motion::AuxEngineCock => "КОРОТКИЙ ВЗВОД",
+        Motion::AuxEngineDrop => "ТЯГОТЕНИЕ К ПОЛУ",
+        Motion::AuxEnginePull => "ПОДТЯГИВАНИЕ",
+        Motion::AuxEngineReturn | Motion::AuxEngineBackRay => "СЛЕДОМ",
+        Motion::AuxEngineTrace | Motion::AuxEnginePin | Motion::AuxEngineGuide => "КОПИР",
+        Motion::AuxEngineSide => "БОКОВОЙ ТОЛЧОК",
     }
 }
 
