@@ -23,6 +23,24 @@ pub enum Mechanic {
     Tension,
     GravitySeal,
 }
+impl Mechanic {
+    pub fn instruction(self) -> &'static str {
+        match self {
+            Self::Spokes => "ШАГНИ МЕЖДУ СПИЦАМИ",
+            Self::Sump => "F У НАСОСА ИЛИ НА СУХОЙ БЕРЕГ",
+            Self::Memory => "СОЙДИ С ПРОШЛЫХ ТОЧЕК",
+            Self::Brake => "НЕ БЕГИ К ЦЕНТРУ НА УДАРЕ",
+            Self::Noise => "НЕ СТРЕЛЯЙ ПЕРЕД ЩЕЛЧКОМ",
+            Self::Airlock => "ВСТАНЬ В СВЕТЛОЕ КОЛЬЦО",
+            Self::Counterflow => "ИДИ ПО СТРЕЛКАМ",
+            Self::Cantilever => "ПОКИНЬ ПОЛОСУ ДАЛЬНЕЙ БАЛКИ",
+            Self::GateLatch => "ПЕРЕСЕКИ ВЕРТИКАЛЬНУЮ ЧЕРТУ",
+            Self::Watchglass => "УЙДИ С ЛУЧА ИЛИ ЗА КАМЕНЬ",
+            Self::Tension => "СОКРАТИ ДИСТАНЦИЮ ДО БОССА",
+            Self::GravitySeal => "В КРУГЕ ИДИ, НО НЕ РЫВКОМ",
+        }
+    }
+}
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Pattern {
     pub mechanic: Mechanic,
@@ -153,6 +171,10 @@ pub enum DeskAction {
 impl Desk {
     pub fn page(self) -> usize {
         self.cursor / PAGE
+    }
+    pub fn visual_cursor(mut self, source: Self) -> Self {
+        self.cursor = source.cursor;
+        self
     }
     pub fn cursor(self) -> usize {
         self.cursor % PAGE
@@ -340,7 +362,14 @@ fn danger(r: &Run, c: Cue) -> bool {
             let near = ((angle - dir) * 3.).sin().abs() < 0.31;
             near && dist(q, base) > 13. && line_clear(&r.layout.cover, base, q)
         }
-        Sump => !c.marked && (q.0 - 192.) * (c.point.0 - 192.) >= 0. && (q.0 - 192.).abs() > 8.,
+        Sump => {
+            !c.marked
+                && if c.point.0 >= 192. {
+                    q.0 > 200.
+                } else {
+                    q.0 < 184.
+                }
+        }
         Memory => {
             let n = usize::from(c.tick / 9);
             inside(q, c.history[n], 17.) && line_clear(&r.layout.cover, c.history[n], q)
@@ -482,6 +511,9 @@ impl Run {
                         self.mode = Mode::Won;
                     } else {
                         if danger(self, cue) {
+                            if cue.kind == GravitySeal {
+                                self.dodge = 0;
+                            }
                             self.hurt();
                         }
                         if self.hp == 0 {
@@ -506,5 +538,241 @@ impl Run {
         });
         self.guardian_program = Some(e);
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn trial(key: u16, start: Point) -> Run {
+        let mut r = Run::from_guardian_program(key).unwrap();
+        (r.px, r.py) = start;
+        r.auto_aim = false;
+        r.hero_guard_ready = false;
+        r
+    }
+    fn drive(r: &mut Run, dx: i8, dy: i8, fire: bool, dodge: bool) {
+        r.step(Input {
+            dx,
+            dy,
+            ax: 0,
+            ay: -1,
+            fire,
+            dodge,
+            ..Input::default()
+        });
+    }
+    fn until(r: &mut Run, phase: Phase, tick: u8) {
+        for _ in 0..235 {
+            if r.guardian_program
+                .unwrap()
+                .cue
+                .is_some_and(|c| c.phase == phase && c.tick >= tick)
+            {
+                return;
+            }
+            drive(r, 0, 0, false, false);
+        }
+        panic!(
+            "no expected phase on program {}",
+            r.guardian_program.unwrap().key
+        );
+    }
+    fn walk(r: &mut Run, target: Point) {
+        for _ in 0..130 {
+            let d = diff(target, p(r));
+            if dist(p(r), target) < 5. {
+                return;
+            }
+            let key = |v: f32| if v.abs() > 2. { v.signum() as i8 } else { 0 };
+            drive(r, key(d.0), key(d.1), false, false);
+        }
+        panic!("counter path blocked to {target:?}");
+    }
+    #[test]
+    fn stable_ids_complete_legal_pages_and_actual_program_not_early_damage() {
+        let mut existing = std::collections::HashSet::new();
+        for (i, s) in PROGRAMS.iter().enumerate() {
+            assert_eq!(usize::from(s.key), usize::from(FIRST) + i);
+            assert!(existing.insert(s.attacks[0].mechanic));
+            assert_ne!(s.attacks[0].mechanic, s.attacks[1].mechanic);
+            let mut r = trial(s.key, (192., 180.));
+            until(&mut r, Phase::Tell, s.attacks[0].tell - 2);
+            assert_eq!(r.hp, HP);
+            assert!(!r.is_campaign());
+        }
+        let mut menu = Desk::default();
+        assert_eq!(
+            menu.menu(GuardianDesk::default(), 0, 1, true, false),
+            DeskAction::Locked
+        );
+        let mut older = GuardianDesk::default();
+        older.recognize_prior_clear(true);
+        assert_eq!(menu.page(), 1);
+        assert_eq!(menu.menu(older, -1, 0, true, false), DeskAction::Start(19));
+    }
+    #[test]
+    fn spokes_leave_gaps_between_actual_locked_angles() {
+        let mut fail = trial(14, (192., 180.));
+        until(&mut fail, Phase::Live, 17);
+        assert!(fail.hp < HP);
+        let mut pass = trial(14, (192., 180.));
+        drive(&mut pass, 0, 0, false, false);
+        walk(&mut pass, (171., 180.));
+        until(&mut pass, Phase::Live, 20);
+        assert_eq!(pass.hp, HP);
+    }
+    #[test]
+    fn sump_pump_on_tell_saves_wet_side_but_not_unattended_bank() {
+        let mut fail = trial(15, (225., 180.));
+        until(&mut fail, Phase::Live, 9);
+        assert!(fail.hp < HP);
+        let mut pass = trial(15, (225., 180.));
+        drive(&mut pass, 0, 0, false, false);
+        walk(&mut pass, (236., 157.));
+        pass.step(Input {
+            forge: true,
+            ..Input::default()
+        });
+        until(&mut pass, Phase::Live, 9);
+        assert_eq!(pass.hp, HP);
+    }
+    #[test]
+    fn archivist_only_hits_historical_waypoints() {
+        let mut fail = trial(16, (193., 180.));
+        until(&mut fail, Phase::Live, 20);
+        assert!(fail.hp < HP);
+        let mut pass = trial(16, (193., 180.));
+        until(&mut pass, Phase::Tell, 43);
+        walk(&mut pass, (157., 180.));
+        until(&mut pass, Phase::Live, 20);
+        assert_eq!(pass.hp, HP);
+    }
+    #[test]
+    fn brake_punishes_late_move_inward_but_stationary_recovers() {
+        let mut fail = trial(17, (192., 180.));
+        until(&mut fail, Phase::Live, 7);
+        drive(&mut fail, 0, -1, false, false);
+        assert!(fail.hp < HP);
+        let mut pass = trial(17, (192., 180.));
+        until(&mut pass, Phase::Live, 9);
+        assert_eq!(pass.hp, HP);
+    }
+    #[test]
+    fn noise_tracks_actual_primary_attack_not_pressing_direction() {
+        let mut fail = trial(18, (192., 180.));
+        until(&mut fail, Phase::Tell, 11);
+        drive(&mut fail, 0, 0, true, false);
+        until(&mut fail, Phase::Live, 9);
+        assert!(fail.hp < HP);
+        let mut pass = trial(18, (192., 180.));
+        until(&mut pass, Phase::Live, 9);
+        assert_eq!(pass.hp, HP);
+    }
+    #[test]
+    fn airlock_has_walkable_new_safe_chamber() {
+        let mut fail = trial(19, (192., 180.));
+        until(&mut fail, Phase::Live, 7);
+        assert!(fail.hp < HP);
+        let mut pass = trial(19, (192., 180.));
+        drive(&mut pass, 0, 0, false, false);
+        walk(&mut pass, (146., 138.));
+        until(&mut pass, Phase::Live, 8);
+        assert_eq!(pass.hp, HP);
+    }
+    #[test]
+    fn same_tick_motion_opposes_or_honors_counterflow() {
+        let mut fail = trial(20, (215., 180.));
+        until(&mut fail, Phase::Live, 7);
+        drive(&mut fail, 1, 0, false, false);
+        assert!(fail.hp < HP);
+        let mut pass = trial(20, (215., 180.));
+        until(&mut pass, Phase::Live, 7);
+        drive(&mut pass, -1, 0, false, false);
+        assert_eq!(pass.hp, HP);
+    }
+    #[test]
+    fn cantilever_carves_strip_not_circle() {
+        let mut fail = trial(21, (201., 152.));
+        until(&mut fail, Phase::Live, 9);
+        assert!(fail.hp < HP);
+        let mut pass = trial(21, (201., 152.));
+        drive(&mut pass, 0, 0, false, false);
+        walk(&mut pass, (201., 178.));
+        until(&mut pass, Phase::Live, 9);
+        assert_eq!(pass.hp, HP);
+    }
+    #[test]
+    fn latch_window_witnesses_real_crossing() {
+        let mut fail = trial(22, (192., 180.));
+        drive(&mut fail, 0, 0, false, false);
+        walk(&mut fail, (169., 180.));
+        until(&mut fail, Phase::Live, 9);
+        assert!(fail.hp < HP);
+        let mut pass = trial(22, (192., 180.));
+        drive(&mut pass, 0, 0, false, false);
+        walk(&mut pass, (148., 180.));
+        walk(&mut pass, (172., 180.));
+        until(&mut pass, Phase::Live, 9);
+        assert_eq!(pass.hp, HP);
+    }
+    #[test]
+    fn watchglass_holds_painted_line_visible_from_reflector() {
+        let mut fail = trial(23, (192., 180.));
+        until(&mut fail, Phase::Live, 9);
+        assert!(fail.hp < HP);
+        let mut pass = trial(23, (192., 180.));
+        drive(&mut pass, 0, 0, false, false);
+        walk(&mut pass, (228., 180.));
+        until(&mut pass, Phase::Live, 9);
+        assert_eq!(pass.hp, HP);
+    }
+    #[test]
+    fn tension_counterintuitively_rewards_closing_distance() {
+        let mut fail = trial(24, (192., 181.));
+        until(&mut fail, Phase::Live, 9);
+        assert!(fail.hp < HP);
+        let mut pass = trial(24, (192., 181.));
+        drive(&mut pass, 0, 0, false, false);
+        walk(&mut pass, (192., 156.));
+        until(&mut pass, Phase::Live, 9);
+        assert_eq!(pass.hp, HP);
+    }
+    #[test]
+    fn gravity_checks_actual_dodge_state_before_shared_invulnerability_and_has_stationary_counter()
+    {
+        let mut fail = trial(25, (192., 180.));
+        until(&mut fail, Phase::Live, 7);
+        drive(&mut fail, 1, 0, false, true);
+        // A dodge is already immune to direct contact; the seal cancels its
+        // sprint on the marked beat before a second hit is applied.
+        assert_eq!(fail.dodge, 0);
+        assert!(fail.hp < HP);
+        let mut pass = trial(25, (192., 180.));
+        until(&mut pass, Phase::Live, 9);
+        assert_eq!(pass.hp, HP);
+    }
+    #[test]
+    fn genuine_ballistics_can_end_program_and_credit_once() {
+        let mut r = trial(23, (192., 182.));
+        r.enemies[0].hp = 1;
+        for _ in 0..75 {
+            drive(&mut r, 0, 0, true, false);
+            if r.mode == Mode::Won {
+                break;
+            }
+        }
+        assert_eq!(
+            r.guardian_program_status(),
+            Some(Status::Result(Finish::DefeatedGuardian))
+        );
+        let mut d = Desk::default();
+        assert_eq!(d.claim(&r), Some(23));
+        assert_eq!(d.claim(&r), None);
+        assert!(Desk::decode(&d.encode()).unwrap().has(23));
+        assert!(
+            Desk::decode("gp1:0000000000000001000000000000000000000000000000000000000000000000")
+                .is_none()
+        );
     }
 }

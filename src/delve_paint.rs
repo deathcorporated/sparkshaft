@@ -365,7 +365,8 @@ fn enemy(
 fn hud(c: &mut Canvas<'_>, r: &Run) {
     let dispatcher = r.guardian_trial.is_some()
         || r.guardian_wave_b_trial.is_some()
-        || r.guardian_wave_c_trial.is_some();
+        || r.guardian_wave_c_trial.is_some()
+        || r.guardian_program.is_some();
     c.r(0, 0, W, 45, INK);
     c.r(0, 44, W, 1, 0x684958);
     c.t("ИСКРОШАХТА", 10, 7, 1, GOLD);
@@ -478,7 +479,9 @@ fn hud(c: &mut Canvas<'_>, r: &Run) {
     }
 
     if dispatcher {
-        let hint = if let Some(trial) = r.guardian_wave_c_trial {
+        let hint = if let Some(e) = r.guardian_program {
+            e.cue.map_or("АРХИВ ИСПЫТАНИЙ", |c| c.kind.instruction())
+        } else if let Some(trial) = r.guardian_wave_c_trial {
             trial.id.plan().hint
         } else if let Some(trial) = r.guardian_wave_b_trial {
             match trial.id {
@@ -1450,7 +1453,8 @@ fn contract(c: &mut Canvas<'_>, r: &Run, mode: &Mode) {
     if *mode == Mode::Won
         && (r.guardian_trial.is_some()
             || r.guardian_wave_b_trial.is_some()
-            || r.guardian_wave_c_trial.is_some())
+            || r.guardian_wave_c_trial.is_some()
+            || r.guardian_program.is_some())
     {
         c.center("ИСПЫТАНИЕ ПРОЙДЕНО", 192, 66, 2, GOLD);
         c.center(r.layout.title, 192, 91, 1, PAPER);
@@ -1809,7 +1813,9 @@ pub fn paint_adjusted(out: &mut [u8], r: &Run, reduced: bool) {
         world_fixtures(&mut c, r, reduced);
         world_contour(&mut c, r);
     }
-    if let Some(cue) = r.extra_guardians.cue() {
+    if let Some(cue) = r.guardian_program.and_then(|e| e.cue) {
+        crate::guardian_programs_paint::cue(c.0, cue, &r.layout.cover, reduced);
+    } else if let Some(cue) = r.extra_guardians.cue() {
         crate::extra_guardians_paint::telegraph(c.0, cue, &r.layout.cover, reduced);
     } else if let Some(cue) = r.guardian_wave_b_trial.and_then(|t| t.cue) {
         crate::guardian_wave_b_paint::cue(c.0, cue, &r.layout.cover, reduced);
@@ -1867,6 +1873,17 @@ pub fn paint_adjusted(out: &mut [u8], r: &Run, reduced: bool) {
         }
         let (x, y) = (e.x as i32, e.y as i32);
         if std::ptr::eq(e, &r.enemies[0])
+            && r.guardian_program.is_some()
+            && crate::hi_canvas::is_native(c.0)
+        {
+            let rule = r.guardian_program.unwrap();
+            let phase = rule
+                .cue
+                .map_or(sparkshaft::delve::guardian_programs::Phase::Tell, |q| {
+                    q.phase
+                });
+            crate::guardian_programs_paint::actor(c.0, rule.key, (e.x, e.y), phase, reduced);
+        } else if std::ptr::eq(e, &r.enemies[0])
             && r.guardian_trial.is_some()
             && crate::hi_canvas::is_native(c.0)
         {

@@ -15,6 +15,7 @@ mod font;
 mod forge_bench_art;
 mod forge_visual;
 mod grimoire_paint;
+mod guardian_programs_paint;
 mod guardian_trials_paint;
 mod guardian_wave_b_paint;
 mod guardian_wave_c_paint;

@@ -3,6 +3,7 @@
 use super::{ArenaPlay, Bind, Controls, Input, Mode, Run, TownKeys, delve_paint};
 use bevy::prelude::{ButtonInput, KeyCode};
 use sparkshaft::delve::{
+    guardian_programs::{Desk as ProgramDesk, DeskAction as ProgramAction},
     guardian_trials::{DispatcherMenu, Finish, GuardianDesk, Status, TrialId},
     guardian_wave_b::{DeskB, GuardianB},
     guardian_wave_c::{DeskC, GuardianC},
@@ -19,9 +20,10 @@ struct Ledger {
     a: GuardianDesk,
     b: DeskB,
     c: DeskC,
+    program: ProgramDesk,
 }
 impl Ledger {
-    fn encode(self) -> String {
+    fn legacy(self) -> String {
         format!(
             "dispatcher-v1\n{}\n{}\n{}\n",
             self.a.encode(),
@@ -29,17 +31,38 @@ impl Ledger {
             self.c.encode()
         )
     }
+    fn encode(self) -> String {
+        format!(
+            "dispatcher-v2\n{}\n{}\n{}\n{}\n",
+            self.a.encode(),
+            self.b.encode(),
+            self.c.encode(),
+            self.program.encode()
+        )
+    }
     fn decode(raw: &str) -> Option<Self> {
         let mut lines = raw.lines();
-        if lines.next()? != "dispatcher-v1" {
+        let version = lines.next()?;
+        if !matches!(version, "dispatcher-v1" | "dispatcher-v2") {
             return None;
         }
         let next = Self {
             a: GuardianDesk::decode(lines.next()?)?,
             b: DeskB::decode(lines.next()?)?,
             c: DeskC::decode(lines.next()?)?,
+            program: if version == "dispatcher-v1" {
+                ProgramDesk::default()
+            } else {
+                ProgramDesk::decode(lines.next()?)?
+            },
         };
-        (lines.next().is_none() && next.encode() == raw).then_some(next)
+        (lines.next().is_none()
+            && (if version == "dispatcher-v1" {
+                next.legacy()
+            } else {
+                next.encode()
+            }) == raw)
+            .then_some(next)
     }
     fn claimed(self, id: u8) -> bool {
         TrialId::ALL
@@ -47,9 +70,12 @@ impl Ledger {
             .is_some_and(|&t| self.a.claimed(t))
             || GuardianB::from_index(id).is_some_and(|t| self.b.claimed(t))
             || GuardianC::from_index(id).is_some_and(|t| self.c.earned(t))
+            || self.program.has(u16::from(id))
     }
     fn claim(&mut self, r: &Run) -> bool {
-        if r.guardian_trial.is_some() {
+        if r.guardian_program.is_some() {
+            self.program.claim(r).is_some()
+        } else if r.guardian_trial.is_some() {
             self.a.claim(r).is_some()
         } else if r.guardian_wave_b_trial.is_some() {
             self.b.claim(r).is_some()
@@ -69,6 +95,7 @@ pub(super) struct Session {
     a_menu: DispatcherMenu,
     b_menu: DeskB,
     c_menu: DeskC,
+    program_menu: ProgramDesk,
     arena: Option<Box<Run>>,
     lag: f64,
     pulses: Input,
@@ -94,6 +121,7 @@ impl Session {
             a_menu: DispatcherMenu::default(),
             b_menu: DeskB::default(),
             c_menu: DeskC::default(),
+            program_menu: ProgramDesk::default(),
             arena: None,
             lag: 0.,
             pulses: Input::default(),
@@ -169,7 +197,7 @@ impl Session {
             return true;
         }
         if !self.read_blocked && page != 0 {
-            self.page = (self.page as i8 + page.signum()).rem_euclid(3) as usize;
+            self.page = (self.page as i8 + page.signum()).rem_euclid(4) as usize;
             return true;
         }
         if self.read_blocked {
@@ -191,10 +219,14 @@ impl Session {
                 }
                 _ => None,
             },
-            _ => match self.c_menu.menu(a, nav, enter, false) {
+            2 => match self.c_menu.menu(a, nav, enter, false) {
                 sparkshaft::delve::guardian_wave_c::MenuAction::Start(id) => {
                     self.durable.c.launch(a, id)
                 }
+                _ => None,
+            },
+            _ => match self.program_menu.menu(a, nav, 0, enter, false) {
+                ProgramAction::Start(id) => self.durable.program.launch(a, id),
                 _ => None,
             },
         };
@@ -210,6 +242,7 @@ impl Session {
         r.guardian_trial_status()
             .or_else(|| r.guardian_wave_b_status())
             .or_else(|| r.guardian_wave_c_status())
+            .or_else(|| r.guardian_program_status())
     }
     fn finish(&mut self) -> Option<&'static str> {
         let Status::ExitTown(out) = Self::status(self.arena.as_deref()?)? else {
@@ -419,7 +452,12 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) -> bool {
     match d.page {
         0 => a::desk_menu(out, ledger.a, d.a_menu),
         1 => b::desk_page(out, ledger.a, ledger.b.visual_cursor(d.b_menu)),
-        _ => c::desk(out, ledger.a, ledger.c.visual_cursor(d.c_menu)),
+        2 => c::desk(out, ledger.a, ledger.c.visual_cursor(d.c_menu)),
+        _ => crate::guardian_programs_paint::page(
+            out,
+            ledger.a,
+            ledger.program.visual_cursor(d.program_menu),
+        ),
     }
     crate::hi_canvas::Canvas::new(out).rect(38 * 4, 185 * 4, 308 * 4, 17 * 4, 0x1e1927);
     font::label(
@@ -588,6 +626,7 @@ mod tests {
         tap(&mut app, NumpadEnter);
         tap(&mut app, KeyN);
         tap(&mut app, ArrowRight);
+        tap(&mut app, ArrowRight);
         tap(&mut app, ArrowUp);
         tap(&mut app, NumpadEnter);
         assert_eq!(
@@ -621,6 +660,77 @@ mod tests {
         let fresh = super::super::load_play(&[], Some(root.clone())).unwrap();
         assert!(fresh.guardian_desk.proof(3) && fresh.guardian_desk.proof(13));
         assert!(fresh.guardian_desk.durable.a.alternate(TrialId::Echo));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn legacy_desk_upgrades_only_after_real_archive_victory_and_second_sheet_is_playable() {
+        use KeyCode::*;
+        use sparkshaft::delve::guardian_programs::FIRST;
+        let root = temp();
+        let p = migrated(root.clone());
+        let path = p.guardian_desk.file.clone().unwrap();
+        let legacy = p.guardian_desk.durable.legacy();
+        std::fs::write(&path, &legacy).unwrap();
+        let mut p = super::super::load_play(&[], Some(root.clone())).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), legacy);
+        p.home = true;
+        let mut app = inputs(p);
+        tap(&mut app, KeyN);
+        tap(&mut app, ArrowLeft);
+        for _ in 0..6 {
+            tap(&mut app, ArrowDown);
+        }
+        assert_eq!(
+            app.world()
+                .resource::<ArenaPlay>()
+                .guardian_desk
+                .program_menu
+                .page(),
+            1
+        );
+        tap(&mut app, NumpadEnter);
+        let id = FIRST + 6;
+        assert_eq!(
+            app.world()
+                .resource::<ArenaPlay>()
+                .guardian_desk
+                .arena()
+                .unwrap()
+                .guardian_program
+                .unwrap()
+                .key,
+            id
+        );
+        app.world_mut()
+            .resource_mut::<ArenaPlay>()
+            .guardian_desk
+            .fixture_arena_mut()
+            .enemies[0]
+            .hp = 1;
+        for _ in 0..100 {
+            press(&mut app, &[KeyJ, ArrowUp]);
+            if app
+                .world()
+                .resource::<ArenaPlay>()
+                .guardian_desk
+                .proof(id as u8)
+            {
+                break;
+            }
+        }
+        let p = app.world().resource::<ArenaPlay>();
+        assert!(p.guardian_desk.proof(id as u8));
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .starts_with("dispatcher-v2\n")
+        );
+        assert!(
+            super::super::load_play(&[], Some(root.clone()))
+                .unwrap()
+                .guardian_desk
+                .proof(id as u8)
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
     #[test]
