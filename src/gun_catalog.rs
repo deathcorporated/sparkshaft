@@ -246,6 +246,16 @@ pub enum Motion {
     LiveCoal,
     PerimeterRunning,
     ThreatStamped,
+    DistrictLens,
+    LineRake,
+    DeadZone,
+    HollowFrame,
+    HollowRing,
+    BodyRebound,
+    CornerGuide,
+    CenterTurn,
+    FrameLeft,
+    FrameRight,
     SignalBrace,
     SignalRetreat,
     SignalGate,
@@ -344,7 +354,7 @@ pub fn encode_slot(id: Option<GunId>) -> String {
     id.map_or_else(|| "-".into(), |id| id.to_string())
 }
 
-pub const GUNS: [GunSpec; 150 + crate::ranged_aux_catalog::COUNT + crate::ranged_spell_conduit::COUNT + crate::ranged_signal_catalog::COUNT + crate::delve::ranged_stormwork::COUNT + crate::ranged_conduit_next::COUNT + crate::ranged_tech_rack::COUNT + crate::ranged_threadwork_catalog::COUNT + crate::delve::ranged_rescue::COUNT] = [
+pub const GUNS: [GunSpec; 158 + crate::ranged_aux_catalog::COUNT + crate::ranged_spell_conduit::COUNT + crate::ranged_signal_catalog::COUNT + crate::delve::ranged_stormwork::COUNT + crate::ranged_conduit_next::COUNT + crate::ranged_tech_rack::COUNT + crate::ranged_threadwork_catalog::COUNT + crate::delve::ranged_rescue::COUNT] = [
     gun!("ИМПУЛЬС","Быстрый прямой одиночный выстрел.",0,0,13;
         ray(0.,0,Normal,1.0)),
     gun!("ВЕЕР","Прямой заряд и два боковых луча.",0,1,18;
@@ -657,6 +667,22 @@ pub const GUNS: [GunSpec; 150 + crate::ranged_aux_catalog::COUNT + crate::ranged
         ray(0.,0,RearBoss,0.98)),
     gun!("ГОТОВОСТЬ","При настоящем окончании перезарядки ещё летящий заряд один раз повернёт по ручному прицелу.",43,0,35;
         ray(0.,0,ReloadTurn,0.68)),
+    gun!("ШАХТНАЯ ЛИНЗА","Четыре района шахты меняют рисунок залпа: повтор, веер, ступени, возврат.",13,0,31;
+        ray(0.,0,DistrictLens,0.98)),
+    gun!("ГРЕБЕНЬ ЛИНИИ","Прочёсывает прямую полосу короткими шагами. Цели за препятствием не задевает.",17,0,31;
+        ray(0.,0,LineRake,1.00)),
+    gun!("ПУСТОЕ ДУЛО","Заряд не ранит никого в первых 31 шагах пути от дула, дальше действует обычно.",22,0,28;
+        ray(0.,0,DeadZone,1.03)),
+    gun!("РАМКА ЩЕЛИ","Удар идёт двумя боковыми кромками с пустой серединой. Стена может обрезать одну кромку.",28,0,33;
+        ray(0.,0,HollowFrame,0.92)),
+    gun!("ПУСТОЙ КРУГ","Короткий бросок оставляет расходящуюся окружность. В самом центре урона нет.",32,0,32;
+        ray(0.,0,HollowRing,0.96)),
+    gun!("ОТСКОК ОТ ТЕЛА","После первого реального попадания возвращается назад, не бьёт ту же цель второй раз.",36,0,30;
+        ray(0.,0,BodyRebound,1.02)),
+    gun!("ВИДИМЫЙ УГОЛ","Захваченную видимую цель берет через безопасный угол стены, если такой путь есть.",40,0,29;
+        ray(0.,0,CornerGuide,0.98)),
+    gun!("ЦЕНТРАЛЬНАЯ КАСАТЕЛЬНАЯ","При подходе к открытому центру зала один раз переводит заряд на касательную.",43,0,30;
+        ray(0.,0,CenterTurn,0.98)),
     crate::ranged_aux_catalog::AUX[0],
     crate::ranged_aux_catalog::AUX[1],
     crate::ranged_aux_catalog::AUX[2],
@@ -806,6 +832,7 @@ mod tests {
                 && i != 126
                 && i != 134
                 && i != 142
+                && i != 150
                 && i != crate::ranged_aux_catalog::FIRST
                 && i != crate::ranged_aux_catalog::FIRST_NEXT
                 && i != crate::ranged_aux_catalog::FIRST_THIRD
