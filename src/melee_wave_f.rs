@@ -63,7 +63,7 @@ fn live(r: &Run, n: usize, origin: Point, radius: f32) -> bool {
         && line_clear(&r.layout.cover, origin, (e.x, e.y))
 }
 fn is_fixture(id: MeleeId) -> bool {
-    (40..=55).contains(&(id as u16))
+    (40..=63).contains(&(id as u16))
 }
 fn opts(id: MeleeId) -> (f32, u16, f32) {
     match id {
@@ -371,6 +371,42 @@ pub(super) fn tick(r: &mut Run) {
     }
     if !f.done {
         r.melee.fixture = Some(f);
+    }
+}
+
+pub(super) fn capture_melee(r: &Run, id: MeleeId) -> Option<[Option<i16>; MAX_TRACK]> {
+    if id == TwinForging || r.melee.fixture.as_ref()?.view.id != TwinForging {
+        return None;
+    }
+    let mut result = [None; MAX_TRACK];
+    for (slot, enemy) in result.iter_mut().zip(&r.enemies) {
+        *slot = Some(enemy.hp);
+    }
+    Some(result)
+}
+pub(super) fn finish_melee(r: &mut Run, before: [Option<i16>; MAX_TRACK]) {
+    let Some(f) = r
+        .melee
+        .fixture
+        .as_ref()
+        .filter(|f| f.view.id == TwinForging)
+    else {
+        return;
+    };
+    let at = f.view.at;
+    let range = f.view.radius;
+    let stamp = f.stamp;
+    if let Some(n) = before
+        .iter()
+        .enumerate()
+        .take(r.enemies.len())
+        .find_map(|(i, b)| {
+            (b.is_some_and(|hp| hp > r.enemies[i].hp) && live(r, i, at, range)).then_some(i)
+        })
+    {
+        r.melee.fixture = None;
+        hit(r, stamp, n, 3, EventKind::TempoHit);
+        r.effect(at.0, at.1, range, 13, 2);
     }
 }
 

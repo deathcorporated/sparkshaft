@@ -74,6 +74,14 @@ pub enum MeleeId {
     DashDynamo,
     PairTribunal,
     KillAbacus,
+    WardRoot,
+    SwapCam,
+    SpringJaw,
+    FuseTong,
+    VentLoom,
+    CoverLatch,
+    TwinForging,
+    CrownCounter,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -97,7 +105,7 @@ pub struct MeleeSpec {
     pub cone: f32,
 }
 
-pub const MELEE: [MeleeSpec; 56] = [
+pub const MELEE: [MeleeSpec; 64] = [
     MeleeSpec {
         name: "РЫВКОВЫЙ БУР",
         hint: "ВВИНЧИВАЕТСЯ ВПЕРЁД. НЕ БЬЁТ СБОКУ.",
@@ -714,10 +722,98 @@ pub const MELEE: [MeleeSpec; 56] = [
         outer: 30.,
         cone: 0.68,
     },
+    MeleeSpec {
+        name: "ПРЕДОХРАНИТЕЛЬ КУПОЛА",
+        hint: "КОЛЬЦО СРАБАТЫВАЕТ, ЕСЛИ ЩИТ СОХРАНИЛ ХП",
+        windup: 10,
+        active: 3,
+        recovery: 16,
+        stamina: 18.0,
+        inner: 0.,
+        outer: 32.,
+        cone: 0.68,
+    },
+    MeleeSpec {
+        name: "КУЛАЧОК СМЕНЫ",
+        hint: "ДВЕ СМЕНЫ РАЗНЫХ ПУШЕК ПОМЕТЯТ ВРАГА",
+        windup: 11,
+        active: 3,
+        recovery: 16,
+        stamina: 19.0,
+        inner: 0.,
+        outer: 32.,
+        cone: 0.68,
+    },
+    MeleeSpec {
+        name: "ПРУЖИНА РИКОШЕТА",
+        hint: "ОДИН СВОЙ РИКОШЕТ ПОЛУЧИТ ПРОБИТИЕ",
+        windup: 12,
+        active: 3,
+        recovery: 16,
+        stamina: 20.0,
+        inner: 0.,
+        outer: 32.,
+        cone: 0.68,
+    },
+    MeleeSpec {
+        name: "АВАРИЙНЫЕ ЩИПЦЫ",
+        hint: "ГАСИТ ОДИН ПОЧТИ ДОГОРЕВШИЙ ФИТИЛЬ",
+        windup: 13,
+        active: 3,
+        recovery: 16,
+        stamina: 21.0,
+        inner: 0.,
+        outer: 32.,
+        cone: 0.68,
+    },
+    MeleeSpec {
+        name: "ТКАЦКИЙ ПАРОКЛАПАН",
+        hint: "АКТИВНЫЙ ПАР УСКОРИТ ОДИН СВОЙ БОЛТ",
+        windup: 14,
+        active: 3,
+        recovery: 16,
+        stamina: 22.0,
+        inner: 0.,
+        outer: 32.,
+        cone: 0.68,
+    },
+    MeleeSpec {
+        name: "ЗАЩЁЛКА УКРЫТИЯ",
+        hint: "ВЫХОД ИЗ УКРЫТИЯ ЗАДЕРЖИТ СВОБОДНОГО ВРАГА",
+        windup: 10,
+        active: 3,
+        recovery: 16,
+        stamina: 18.0,
+        inner: 0.,
+        outer: 32.,
+        cone: 0.68,
+    },
+    MeleeSpec {
+        name: "ДВОЙНАЯ НАКОВАЛЬНЯ",
+        hint: "УДАРЬ ДРУГИМ БЛИЖНИМ У НАКОВАЛЬНИ",
+        windup: 11,
+        active: 3,
+        recovery: 16,
+        stamina: 19.0,
+        inner: 0.,
+        outer: 32.,
+        cone: 0.68,
+    },
+    MeleeSpec {
+        name: "УПОР ВТОРОЙ ФАЗЫ",
+        hint: "ПОЛОВИНА ХП СТРАЖА ДАСТ СИЛУ ДЛЯ РЫВКА",
+        windup: 12,
+        active: 3,
+        recovery: 16,
+        stamina: 20.0,
+        inner: 0.,
+        outer: 32.,
+        cone: 0.68,
+    },
 ];
 
 impl MeleeId {
-    pub const ALL: [Self; 56] = [
+    pub const ALL: [Self; 64] = [
         Self::RushDrill,
         Self::Damper,
         Self::ChainHook,
@@ -774,6 +870,14 @@ impl MeleeId {
         Self::DashDynamo,
         Self::PairTribunal,
         Self::KillAbacus,
+        Self::WardRoot,
+        Self::SwapCam,
+        Self::SpringJaw,
+        Self::FuseTong,
+        Self::VentLoom,
+        Self::CoverLatch,
+        Self::TwinForging,
+        Self::CrownCounter,
     ];
     pub fn from_index(index: u16) -> Option<Self> {
         Self::ALL.get(index as usize).copied()
@@ -908,7 +1012,11 @@ impl Run {
             swing.time += 1;
             let spec = swing.id.spec();
             if (spec.windup..spec.windup + spec.active).contains(&swing.time) && self.dodge == 0 {
+                let before = melee_wave_f::capture_melee(self, swing.id);
                 self.melee_active(&mut swing);
+                if let Some(before) = before {
+                    melee_wave_f::finish_melee(self, before);
+                }
             }
             if swing.time < spec.windup + spec.active + spec.recovery {
                 self.melee.swing = Some(swing);

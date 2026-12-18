@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! One apparatus reacts to genuine arena state, and may react only once.
 use super::*;
+#[path = "melee_wave_h.rs"]
+mod melee_wave_h;
 #[derive(Debug)]
 pub(super) enum Watch {
+    Extra(melee_wave_h::Extra),
     Mana([u16; 5]),
     Gear(u32),
     Hurt(u8),
@@ -22,7 +25,7 @@ pub(super) fn opts(id: MeleeId) -> (f32, u16, f32) {
         DashDynamo => (25., 120, 14.),
         PairTribunal => (13., 159, 30.),
         KillAbacus => (12., 144, 28.),
-        _ => (0., 0, 0.),
+        _ => melee_wave_h::opts(id),
     }
 }
 impl Watch {
@@ -55,7 +58,7 @@ impl Watch {
             DashDynamo => Self::Dash(r.dodge > 0, false),
             PairTribunal => Self::Pair(r.weapon_pair_receipt().map(|p| p.tick)),
             KillAbacus => Self::Kills(r.kills),
-            _ => return None,
+            _ => Self::Extra(melee_wave_h::Extra::observe(r, id, at, rad)?),
         })
     }
 }
@@ -99,6 +102,7 @@ pub(super) fn advance(r: &mut Run, f: &mut Fixture) -> bool {
     } = f.view;
     let near = |r: &Run| d(at, p(r)) <= radius * radius && line_clear(&r.layout.cover, at, p(r));
     let done = match &mut watch {
+        Watch::Extra(extra) => extra.advance(r, f),
         Watch::Mana(old) => {
             let cast = old.iter().zip(r.spell_cooldown).any(|(&b, a)| a > b);
             *old = r.spell_cooldown;

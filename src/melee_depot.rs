@@ -299,6 +299,14 @@ fn tile_name(tool: MeleeId) -> String {
         DashDynamo => "ЯКОРЬ РЫВКА",
         PairTribunal => "ГЕРБ СВЯЗКИ",
         KillAbacus => "СЧЁТЫ",
+        WardRoot => "КУПОЛ",
+        SwapCam => "КУЛАЧОК",
+        SpringJaw => "ПРУЖИНА",
+        FuseTong => "ЩИПЦЫ",
+        VentLoom => "ПАРОКЛАПАН",
+        CoverLatch => "ЗАЩЁЛКА",
+        TwinForging => "ДВЕ НАКОВАЛЬНИ",
+        CrownCounter => "УПОР ФАЗЫ",
 
         _ => tool.spec().name,
     };
@@ -480,6 +488,87 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn eighth_page_ward_waits_for_a_live_guarded_attack() {
+        use KeyCode::*;
+        fn frame(app: &mut App, pressed: impl IntoIterator<Item = KeyCode>) {
+            let mut keys = ButtonInput::default();
+            for key in pressed {
+                keys.press(key);
+            }
+            app.insert_resource(keys);
+            app.update();
+        }
+        let mut p = load_play(&[], None).unwrap();
+        home(&mut p, None);
+        let mut time = Time::<()>::default();
+        time.advance_by(Duration::from_secs_f32(1. / 60.));
+        let mut app = App::new();
+        app.insert_resource(p)
+            .insert_resource(time)
+            .add_systems(Update, update);
+        frame(&mut app, [KeyL]);
+        for _ in 0..7 {
+            frame(&mut app, [PageDown]);
+        }
+        let p = app.world().resource::<ArenaPlay>();
+        assert_eq!((p.melee_depot.page, p.melee_depot.focus), (7, Some(56)));
+        if let Some(dir) = std::env::var_os("SPARK_MELEE_H_TEST_FRAMES") {
+            let mut pixels = vec![0; 1536 * 864 * 4];
+            paint(&mut pixels, p);
+            std::fs::write(std::path::PathBuf::from(dir).join("rack-h.rgba"), pixels).unwrap();
+        }
+        frame(&mut app, [Enter]);
+        frame(&mut app, [Escape]);
+        let previous_health = {
+            let mut p = app.world_mut().resource_mut::<ArenaPlay>();
+            p.run.resume_seeded(0, 0, 1, 7);
+            enter_run(&mut p, TownAction::New, false);
+            let r = &mut p.run;
+            r.enemies.truncate(1);
+            r.layout.cover.clear();
+            r.px = 180.;
+            r.py = 125.;
+            let e = &mut r.enemies[0];
+            e.kind = 0;
+            e.x = 195.;
+            e.y = 125.;
+            e.hp = 40;
+            e.max_hp = 40;
+            e.recovery = 200;
+            r.hero_guard_ready = true;
+            r.hp
+        };
+        frame(&mut app, [KeyY]);
+        frame(&mut app, [ArrowRight, KeyJ]);
+        for _ in 0..10 {
+            frame(&mut app, []);
+        }
+        {
+            let p = app.world().resource::<ArenaPlay>();
+            assert_eq!(p.run.melee_wave_f_field().unwrap().id, MeleeId::WardRoot);
+            assert_eq!(p.run.enemies[0].hp, 40);
+            if let Some(dir) = std::env::var_os("SPARK_MELEE_H_TEST_FRAMES") {
+                let mut pixels = vec![0; 1536 * 864 * 4];
+                crate::delve_paint::paint(&mut pixels, &p.run);
+                std::fs::write(std::path::PathBuf::from(dir).join("ward-h.rgba"), pixels).unwrap();
+            }
+        }
+        {
+            let mut p = app.world_mut().resource_mut::<ArenaPlay>();
+            let e = &mut p.run.enemies[0];
+            e.windup = 1;
+            e.attack_dir = (-1., 0.);
+        }
+        frame(&mut app, []);
+        frame(&mut app, []);
+        let p = app.world().resource::<ArenaPlay>();
+        assert!(!p.run.hero_guard_ready);
+        assert_eq!(p.run.hp, previous_health);
+        assert_eq!(p.run.enemies[0].hp, 38);
+        assert!(p.run.melee_wave_f_field().is_none());
+    }
+
     #[test]
     fn seventh_page_ledger_reacts_to_actual_ranged_fire() {
         use KeyCode::*;

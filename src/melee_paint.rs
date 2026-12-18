@@ -19,6 +19,8 @@ pub(crate) use melee_wave_e_paint::cue as wave_e_cue;
 mod melee_wave_f_paint;
 #[path = "melee_wave_g_paint.rs"]
 mod melee_wave_g_paint;
+#[path = "melee_wave_h_paint.rs"]
+mod melee_wave_h_paint;
 pub(crate) use melee_wave_f_paint::{cue as wave_f_cue, placed as wave_f_placed};
 
 const EDGE: u32 = 0x191823;
@@ -361,6 +363,7 @@ pub(crate) fn draw(out: &mut [u8], id: MeleeId, at: (f32, f32), aim: (f32, f32))
         _ if (id as u16) < 24 => melee_wave_c_paint::draw(&mut m, id),
         _ if (id as u16) < 32 => melee_wave_d_paint::draw(&mut m, id),
         _ if (id as u16) < 40 => melee_wave_e_paint::draw(&mut m, id),
+        _ if (id as u16) >= 56 => melee_wave_h_paint::draw(&mut m, id),
         _ if (id as u16) >= 48 => melee_wave_g_paint::draw(&mut m, id),
         _ => melee_wave_f_paint::draw(&mut m, id),
     }

@@ -303,6 +303,54 @@ fn paint_shape(c: &mut Canvas<'_>, view: FieldView, armed: bool) {
                 line(c, (x + u, y - 3.), (x + u, y + 3.));
             }
         }
+        WardRoot => {
+            ring(c, view.radius);
+            line(c, (x - 7., y), (x - 4., y - 5.));
+            line(c, (x - 4., y - 5.), (x + 4., y - 5.));
+            line(c, (x + 4., y - 5.), (x + 7., y));
+        }
+        SwapCam => {
+            ring(c, view.radius);
+            for u in [-6., 4.] {
+                line(c, (x + u, y - 5.), (x + u + 3., y));
+                line(c, (x + u + 3., y), (x + u, y + 5.));
+            }
+        }
+        SpringJaw => {
+            ring(c, view.radius);
+            line(c, (x - 7., y + 4.), (x, y - 5.));
+            line(c, (x, y - 5.), (x + 7., y + 4.));
+        }
+        FuseTong => {
+            ring(c, view.radius);
+            line(c, (x - 5., y - 5.), (x + 5., y + 5.));
+            line(c, (x + 5., y - 5.), (x - 5., y + 5.));
+        }
+        VentLoom => {
+            ring(c, view.radius);
+            for u in [-6., 0., 6.] {
+                line(c, (x + u, y + 4.), (x + u + 2., y - 6.));
+            }
+        }
+        CoverLatch => {
+            ring(c, 12.);
+            for h in [-5., 5.] {
+                line(c, (x - 6., y + h), (x + 6., y + h));
+            }
+            line(c, (x - 6., y - 5.), (x - 6., y + 5.));
+        }
+        TwinForging => {
+            ring(c, view.radius);
+            line(c, (x - 8., y - 4.), (x + 8., y - 4.));
+            line(c, (x - 5., y + 4.), (x + 5., y + 4.));
+        }
+        CrownCounter => {
+            ring(c, view.radius);
+            line(c, (x - 7., y + 4.), (x - 5., y - 5.));
+            line(c, (x - 5., y - 5.), (x, y + 1.));
+            line(c, (x, y + 1.), (x + 5., y - 5.));
+            line(c, (x + 5., y - 5.), (x + 7., y + 4.));
+        }
         _ => {}
     }
     if armed {
