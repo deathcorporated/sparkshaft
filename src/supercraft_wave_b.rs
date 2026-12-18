@@ -270,12 +270,19 @@ impl Run {
         true
     }
     pub(super) fn wave_b_observe_retreat(&mut self) {
-        if self.wave_b.active() != Some(Id::RetreatScreen) || self.wave_b.retreat.is_some() { return; }
+        if self.wave_b.active() != Some(Id::RetreatScreen) || self.wave_b.retreat.is_some() {
+            return;
+        }
         let start = p(self);
-        if let Some((threat, _)) = self.enemies.iter().enumerate()
+        if let Some((threat, _)) = self
+            .enemies
+            .iter()
+            .enumerate()
             .filter(|(_, e)| e.hp > 0)
             .filter(|(_, e)| line_clear(&self.layout.cover, start, (e.x, e.y)))
-            .min_by(|(_, a), (_, b)| square(start, (a.x,a.y)).total_cmp(&square(start, (b.x,b.y))))
+            .min_by(|(_, a), (_, b)| {
+                square(start, (a.x, a.y)).total_cmp(&square(start, (b.x, b.y)))
+            })
         {
             self.wave_b_event(Event::RetreatStart { threat });
         }
@@ -576,7 +583,6 @@ mod tests {
     }
     fn tick(r: &mut Run, i: Input) {
         r.step(i);
-        r.workshop_b_tick();
     }
     fn wait(r: &mut Run, n: usize) {
         for _ in 0..n {
@@ -627,7 +633,10 @@ mod tests {
             assert_eq!(Stock::decode(&stock.encode()), Some(stock.clone()));
         }
         assert_eq!(stock.materials(), [0; 4]);
-        assert_eq!(crate::delve::supercraft_wave_a::WaveStock::default().encode(), old);
+        assert_eq!(
+            crate::delve::supercraft_wave_a::WaveStock::default().encode(),
+            old
+        );
         assert_eq!(Stock::decode("wb1:15:15:16"), None);
     }
     #[test]

@@ -503,6 +503,7 @@ impl Run {
             elapsed: 0,
             heading: (dx, dy),
             pair: None,
+            wave_b_slot: None,
         });
     }
 }

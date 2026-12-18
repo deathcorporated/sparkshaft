@@ -280,6 +280,7 @@ mod tests {
             elapsed: 0,
             heading: (1., 0.),
             pair: None,
+            wave_b_slot: None,
         }
     }
 

@@ -172,7 +172,7 @@ pub struct Shot {
     elapsed: u16,
     heading: (f32, f32),
     pair: Option<weapon_profiles::Stamp>,
-    wave_b_slot: Option<u8>,
+    wave_b_slot: Option<(u8, u16)>,
 }
 
 #[derive(Clone, Copy)]
@@ -1273,7 +1273,6 @@ impl Run {
                         echo: false,
                         charge: false,
                         pair: None,
-                wave_b_slot: None,
                     });
                     self.effect(u, v, 10., 20, 5);
                 }
@@ -1591,7 +1590,9 @@ impl Run {
         self.invuln = self.invuln.saturating_sub(1);
         let was_dodging = self.dodge > 0;
         self.dodge = self.dodge.saturating_sub(1);
-        if self.dodge == 0 && (i.dx != 0 || i.dy != 0) { self.wave_b_observe_retreat(); }
+        if self.dodge == 0 && (i.dx != 0 || i.dy != 0) {
+            self.wave_b_observe_retreat();
+        }
         self.stamina_delay = self.stamina_delay.saturating_sub(1);
         self.shot_cd = self.shot_cd.saturating_sub(1);
         self.mech_wave_cd = self.mech_wave_cd.saturating_sub(1);
@@ -1677,7 +1678,9 @@ impl Run {
         self.wave_f_dash_crossover(before_motion);
         self.wave_h_retrieve();
 
-        if was_dodging && self.dodge == 0 { self.wave_b_event(supercraft_wave_b::Event::DodgeEnded); }
+        if was_dodging && self.dodge == 0 {
+            self.wave_b_event(supercraft_wave_b::Event::DodgeEnded);
+        }
         self.workshop_b_tick();
         if self.dodge == 5
             && self.dodge_footprints[0]
@@ -1993,9 +1996,18 @@ impl Run {
             }
         }
         if !echo && self.wave_b.active().is_some() {
-            let slot = self.fusion.slots.iter().position(|g| g.is_some_and(|g| g.weapon.index() == self.weapon));
-            if let (Some(slot), Some(projectile)) = (slot, self.shots.get_mut(start..).and_then(|p| p.iter_mut().find(|p| !p.subshot))) {
-                projectile.wave_b_slot = Some(slot as u8);
+            let slot = self
+                .fusion
+                .slots
+                .iter()
+                .position(|g| g.is_some_and(|g| g.weapon.index() == self.weapon));
+            if let (Some(slot), Some(projectile)) = (
+                slot,
+                self.shots
+                    .get_mut(start..)
+                    .and_then(|p| p.iter_mut().find(|p| !p.subshot)),
+            ) {
+                projectile.wave_b_slot = Some((slot as u8, gun as u16));
             }
         }
         if gun < 3 {
@@ -2354,6 +2366,7 @@ impl Run {
                 elapsed: 0,
                 heading: (ax, ay),
                 pair: None,
+                wave_b_slot: None,
             });
         }
     }
@@ -2475,7 +2488,9 @@ impl Run {
             self.workshop_c_projectile(&mut p);
             let px = p.x + p.vx;
             let py = p.y + p.vy;
-            if self.wave_b_projectile(&p, (px, py)) { continue; }
+            if self.wave_b_projectile(&p, (px, py)) {
+                continue;
+            }
             if self.wave_d_shadow_waits(&p, (px, py)) {
                 kept.push(p);
                 continue;
@@ -2659,10 +2674,19 @@ impl Run {
         let previous_mark = self.enemies[n].marked;
         let marked = previous_mark > 0;
         let before = self.enemies[n].hp;
-        let witness = p.wave_b_slot.filter(|_| p.hit_mask == 0).map(|slot| {
-            self.wave_b_hit_serial = self.wave_b_hit_serial.saturating_add(1);
-            supercraft_wave_b::Hit { serial: self.wave_b_hit_serial, slot, profile: p.frame as u16, target: n, marked: marked || s.mark }
-        });
+        let witness = p
+            .wave_b_slot
+            .filter(|_| p.hit_mask == 0)
+            .map(|(slot, profile)| {
+                self.wave_b_hit_serial = self.wave_b_hit_serial.saturating_add(1);
+                supercraft_wave_b::Hit {
+                    serial: self.wave_b_hit_serial,
+                    slot,
+                    profile,
+                    target: n,
+                    marked: marked || s.mark,
+                }
+            });
         if !self.guardian_program_immune(n) && self.wave_g_breach(p, n) {
             self.damage_commit(n, p.damage.saturating_add(i16::from(self.magic.exposed(n))));
         } else {
@@ -2677,7 +2701,9 @@ impl Run {
         }
         if landed && let Some(witness) = witness {
             let bonus = self.wave_b_take_boost(witness);
-            if bonus > 0 { self.damage(n, bonus); }
+            if bonus > 0 {
+                self.damage_raw(n, bonus);
+            }
         }
         let moved_mark = marked && self.enemies[n].marked == 0;
         if s.mark && !moved_mark && self.enemies[n].hp > 0 {

@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 
 pub(super) const FILE: &str = "master-wave-c-v1.txt";
 const CREDIT: u16 = 20;
-const PANEL: &str = "СХЕМЫ МАСТЕРСКОЙ C";
+#[path = "masterwork_b_runtime.rs"]
+mod sheet_b;
+use sparkshaft::delve::supercraft_wave_b::Id as IdB;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Debit {
@@ -133,6 +135,8 @@ pub(super) struct Session {
     path: Option<PathBuf>,
     ledger: Ledger,
     blocked: bool,
+    sheet_b: sheet_b::Shelf,
+    show_b: bool,
     page: Option<Page>,
     cursor: usize,
     armed: bool,
@@ -152,6 +156,7 @@ impl Session {
             path,
             blocked: data.is_none(),
             ledger: data.unwrap_or_default(),
+            sheet_b: sheet_b::Shelf::load(anchor),
             ..Self::default()
         }
     }
@@ -181,6 +186,7 @@ impl Session {
 
     pub fn apply(&self, r: &mut Run) {
         if !r.is_campaign() || self.blocked {
+            self.sheet_b.apply(r);
             return;
         }
         for d in self
@@ -193,6 +199,7 @@ impl Session {
             r.fusion.restore_wave_a_debit(d.depth, d.used);
         }
         r.equip_workshop_c(self.ledger.selected);
+        self.sheet_b.apply(r);
     }
 
     pub fn close(&mut self) {
@@ -205,6 +212,21 @@ impl Session {
     }
 
     fn action(&mut self, r: &mut Run) {
+        if self.show_b {
+            let attempt =
+                self.sheet_b
+                    .transact(r, IdB::ALL[self.cursor], self.page == Some(Page::Town));
+            self.notice = Some(match attempt {
+                Ok((msg, burst)) => {
+                    if burst {
+                        self.close();
+                    }
+                    msg
+                }
+                Err(msg) => msg,
+            });
+            return;
+        }
         let id = Id::ALL[self.cursor];
         let bit = id.bit();
         let mut next = self.ledger.clone();
@@ -214,6 +236,10 @@ impl Session {
         }
         if self.page == Some(Page::Town) {
             if next.made & bit != 0 {
+                if self.sheet_b.equipped() {
+                    self.notice = Some("СНАЧАЛА СНИМИ КОМПЛЕКТ B");
+                    return;
+                }
                 next.selected = (next.selected != Some(id)).then_some(id);
                 if self.commit(next) {
                     self.notice = Some("КОМПЛЕКТ ОБНОВЛЁН");
@@ -325,6 +351,13 @@ pub(super) fn route(p: &mut ArenaPlay, keys: &ButtonInput<KeyCode>, enter: bool)
             return true;
         }
         let input = p.controls.snapshot(keys);
+        if input.hit(Bind::MenuLeft) || input.hit(Bind::MenuRight) {
+            s.show_b = !s.show_b;
+            s.cursor = 0;
+            s.armed = false;
+            s.notice = None;
+            return true;
+        }
         let delta = i32::from(input.hit(Bind::MenuDown)) - i32::from(input.hit(Bind::MenuUp));
         if delta != 0 {
             s.cursor = (s.cursor as i32 + delta).rem_euclid(4) as usize;
@@ -371,6 +404,21 @@ pub(super) fn route(p: &mut ArenaPlay, keys: &ButtonInput<KeyCode>, enter: bool)
     s.armed = false;
     s.notice = None;
     s.observe(proofs);
+    let b = sheet_b::PROOFS
+        .into_iter()
+        .enumerate()
+        .fold(0, |bits, (n, id)| {
+            if p.guardian_desk.proof(id) {
+                bits | (1 << n)
+            } else {
+                bits
+            }
+        });
+    if let Err(e) = s.sheet_b.observe(b)
+        && s.show_b
+    {
+        s.notice = Some(e);
+    }
     p.lag = 0.;
     p.pulse = Input::default();
     p.home_pulse = TownKeys::default();
@@ -394,8 +442,82 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
         }
         r(out, 24, 44, 336, 152, 0x26303b);
         font::seam(out, 24, 44, 336, 152, BRASS, 0x684d43);
-        text(out, PANEL, 37, 52, PAPER);
-        text(out, &format!("МАРКИ {}", s.ledger.purse()), 263, 52, TEAL);
+        text(
+            out,
+            if s.show_b {
+                "СХЕМЫ МАСТЕРСКОЙ  [B] C"
+            } else {
+                "СХЕМЫ МАСТЕРСКОЙ  B [C]"
+            },
+            37,
+            52,
+            PAPER,
+        );
+        let marks = if s.show_b {
+            s.sheet_b.purse()
+        } else {
+            s.ledger.purse()
+        };
+        text(out, &format!("МАРКИ {marks}"), 263, 52, TEAL);
+        if s.show_b {
+            for (i, id) in IdB::ALL.into_iter().enumerate() {
+                let y = 66 + i as i32 * 17;
+                r(
+                    out,
+                    35,
+                    y,
+                    312,
+                    15,
+                    if s.cursor == i { 0x4c4946 } else { 0x303743 },
+                );
+                crate::supercraft_wave_b_paint::sigil(out, id, (45., y as f32 + 7.));
+                text(
+                    out,
+                    id.spec().name,
+                    56,
+                    y + 4,
+                    if s.cursor == i { PAPER } else { BRASS },
+                );
+                text(out, s.sheet_b.status(id), 223, y + 4, TEAL);
+                text(out, &format!("{:02}", id.spec().price), 325, y + 4, BRASS);
+            }
+            let spec = IdB::ALL[s.cursor].spec();
+            let guard = sparkshaft::delve::guardian_programs::PROGRAMS
+                .iter()
+                .find(|g| g.key == u16::from(sheet_b::PROOFS[s.cursor]))
+                .map_or("СТРАЖ", |g| g.title);
+            text(
+                out,
+                &format!("{guard} / РУБЕЖ {}", spec.depth),
+                37,
+                136,
+                TEAL,
+            );
+            let [(a, b), (c, d)] = spec.pairs;
+            let pair = format!(
+                "{} + {}  /  {} + {}",
+                a.title(),
+                b.title(),
+                c.title(),
+                d.title()
+            )
+            .to_uppercase();
+            text(out, &pair, 37, 147, PAPER);
+            text(out, spec.desc, 37, 158, PAPER);
+            text(
+                out,
+                s.notice.unwrap_or(if page == Page::Town {
+                    "ENTER: ЧЕРТЁЖ / КОМПЛЕКТ"
+                } else {
+                    "ENTER: 4 ДЕТАЛИ И 1 ЗАРЯД"
+                }),
+                37,
+                172,
+                BRASS,
+            );
+            text(out, "ВЛЕВО / ВПРАВО: ЛИСТ  /  ESC: НАЗАД", 37, 184, PAPER);
+            return;
+        }
         for (i, id) in Id::ALL.into_iter().enumerate() {
             let y = 66 + i as i32 * 17;
             r(
@@ -452,11 +574,11 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
             171,
             BRASS,
         );
-        text(out, "СТРЕЛКИ: ВЫБОР / ESC: НАЗАД", 37, 184, PAPER);
+        text(out, "ВЛЕВО / ВПРАВО: ЛИСТ  /  ESC: НАЗАД", 37, 184, PAPER);
     } else if town(p) || bench(&p.run) && !p.home {
         text(
             out,
-            &format!("{}: МАСТЕРСКАЯ C", name(key(&p.controls))),
+            &format!("{}: МАСТЕРСКАЯ B/C", name(key(&p.controls))),
             241,
             41,
             PAPER,
@@ -497,6 +619,15 @@ fn sigil(out: &mut [u8], id: Id, x: i32, y: i32) {
 
 pub(super) fn combat(out: &mut [u8], p: &ArenaPlay) {
     if p.home || p.run.mode != Mode::Fight || p.story_battle.is_some() || p.master_c.open() {
+        return;
+    }
+    if let Some(b) = p.run.wave_b.active() {
+        use crate::font;
+        if let Some(cue) = p.run.wave_b.cue() {
+            crate::supercraft_wave_b_paint::cue(out, cue, (p.run.px, p.run.py));
+        }
+        font::rect(out, 9, 190, 154, 11, 0x202c34);
+        font::label(out, b.spec().name, 14, 192, 1, 0xefd1a5);
         return;
     }
     use crate::{font, hi_canvas::Canvas};
@@ -759,6 +890,162 @@ mod tests {
             root.join(FILE).is_file(),
             "the previous profile is untouched"
         );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn bevy_archive_victories_buy_and_forge_b_shared_page_rollback() {
+        use KeyCode::*;
+        let root = std::env::temp_dir().join(format!("spark-workshop-b-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let mut initial = super::super::load_play(&[], Some(root.clone())).unwrap();
+        initial.town.hero.award_campaign(1, false, false);
+        super::super::save_town(&mut initial);
+        initial = super::super::load_play(&[], Some(root.clone())).unwrap();
+        initial.home = true;
+        let wallet = initial.town.profile.clone();
+        let desk_key = super::super::guardian_desk_runtime::town_toggle(&initial.controls);
+        let workshop_key = key(&initial.controls);
+        let mut a = App::new();
+        a.add_plugins(bevy::time::TimePlugin)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                Duration::from_nanos(16_666_667),
+            ))
+            .insert_resource(ButtonInput::<KeyCode>::default())
+            .insert_resource(initial)
+            .add_message::<AppExit>()
+            .add_systems(Update, super::super::update);
+        for (row, proof) in sheet_b::PROOFS.into_iter().enumerate() {
+            tap(&mut a, desk_key);
+            if row == 0 {
+                tap(&mut a, ArrowLeft);
+            }
+            if row > 0 {
+                tap(&mut a, ArrowDown);
+            }
+            tap(&mut a, NumpadEnter);
+            {
+                let mut state = a.world_mut().resource_mut::<ArenaPlay>();
+                let r = state.guardian_desk.fixture_arena_mut();
+                assert_eq!(r.guardian_program.unwrap().key, u16::from(proof));
+                r.invuln = 300;
+                r.enemies[0].hp = 1;
+                (r.enemies[0].x, r.enemies[0].y) = (192., 132.);
+            }
+            for _ in 0..180 {
+                press(&mut a, &[KeyJ, ArrowUp]);
+                if p(&a).guardian_desk.proof(proof) {
+                    break;
+                }
+            }
+            assert!(p(&a).guardian_desk.proof(proof), "proof {proof}");
+            tap(&mut a, NumpadEnter);
+        }
+        let mut painted = vec![0; crate::hi_canvas::WIDTH * crate::hi_canvas::HEIGHT * 4];
+        {
+            let mut state = a.world_mut().resource_mut::<ArenaPlay>();
+            (state.town.x, state.town.y) = (233., 85.);
+        }
+        tap(&mut a, workshop_key);
+        assert!(!p(&a).master_c.show_b);
+        tap(&mut a, ArrowRight);
+        assert!(p(&a).master_c.show_b);
+        let purse = p(&a).master_c.sheet_b.purse();
+        assert_eq!(purse, 128);
+        tap(&mut a, NumpadEnter);
+        tap(&mut a, Escape);
+        assert_eq!(p(&a).master_c.sheet_b.purse(), purse);
+        tap(&mut a, workshop_key);
+        for n in 0..4 {
+            if n > 0 {
+                tap(&mut a, ArrowDown);
+            }
+            tap(&mut a, NumpadEnter);
+            tap(&mut a, NumpadEnter);
+            assert_eq!(p(&a).master_c.sheet_b.status(IdB::ALL[n]), "ЧЕРТЁЖ");
+        }
+        assert_eq!(p(&a).master_c.sheet_b.purse(), 33);
+        assert_eq!(p(&a).town.profile, wallet);
+        paint(&mut painted, p(&a));
+        assert!(
+            painted
+                .chunks_exact(4)
+                .any(|px| px == [0xf5, 0xdd, 0xb7, 255])
+        );
+        if let Some(dir) = std::env::var_os("SPARK_MASTERWORK_B_FRAME_DIR") {
+            std::fs::write(PathBuf::from(dir).join("masterwork-b-market.rgba"), painted).unwrap();
+        }
+        tap(&mut a, Escape);
+        let denied = root.join("cannot-replace-directory");
+        std::fs::create_dir(&denied).unwrap();
+        for (n, id) in IdB::ALL.into_iter().enumerate() {
+            let depth = if n < 3 { 30 } else { 42 };
+            {
+                let mut state = a.world_mut().resource_mut::<ArenaPlay>();
+                state.home = false;
+                state.run.resume_seeded(depth - 1, 0, 1, 789);
+                state.run.mode = Mode::Fork;
+                state.run.bench_ui = true;
+                assert!(state.run.fusion.open(depth, false, false));
+                let state = &mut *state;
+                state.master_c.apply(&mut state.run);
+            }
+            let old = p(&a).run.fusion.remaining();
+            tap(&mut a, workshop_key);
+            for _ in 0..4 {
+                if p(&a).master_c.cursor == n {
+                    break;
+                }
+                tap(&mut a, ArrowDown);
+            }
+            // Absence of live module synergies never spends a workstation charge.
+            tap(&mut a, NumpadEnter);
+            tap(&mut a, NumpadEnter);
+            assert_eq!(p(&a).run.fusion.remaining(), old);
+            assert_eq!(p(&a).master_c.sheet_b.status(id), "ЧЕРТЁЖ");
+            {
+                let mut state = a.world_mut().resource_mut::<ArenaPlay>();
+                for (x, y) in id.spec().pairs {
+                    state.run.build.owned[x as usize * sparkshaft::delve_build::RANKS] = true;
+                    state.run.build.owned[y as usize * sparkshaft::delve_build::RANKS] = true;
+                }
+                if n == 0 {
+                    state.master_c.sheet_b.path = Some(denied.clone());
+                }
+            }
+            if n == 0 {
+                tap(&mut a, NumpadEnter);
+                tap(&mut a, NumpadEnter);
+                assert_eq!(p(&a).run.fusion.remaining(), old);
+                assert_eq!(p(&a).master_c.sheet_b.status(id), "ЧЕРТЁЖ");
+                a.world_mut()
+                    .resource_mut::<ArenaPlay>()
+                    .master_c
+                    .sheet_b
+                    .path = Some(root.join(sheet_b::FILE));
+            }
+            tap(&mut a, NumpadEnter);
+            tap(&mut a, NumpadEnter);
+            assert_eq!(p(&a).run.fusion.remaining(), old - 1);
+            assert_eq!(p(&a).run.wave_b.active(), Some(id));
+            if p(&a).master_c.open() {
+                tap(&mut a, Escape);
+            }
+        }
+        let reload = Session::load(Some(&root.join(crate::save_slots::ARENA)));
+        assert_eq!(reload.sheet_b.purse(), 33);
+        let mut fresh = Run::new();
+        fresh.resume_seeded(29, 0, 1, 789);
+        assert!(fresh.fusion.open(30, false, false));
+        reload.apply(&mut fresh);
+        assert_eq!(fresh.fusion.remaining(), 0);
+        assert_eq!(fresh.wave_b.active(), Some(IdB::PairDynamo));
+        {
+            let mut state = a.world_mut().resource_mut::<ArenaPlay>();
+            super::super::start_full_game(&mut state).unwrap();
+            assert_eq!(state.master_c.sheet_b.purse(), 0);
+            assert!(!state.master_c.sheet_b.equipped());
+        }
+        assert!(root.join(sheet_b::FILE).is_file());
         std::fs::remove_dir_all(root).unwrap();
     }
 }
