@@ -417,10 +417,10 @@ pub(super) fn paint_bound(
             let choice = |action: Action| {
                 key_label(controls.map_or_else(|| action.default_binding(), |map| map.binding(action)).primary)
             };
-            format!("{} {} {} {} ВЫБОР / {} ИЛИ ESC: НАЗАД",
+            format!("{} / ESC: НАЗАД   {} {} {} {} ВЫБОР",
+                choice(Action::Bag),
                 choice(Action::MenuLeft), choice(Action::MenuUp),
-                choice(Action::MenuDown), choice(Action::MenuRight),
-                choice(Action::Bag))
+                choice(Action::MenuDown), choice(Action::MenuRight))
         });
     c.label(
         30,

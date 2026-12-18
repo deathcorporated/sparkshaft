@@ -411,7 +411,12 @@ fn station_screen(c: &mut Canvas<'_>, h: &Town, controls: Option<&crate::control
     c.t("МЕДНЫЙ ПОСЁЛОК", 12, 5, 2, GOLD);
     c.t("ПОСЛЕДНЯЯ СТАНЦИЯ ПЕРЕД ШАХТОЙ", 13, 19, 1, MUTE);
     c.icon(crate::ui_icons::Icon::Artifact(0), 207, 8);
-    c.t(&format!("{bag}: ВЕЩИ"), 217, 8, 1, ICE);
+    let artifact_key = if bag.chars().count() <= 5 {
+        format!("{bag}: ВЕЩИ")
+    } else {
+        bag.to_owned()
+    };
+    c.t(&artifact_key, 217, 8, 1, ICE);
     c.icon(crate::ui_icons::Icon::Coin, 286, 7);
     c.icon(crate::ui_icons::Icon::Contract, 284, 19);
     c.t(&format!("ЖЕТОНЫ {:03}", h.profile.tokens), 295, 7, 1, GOLD);
