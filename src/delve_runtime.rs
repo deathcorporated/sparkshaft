@@ -945,6 +945,11 @@ fn resolve_case(p: &mut ArenaPlay) -> bool {
         return false;
     }
     let stock = p.run.pending_case.unwrap_or_else(|| choose_cache_reward(p));
+    // Guns and couplers live entirely in the arena checkpoint. Keep these
+    // claims retryable if its atomic write fails; town-backed rewards are separate.
+    let inventory_before = matches!(stock, CaseReward::Gun(_) | CaseReward::Coupler)
+        .then(|| p.run.inventory_snapshot());
+    let case_taken_before = p.run.case_taken;
     p.run.pending_case = Some(stock);
     let (item, received, persistent, outcome) = match stock {
         CaseReward::Spell(id) => {
@@ -1024,14 +1029,27 @@ fn resolve_case(p: &mut ArenaPlay) -> bool {
         }
     };
     p.run.field_notice = 0;
-    p.loot_toast = Some(Toast::new(&p.run, item, outcome, p.options.reduced));
     if received {
         p.run.case_taken = true;
         p.run.pending_case = None;
-        p.cues.push("upgrade");
     }
     // A blocked pickup must still survive leaving for town or restarting the app.
-    save_field(p);
+    if let Some(snapshot) = inventory_before {
+        if let Err(err) = try_save_field(p) {
+            warn!("Could not commit cache inventory: {err}");
+            p.run.restore_inventory(snapshot);
+            p.run.case_taken = case_taken_before;
+            p.run.pending_case = Some(stock);
+            p.loot_toast = Some(Toast::new(&p.run, item, Outcome::WriteFailed, true));
+            return false;
+        }
+    } else {
+        save_field(p);
+    }
+    p.loot_toast = Some(Toast::new(&p.run, item, outcome, p.options.reduced));
+    if received {
+        p.cues.push("upgrade");
+    }
     persistent
 }
 
@@ -5077,3 +5095,6 @@ mod blueprint_browser_qa;
 #[cfg(test)]
 #[path = "ranged_aux_qa.rs"]
 mod ranged_aux_qa;
+
+#[cfg(test)]
+mod h1_cache_retry_qa;

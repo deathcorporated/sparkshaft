@@ -34,6 +34,7 @@ pub enum Item {
 pub enum Outcome {
     Received,
     Full,
+    WriteFailed,
     Scrapped(u64),
     Exchanged(u16),
     Known,
@@ -164,6 +165,10 @@ fn caption(item: Item, outcome: Outcome, controls: Option<&Controls>) -> String 
     let bag = quick_key(controls, Action::Bag);
     let scrap = quick_key(controls, Action::ForkScrap);
     match (item, outcome) {
+        (_, Outcome::WriteFailed) => {
+            let retry = quick_key(controls, Action::ForkInteract);
+            format!("НЕ СОХРАНЕНО · {retry} ПОВТОРИТЬ")
+        }
         (Item::Spell(_), Outcome::Full) => format!("ГРИМУАР ПОЛОН: {scrap} РАЗОБРАТЬ"),
         (Item::Gun(_) | Item::Coupler, Outcome::Full) => format!("ИНВ. ПОЛОН · {bag} ОТКРЫТЬ"),
         (_, Outcome::Full) => "НЕ ВЗЯТО: ИНВЕНТАРЬ ПОЛОН".into(),
@@ -253,7 +258,7 @@ pub fn paint_bound(out: &mut [u8], run: &Run, toast: &Toast, reduced: bool, cont
     let (x, y) = card_origin(run);
     let status_col = if matches!(
         toast.outcome,
-        Outcome::Full | Outcome::NoEffect | Outcome::Known
+        Outcome::Full | Outcome::WriteFailed | Outcome::NoEffect | Outcome::Known
     ) {
         RED
     } else {
