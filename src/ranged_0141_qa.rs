@@ -48,9 +48,9 @@ fn key(a: &mut App, k: KeyCode) {
     a.update();
 }
 #[test]
-fn thirty_two_added_models_fabricate_via_real_seeded_workbench_keyboard() {
-    assert_eq!(GUNS.len(), 70);
-    for id in 38..70 {
+fn forty_added_models_fabricate_via_real_seeded_workbench_keyboard() {
+    assert_eq!(GUNS.len(), 78);
+    for id in 38..78 {
         let home = Profile::new();
         let mut a = app(&home.0);
         {
@@ -81,8 +81,8 @@ fn thirty_two_added_models_fabricate_via_real_seeded_workbench_keyboard() {
     }
 }
 #[test]
-fn thirty_two_added_models_are_real_seeded_case_loot_and_are_saved() {
-    for id in 38u16..70 {
+fn forty_added_models_are_real_seeded_case_loot_and_are_saved() {
+    for id in 38u16..78 {
         let home = Profile::new();
         let mut a = app(&home.0);
         {
@@ -281,13 +281,13 @@ fn production_composer_renders_reduced_motion_brace_and_then_the_live_pair_modal
 }
 
 #[test]
-fn ten_spatial_and_signal_rewards_use_physical_fixed_depth_refills_through_update() {
+fn twelve_specialty_rewards_use_physical_fixed_depth_refills_through_update() {
     use sparkshaft::delve::ranged_wave_c::TRAINING_DEPTHS;
     let schedule = TRAINING_DEPTHS
         .into_iter()
         .enumerate()
         .map(|(n, d)| (d, (46 + n) as u16))
-        .chain([(21, 64), (28, 65)]);
+        .chain([(21, 64), (28, 65), (20, 72), (33, 74)]);
     for (depth, expected) in schedule {
         let home = Profile::new();
         let mut a = app(&home.0);
@@ -349,4 +349,34 @@ fn wave_kit_cannot_phase_through_real_cover_when_old_module_is_installed() {
     }
     let f = p(&a).run.ranged_fields().next().unwrap();
     assert!(f.at.0 < 133.);
+}
+
+#[test]
+fn actual_hold_and_release_of_bound_fire_respects_wave_f_charge_window() {
+    let home = Profile::new();
+    let mut a = app(&home.0);
+    {
+        let mut p = a.world_mut().resource_mut::<ArenaPlay>();
+        p.home = false;
+        p.options.auto_aim = false;
+        p.run.resume_seeded(0, 0, 1, 55);
+        p.run.layout.cover.clear();
+        p.run.props.clear();
+        p.run.gun_ids[0] = 77;
+    }
+    key(&mut a, ArrowRight);
+    for _ in 0..4 {
+        key(&mut a, KeyJ);
+    }
+    key(&mut a, KeyU);
+    assert_eq!(p(&a).run.attack_count, 0);
+    for _ in 0..9 {
+        key(&mut a, KeyJ);
+    }
+    assert_eq!(p(&a).run.attack_count, 0);
+    assert!(p(&a).run.counterplay_release().unwrap().1 >= 8);
+    key(&mut a, KeyU);
+    assert_eq!(p(&a).run.attack_count, 1);
+    assert!(p(&a).run.counterplay_release().is_none());
+    assert!(p(&a).run.shots.iter().any(|b| !b.hostile && b.vx > 0.));
 }
