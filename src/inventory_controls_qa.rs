@@ -533,3 +533,6 @@ fn real_forge_drag_reserves_and_click_consumes_exactly_one_use() {
     frame(&mut app, ButtonInput::default());
     assert_eq!(play(&app).run.fusion.remaining(), 2);
 }
+
+#[path = "independent_gear_qa.rs"]
+mod independent_gear_qa;
