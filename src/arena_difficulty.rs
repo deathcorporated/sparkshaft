@@ -130,6 +130,7 @@ impl Run {
         // At most one instance per kind. Only activate a hazard following its whole warning;
         // the immediately drawn warning and its effect use exactly the same footprint.
         let mut hit = false;
+        let insulation = self.counterplay_screen();
         for hazard in &mut self.hazards {
             if hazard.warn > 0 {
                 hazard.warn -= 1;
@@ -139,7 +140,10 @@ impl Run {
             } else {
                 hazard.active = hazard.active.saturating_sub(1);
             }
-            if hazard.active == 0 || !hazard.contains(self.px, self.py) {
+            if hazard.active == 0
+                || !hazard.contains(self.px, self.py)
+                || super::ranged_wave_f::blocks_hazard(insulation, *hazard, (self.px, self.py))
+            {
                 continue;
             }
             if hazard.kind == PULL {

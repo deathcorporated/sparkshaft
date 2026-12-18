@@ -84,7 +84,7 @@ pub fn profile(unit: WeaponUnit) -> Option<WeaponProfile> {
             {
                 verbs = verbs.with(Link);
             }
-            (spec.name, WeaponClass::Ranged, verbs, mark)
+            (spec.name, WeaponClass::Ranged, verbs, mark && id != 73)
         }
     };
     Some(WeaponProfile {

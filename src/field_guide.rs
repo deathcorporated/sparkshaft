@@ -70,6 +70,14 @@ fn motion_name(motion: Motion) -> &'static str {
         Motion::Unison => "СВЯЗЬ ЛУЧЕЙ",
         Motion::Released => "ОТПУЩЕН",
         Motion::United => "СВЯЗАН",
+        Motion::Insulate => "ИЗОЛЯЦИЯ",
+        Motion::Retort => "ОТВЕТ НА УРОН",
+        Motion::Shunt => "РЫВОК-СПУСК",
+        Motion::RecoveryMark => "ПЕРЕУЧЁТ",
+        Motion::ScreenBearer => "ПОДВИЖНЫЙ ЩИТ",
+        Motion::FanLane => "ПОТОК",
+        Motion::SkipLead => "ПРОПУСК ЦЕЛИ",
+        Motion::ReleaseShot => "ПО ОТПУСКАНИЮ",
     }
 }
 

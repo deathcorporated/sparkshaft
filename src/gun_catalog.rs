@@ -73,6 +73,14 @@ pub enum Motion {
     /// Internal collision stamps, never craftable or emitted by the player.
     Released,
     United,
+    Insulate,
+    Retort,
+    Shunt,
+    RecoveryMark,
+    ScreenBearer,
+    FanLane,
+    SkipLead,
+    ReleaseShot,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -137,7 +145,7 @@ pub fn encode_slot(id: Option<GunId>) -> String {
     id.map_or_else(|| "-".into(), |id| id.to_string())
 }
 
-pub const GUNS: [GunSpec; 70] = [
+pub const GUNS: [GunSpec; 78] = [
     gun!("ИМПУЛЬС","Быстрый прямой одиночный выстрел.",0,0,13;
         ray(0.,0,Normal,1.0)),
     gun!("ВЕЕР","Прямой заряд и два боковых луча.",0,1,18;
@@ -290,6 +298,22 @@ pub const GUNS: [GunSpec; 70] = [
         ray(0.,0,Disarm,0.95)),
     gun!("УНИСОН","При пересечении один свой луч меняет маршрут, второй гаснет.",41,0,31;
         ray(0.,0,Unison,1.03)),
+    gun!("ИЗОЛЯТОР","На активной опасности ставит малое укрытие только от неё.",10,0,35;
+        ray(0.,0,Insulate,0.93)),
+    gun!("ОТВЕТЧИК","Один летящий заряд поворачивает назад, если ты реально потерял здоровье.",14,0,28;
+        ray(0.,0,Retort,0.90)),
+    gun!("ШУНТ","Ставит метку: пересечь её рывком — выпустить сохранённый заряд.",19,0,30;
+        ray(0.,0,Shunt,0.95)),
+    gun!("ПЕРЕУЧЁТ","Ставит метку без урона ценой досрочного восстановления врага.",23,0,26;
+        ray(0.,0,RecoveryMark,0.99)),
+    gun!("ЩИТОНОС","Обычный враг несёт щит до первого вражеского снаряда.",28,0,30;
+        ray(0.,0,ScreenBearer,0.96)),
+    gun!("СТРУГ","Работающий вентилятор направляет заряд вдоль потока.",32,0,31;
+        ray(0.,0,FanLane,0.94)),
+    gun!("ЧЕРЕЗ ОДНОГО","Не бьёт первого встреченного врага. Вторая цель получает обычный удар.",37,0,25;
+        ray(0.,0,SkipLead,1.01)),
+    gun!("ОТПУСК","Удержи ровный заряд, отпусти в окне. Прицел фиксируется в начале.",42,0,26;
+        ray(0.,0,ReleaseShot,1.00)),
 ];
 
 #[cfg(test)]
@@ -323,7 +347,7 @@ mod tests {
             if i < 3 {
                 assert_eq!(spec.unlock, 0);
                 assert_eq!(spec.chassis, i);
-            } else if i != LEGACY_GUN_COUNT && i != 38 && i != 46 && i != 54 && i != 62 {
+            } else if i != LEGACY_GUN_COUNT && i != 38 && i != 46 && i != 54 && i != 62 && i != 70 {
                 assert!(spec.unlock > GUNS[i - 1].unlock);
             }
         }
