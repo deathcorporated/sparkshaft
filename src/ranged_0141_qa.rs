@@ -1,0 +1,348 @@
+use super::*;
+use KeyCode::*;
+use sparkshaft::{
+    delve::{melee::MeleeId, weapon_profiles::WeaponUnit},
+    gun_catalog::GUNS,
+};
+use std::{
+    fs,
+    path::Path,
+    sync::atomic::{AtomicU64, Ordering},
+};
+struct Profile(PathBuf);
+impl Profile {
+    fn new() -> Self {
+        static ID: AtomicU64 = AtomicU64::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "spark-wave-0141-qa-{}-{}",
+            std::process::id(),
+            ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+impl Drop for Profile {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+fn app(path: &Path) -> App {
+    let mut a = App::new();
+    a.init_resource::<Time>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .insert_resource(load_play(&[], Some(path.to_owned())).unwrap())
+        .add_systems(Update, update);
+    a
+}
+fn p(a: &App) -> &ArenaPlay {
+    a.world().resource::<ArenaPlay>()
+}
+fn key(a: &mut App, k: KeyCode) {
+    let mut keys = ButtonInput::default();
+    keys.press(k);
+    a.world_mut().insert_resource(keys);
+    a.world_mut()
+        .resource_mut::<Time>()
+        .advance_by(Duration::from_micros(16667));
+    a.update();
+}
+#[test]
+fn twenty_four_added_models_fabricate_via_real_seeded_workbench_keyboard() {
+    assert_eq!(GUNS.len(), 62);
+    for id in 38..62 {
+        let home = Profile::new();
+        let mut a = app(&home.0);
+        {
+            let mut p = a.world_mut().resource_mut::<ArenaPlay>();
+            p.home = false;
+            p.run.resume_seeded(41, 0, 1, 55);
+            assert!(p.run.forge_available() && p.run.mode == Mode::Fork);
+            (p.run.px, p.run.py) = p.run.bench_spot();
+        }
+        key(&mut a, KeyF);
+        assert!(p(&a).run.bench_ui);
+        key(&mut a, Digit6);
+        key(&mut a, Enter);
+        assert!(
+            p(&a).run.atelier,
+            "ID {id}, cursor {}",
+            p(&a).run.bench_cursor
+        );
+        while p(&a).run.atelier_sel != id {
+            key(&mut a, ArrowDown);
+            assert!(p(&a).run.atelier);
+        }
+        key(&mut a, Enter);
+        assert_eq!(p(&a).run.active_gun_id(), id);
+        assert_eq!(p(&a).run.fusion.remaining(), 2);
+        let snapshot = decode_checkpoint(&checkpoint(&p(&a).run)).unwrap();
+        assert_eq!(snapshot.active_gun_id(), id);
+    }
+}
+#[test]
+fn twenty_four_added_models_are_real_seeded_case_loot_and_are_saved() {
+    for id in 38u16..62 {
+        let home = Profile::new();
+        let mut a = app(&home.0);
+        {
+            let mut p = a.world_mut().resource_mut::<ArenaPlay>();
+            p.home = false;
+            let seed = (1..20_000)
+                .find(|&seed| {
+                    p.run.resume_seeded(44, 0, 1, seed);
+                    p.run.has_case() && choose_cache_reward(&p) == CaseReward::Gun(id)
+                })
+                .expect("actual natural seed");
+            p.run.resume_seeded(44, 0, 1, seed);
+            assert_eq!(choose_cache_reward(&p), CaseReward::Gun(id));
+            assert_eq!(p.run.mode, Mode::Fork);
+            (p.run.px, p.run.py) = p.run.case_spot();
+        }
+        key(&mut a, KeyF);
+        assert!(p(&a).run.case_taken, "case {id}");
+        assert!(p(&a).run.spare_guns.contains(&Some(id)));
+        assert_eq!(
+            p(&a).loot_toast.unwrap().item,
+            crate::case_toast::Item::Gun(id)
+        );
+        let snapshot = decode_checkpoint(&checkpoint(&p(&a).run)).unwrap();
+        assert!(snapshot.case_taken && snapshot.spare_guns.contains(&Some(id)));
+    }
+}
+#[test]
+fn actual_pair_key_is_inert_in_combat_and_sets_wave_b_plus_melee_only_at_stand() {
+    let home = Profile::new();
+    let mut a = app(&home.0);
+    {
+        let mut p = a.world_mut().resource_mut::<ArenaPlay>();
+        p.home = false;
+        p.run.resume_seeded(0, 0, 1, 55);
+        p.run.gun_ids[0] = 38;
+        p.run.melee_loadout = Some(MeleeId::RushDrill);
+        p.town.hero.award_campaign(1, false, false);
+        assert_eq!(p.run.mode, Mode::Fight);
+    }
+    key(&mut a, KeyP);
+    assert!(p(&a).pair_menu.is_none());
+    {
+        let mut p = a.world_mut().resource_mut::<ArenaPlay>();
+        p.run.mode = Mode::Fork;
+        p.run.enemies.clear();
+    }
+    let before = p(&a).run.tick;
+    key(&mut a, KeyP);
+    assert!(p(&a).pair_menu.is_some());
+    key(&mut a, ArrowDown);
+    key(&mut a, Enter);
+    assert_eq!(
+        p(&a).run.selected_weapon_pair(),
+        Some([
+            WeaponUnit::Ranged(38),
+            WeaponUnit::Melee(MeleeId::RushDrill)
+        ])
+    );
+    assert_eq!(p(&a).run.tick, before);
+    key(&mut a, Escape);
+    assert!(p(&a).pair_menu.is_none());
+}
+
+#[test]
+fn full_bag_retains_actual_brace_case_and_retries_the_same_charge() {
+    let home = Profile::new();
+    let mut a = app(&home.0);
+    {
+        let mut p = a.world_mut().resource_mut::<ArenaPlay>();
+        p.home = false;
+        p.options.reduced = true;
+        p.options.auto_aim = false;
+        let seed = (1..20_000)
+            .find(|&seed| {
+                p.run.resume_seeded(44, 0, 1, seed);
+                p.run.has_case() && choose_cache_reward(&p) == CaseReward::Gun(38)
+            })
+            .unwrap();
+        p.run.resume_seeded(44, 0, 1, seed);
+        p.run.spare_guns = [Some(5), Some(6), Some(7), Some(8)];
+        (p.run.px, p.run.py) = p.run.case_spot();
+    }
+    key(&mut a, KeyF);
+    {
+        let run = &p(&a).run;
+        assert!(!run.case_taken);
+        assert_eq!(run.pending_case, Some(CaseReward::Gun(38)));
+        let decoded = decode_checkpoint(&checkpoint(run)).unwrap();
+        assert_eq!(decoded.pending_case, Some(CaseReward::Gun(38)));
+        assert_eq!(
+            p(&a).loot_toast.unwrap().outcome,
+            crate::case_toast::Outcome::Full
+        );
+    }
+    {
+        let mut p = a.world_mut().resource_mut::<ArenaPlay>();
+        p.loot_toast = None;
+        p.run.spare_guns[0] = None; // fixture represents an empty receiving slot
+    }
+    key(&mut a, KeyF);
+    assert_eq!(p(&a).run.spare_guns, [Some(38), Some(6), Some(7), Some(8)]);
+    assert!(p(&a).run.case_taken && p(&a).run.pending_case.is_none());
+}
+
+#[test]
+fn production_composer_renders_reduced_motion_brace_and_then_the_live_pair_modal() {
+    use sparkshaft::{delve::ranged_wave_b::FieldKind, delve_layout::Rect};
+    let home = Profile::new();
+    let mut a = app(&home.0);
+    let mut assets = Assets::<Image>::default();
+    let mut image = Image::default();
+    image.data = Some(vec![0; 1536 * 864 * 4]);
+    let texture = assets.add(image);
+    a.insert_resource(assets).insert_resource(Display {
+        texture: texture.clone(),
+        target: None,
+    });
+    a.add_systems(Update, compose.after(update));
+    {
+        let mut p = a.world_mut().resource_mut::<ArenaPlay>();
+        p.home = false;
+        p.options.reduced = true;
+        p.options.auto_aim = false;
+        p.run.resume_seeded(0, 0, 1, 55);
+        p.run.gun_ids[0] = 38;
+        p.run.melee_loadout = Some(MeleeId::RushDrill);
+        p.run.melee_secondary = Some(MeleeId::Damper);
+        p.run.props.clear();
+        p.run.px = 110.;
+        p.run.py = 100.;
+        p.run.layout.cover = vec![Rect {
+            x: 133,
+            y: 80,
+            w: 11,
+            h: 42,
+        }];
+        p.town.hero.award_campaign(1, false, false);
+    }
+    key(&mut a, ArrowRight);
+    for k in [KeyJ, KeyJ, KeyJ, KeyJ, KeyJ, KeyJ, KeyJ, KeyJ, KeyJ] {
+        key(&mut a, k);
+    }
+    let f = p(&a).run.ranged_fields().next().unwrap();
+    assert_eq!(f.kind, FieldKind::Brace);
+    let img = |a: &App| {
+        a.world()
+            .resource::<Assets<Image>>()
+            .get(&texture)
+            .unwrap()
+            .data
+            .as_ref()
+            .unwrap()
+            .clone()
+    };
+    let output = img(&a);
+    let (x, y) = ((f.at.0.round() as usize) * 4, (f.at.1.round() as usize) * 4);
+    let cue = (y - 32..y + 20)
+        .flat_map(|v| (x - 26..x + 26).map(move |u| (v * 1536 + u) * 4))
+        .filter(|&i| output[i..i + 3] == [0x8c, 0xe9, 0xe7])
+        .count();
+    assert!(cue > 30);
+    key(&mut a, KeyP);
+    assert!(p(&a).pair_menu.is_none());
+    {
+        let mut p = a.world_mut().resource_mut::<ArenaPlay>();
+        p.run.mode = Mode::Fork;
+        p.run.enemies.clear();
+    }
+    // Same physical charge, same native image destination; modal owns no combat.
+    key(&mut a, KeyU);
+    let before = img(&a);
+    key(&mut a, KeyP);
+    assert!(p(&a).pair_menu.is_some());
+    key(&mut a, ArrowDown);
+    key(&mut a, Enter);
+    let selected = p(&a).run.selected_weapon_pair().unwrap();
+    assert!(
+        selected.contains(&WeaponUnit::Ranged(38))
+            && selected.contains(&WeaponUnit::Melee(MeleeId::RushDrill))
+    );
+    let painted = img(&a);
+    assert_eq!(painted.len(), 1536 * 864 * 4);
+    assert!(
+        before
+            .chunks_exact(4)
+            .zip(painted.chunks_exact(4))
+            .filter(|(a, b)| a != b)
+            .count()
+            > 70_000
+    );
+    assert_eq!(
+        (p(&a).run.melee_loadout, p(&a).run.melee_secondary),
+        (Some(MeleeId::RushDrill), Some(MeleeId::Damper))
+    );
+}
+
+#[test]
+fn eight_spatial_rewards_use_physical_fixed_depth_refills_through_update() {
+    use sparkshaft::delve::ranged_wave_c::TRAINING_DEPTHS;
+    for (n, depth) in TRAINING_DEPTHS.into_iter().enumerate() {
+        let home = Profile::new();
+        let mut a = app(&home.0);
+        {
+            let mut p = a.world_mut().resource_mut::<ArenaPlay>();
+            p.home = false;
+            p.run.resume_seeded(depth - 1, 0, 1, 311);
+            p.run.enemies.clear();
+        }
+        key(&mut a, KeyU); // actual update advances the already cleared chamber
+        if p(&a).run.mode == Mode::Reward {
+            key(&mut a, Enter);
+        }
+        assert_eq!(p(&a).run.mode, Mode::Fork);
+        {
+            let mut p = a.world_mut().resource_mut::<ArenaPlay>();
+            p.run.bag_transfer(5, 0).unwrap();
+            (p.run.px, p.run.py) = p.run.crate_spot();
+        }
+        let expected = (46 + n) as u16;
+        assert_eq!(p(&a).run.spatial_refill_offer(), Some(expected));
+        key(&mut a, KeyF);
+        assert!(p(&a).run.gun_ids.contains(&expected));
+        assert_eq!(p(&a).run.field_notice, 1);
+        assert!(p(&a).run.spatial_refill_offer().is_none());
+    }
+}
+
+#[test]
+fn wave_kit_cannot_phase_through_real_cover_when_old_module_is_installed() {
+    use sparkshaft::{
+        delve_build::{Effect, RANKS},
+        delve_layout::Rect,
+    };
+    let home = Profile::new();
+    let mut a = app(&home.0);
+    {
+        let mut p = a.world_mut().resource_mut::<ArenaPlay>();
+        p.home = false;
+        p.options.auto_aim = false;
+        p.run.resume_seeded(0, 0, 1, 55);
+        p.run.gun_ids[0] = 38; // brace
+        p.run.px = 110.;
+        p.run.py = 100.;
+        p.run.props.clear();
+        p.run.layout.cover = vec![Rect {
+            x: 133,
+            y: 80,
+            w: 9,
+            h: 41,
+        }];
+        p.run.build.owned[Effect::Phase as usize * RANKS] = true;
+        p.run.attack_count = 6; // next actual J procs the module on a normal gun
+    }
+    key(&mut a, ArrowRight);
+    key(&mut a, KeyJ);
+    assert!(p(&a).run.shots.iter().any(|p| !p.hostile && !p.ghost));
+    for _ in 0..8 {
+        key(&mut a, KeyU);
+    }
+    let f = p(&a).run.ranged_fields().next().unwrap();
+    assert!(f.at.0 < 133.);
+}

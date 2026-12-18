@@ -4571,3 +4571,7 @@ mod update_014_qa;
 
 #[path = "pairs_smoke.rs"]
 mod pairs_smoke;
+
+#[cfg(test)]
+#[path = "ranged_0141_qa.rs"]
+mod ranged_0141_qa;

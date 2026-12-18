@@ -1,0 +1,63 @@
+id	wave	status_vs_f2a9ed8	name	mechanical_condition	workshop_unlock_depth	field_refill_clear_depth	obtaining	verified_this_pass	behavior_fixture
+0	launch	legacy-original	ИМПУЛЬС	Быстрый прямой одиночный выстрел.	0		start;reserve/workshop	byte-stable baseline; not re-earned per-ID here	
+1	launch	legacy-original	ВЕЕР	Прямой заряд и два боковых луча.	0		start;reserve/workshop	byte-stable baseline; not re-earned per-ID here	
+2	launch	legacy-original	БУР	Прямой заряд проходит сквозь врага.	0		start;reserve/workshop	byte-stable baseline; not re-earned per-ID here	
+3	launch	legacy-original	УЖ	Один заряд петляет и заходит сбоку.	3		seeded-case;workshop	byte-stable baseline; not re-earned per-ID here	
+4	launch	legacy-original	СТРУНА	Одиночный выстрел повторяется с паузой.	5		seeded-case;workshop	byte-stable baseline; not re-earned per-ID here	
+5	launch	legacy-original	СКОБА	Два боковых заряда отражаются от стен.	6		seeded-case;workshop	byte-stable baseline; not re-earned per-ID here	
+6	launch	legacy-original	ИЩЕЙКА	Заряд отклоняется к ближайшей цели.	8		seeded-case;workshop	byte-stable baseline; not re-earned per-ID here	
+7	launch	legacy-original	ЗАСЛОН	Медленные заряды замирают и перекрывают подход.	9		seeded-case;workshop	byte-stable baseline; not re-earned per-ID here	
+8	launch	legacy-original	КРЮК	Ушедший вперёд заряд возвращается к тебе.	11		seeded-case;workshop	byte-stable baseline; not re-earned per-ID here	
+9	launch	legacy-original	КАПЛЯ	Тяжёлый заряд лопается при попадании.	12		seeded-case;workshop	byte-stable baseline; not re-earned per-ID here	
+10	launch	legacy-original	ПРОСВЕТ	Быстрый заряд проходит сквозь укрытия.	13		seeded-case;workshop	byte-stable baseline; not re-earned per-ID here	
+11	launch	legacy-original	ПРИБОЙ	Два петляющих заряда выходят навстречу друг другу.	14		seeded-case;workshop	byte-stable baseline; not re-earned per-ID here	
+12	launch	legacy-original	МАЯТНИК	Первый луч отскакивает, следом идёт ищущий.	15		seeded-case;workshop	byte-stable baseline; not re-earned per-ID here	
+13	launch	legacy-original	ШПАЛА	Пробой по центру, задержанные заряды по бокам.	17		seeded-case;workshop	byte-stable baseline; not re-earned per-ID here	
+14	launch	legacy-original	ВИЛКА	Два расходящихся заряда сходятся на обратном пути.	18		seeded-case;workshop	byte-stable baseline; not re-earned per-ID here	
+15	launch	legacy-original	ГРОЗДЬ	Две лопающиеся капли с разной задержкой.	19		seeded-case;workshop	byte-stable baseline; not re-earned per-ID here	
+16	launch	legacy-original	ЩЕЛЬ	Фазовый центр и обычный широкий веер.	20		seeded-case;workshop	byte-stable baseline; not re-earned per-ID here	
+17	launch	legacy-original	ГНЕЗДО	Три ищущих заряда выходят по очереди.	21		seeded-case;workshop	byte-stable baseline; not re-earned per-ID here	
+18	launch	legacy-original	ЗУБЕЦ	Два рикошета расходятся, петля идёт центром.	22		seeded-case;workshop	byte-stable baseline; not re-earned per-ID here	
+19	launch	legacy-original	ЗАВЕСА	Два заряда тормозят, фазовая игла догоняет их.	23		seeded-case;workshop	byte-stable baseline; not re-earned per-ID here	
+20	launch	legacy-original	ОРБИТА	Четыре расходящихся заряда возвращаются с разных сторон.	24		seeded-case;workshop	byte-stable baseline; not re-earned per-ID here	
+21	launch	legacy-original	ЛОМАНЫЙ СВОД	Две волны отскоков образуют перекрёстные линии.	26		seeded-case;workshop	byte-stable baseline; not re-earned per-ID here	
+22	launch	legacy-original	ЛЕСТНИЦА	Три пробойные иглы прошивают зал по диагонали.	27		seeded-case;workshop	byte-stable baseline; not re-earned per-ID here	
+23	launch	legacy-original	РАЗВЕДЧИК	Лопающийся центр и два ищущих фланга.	29		seeded-case;workshop	byte-stable baseline; not re-earned per-ID here	
+24	launch	legacy-original	ПРОТИВОТОК	Пробивает врагов спереди и проходит сквозь стену сзади.	30		seeded-case;workshop	byte-stable baseline; not re-earned per-ID here	
+25	launch	legacy-original	ПЕРЕХВАТ	Тормозящие заряды удерживают проход, за ними идёт ищущий залп.	32		seeded-case;workshop	byte-stable baseline; not re-earned per-ID here	
+26	launch	legacy-original	ЧЕТЫРЕ ТАКТА	Пробой, петля, отскок и разрыв в разном ритме.	34		seeded-case;workshop	byte-stable baseline; not re-earned per-ID here	
+27	launch	legacy-original	ЗЕРКАЛЬНЫЙ ХОР	Три отражения открывают путь двум фазовым зарядам.	36		seeded-case;workshop	byte-stable baseline; not re-earned per-ID here	
+28	launch	legacy-original	ЗАТМЕНИЕ	Лопающийся заряд и четыре поздних возврата.	40		seeded-case;workshop	byte-stable baseline; not re-earned per-ID here	
+29	launch	legacy-original	ХОД ПЕЧИ	Пробивает центр, отражается по краям, ищет и возвращает остаточный залп.	43		seeded-case;workshop	byte-stable baseline; not re-earned per-ID here	
+30	A	already-in-f2a9ed8	КОНТРХОД	Замирает, разворачивается и простреливает путь позади точки выстрела.	7		seeded-case;workshop	verified in preceding f2a9ed8 predecessor QA; byte-stable here	
+31	A	already-in-f2a9ed8	КОЛЕНО	Заряд делает поперечный шаг и уходит по параллельной линии.	12		seeded-case;workshop	verified in preceding f2a9ed8 predecessor QA; byte-stable here	
+32	A	already-in-f2a9ed8	ХРАПОВИК	Две дорожки ускоряются короткими рывками в разном такте.	16		seeded-case;workshop	verified in preceding f2a9ed8 predecessor QA; byte-stable here	
+33	A	already-in-f2a9ed8	СВЕЧА	Импульс разрывается по таймеру в воздухе; удар о стену его гасит.	20		seeded-case;workshop	verified in preceding f2a9ed8 predecessor QA; byte-stable here	
+34	A	already-in-f2a9ed8	ПЛИТА	Удар об укрытие даёт всплеск перед стеной; край комнаты его не запускает.	24		seeded-case;workshop	verified in preceding f2a9ed8 predecessor QA; byte-stable here	
+35	A	already-in-f2a9ed8	СКОЛЬЩИК	Укрытие откалывает два отражённых осколка по разным углам.	29		seeded-case;workshop	verified in preceding f2a9ed8 predecessor QA; byte-stable here	
+36	A	already-in-f2a9ed8	РЕБРО	Первое касание укрытия переводит заряд вдоль грани.	35		seeded-case;workshop	verified in preceding f2a9ed8 predecessor QA; byte-stable here	
+37	A	already-in-f2a9ed8	ПАРУС	Заряды замедляются и спускаются по дуге без самонаведения.	41		seeded-case;workshop	verified in preceding f2a9ed8 predecessor QA; byte-stable here	
+38	B	added-in-this-patch	КОНТРФОРС	В упор к укрытию ставит щиток на одну пулю.	9		seeded-case;workshop	Bevy F case/workshop+save; Run behavior	ranged_wave_b::brace_stops_one_passing_round_on_its_side_of_cover
+39	B	added-in-this-patch	СИГНАЛЬЩИК	Ставит заряд. После перезарядки снова нажми огонь.	13		seeded-case;workshop	Bevy F case/workshop+save; Run behavior	ranged_wave_b::signal_must_be_repressed_and_the_directed_blast_respects_cover
+40	B	added-in-this-patch	ШТУРВАЛ	Держи огонь и веди заряд стрелками. Отпустил — летит прямо.	17		seeded-case;workshop	Bevy F case/workshop+save; Run behavior	ranged_wave_b::guide_bends_while_held_but_cannot_resume_after_release
+41	B	added-in-this-patch	ПРОТИВОФАЗА	Перехватывает одну встречную вражескую пулю.	22		seeded-case;workshop	Bevy F case/workshop+save; Run behavior	ranged_wave_b::intercept_does_not_consume_a_second_bullet_or_reach_through_cover
+42	B	added-in-this-patch	ЧЕРТИЛКА	Насечка усиливает один следующий удар ближнего оружия.	27		seeded-case;workshop	Bevy F case/workshop+save; Run behavior	ranged_wave_b::seam_is_consumed_by_the_first_real_melee_hit_only
+43	B	added-in-this-patch	ЗАПАСНОЙ СВЕТ	Оставляет одну подбираемую капсулу выносливости за комнату.	31		seeded-case;workshop	Bevy F case/workshop+save; Run behavior	ranged_wave_b::lantern_is_one_actual_stamina_pickup_per_room
+44	B	added-in-this-patch	ПЕРЕКЛЮЧАТЕЛЬ	После попадания уводит заряд к другой видимой отмеченной цели.	36		seeded-case;workshop	Bevy F case/workshop+save; Run behavior	ranged_wave_b::relay_uses_only_one_visible_marked_target_and_does_not_chain
+45	B	added-in-this-patch	ГЛУШАК	Сбивает настоящий замах обычного врага, но не босса.	40		seeded-case;workshop	Bevy F case/workshop+save; Run behavior	ranged_wave_b::jam_interrupts_only_a_real_windup_and_respects_guardians
+46	C	added-in-this-patch	ПРОТИВОВЕС	Выстрел отводит назад и тратит выносливость.	8	10	seeded-case;workshop;physical-fixed-refill	Bevy F case/workshop+save; Run behavior; Bevy F fixed refill	ranged_wave_c::recoil_spends_stamina_and_moves_only_until_real_cover
+47	C	added-in-this-patch	ОБХОДЧИК	Движение вбок открывает левый или правый угол выстрела.	12	14	seeded-case;workshop;physical-fixed-refill	Bevy F case/workshop+save; Run behavior; Bevy F fixed refill	ranged_wave_c::sidecar_bends_opposite_ways_or_fires_straight_without_motion
+48	C	added-in-this-patch	КЛЕПСИДРА	Не уходи с точки, чтобы выпустить второй импульс.	17	19	seeded-case;workshop;physical-fixed-refill	Bevy F case/workshop+save; Run behavior; Bevy F fixed refill	ranged_wave_c::stay_requires_staying_in_the_original_radius_for_the_full_window
+49	C	added-in-this-patch	ЛЕБЁДКА	Сместись вбок: второй луч стартует с твоей новой позиции.	23	25	seeded-case;workshop;physical-fixed-refill	Bevy F case/workshop+save; Run behavior; Bevy F fixed refill	ranged_wave_c::traverse_relaunches_from_a_distinct_visible_side_lane_only
+50	C	added-in-this-patch	ВАТЕРПАС	Отражается лишь при первом касательном ударе об укрытие.	27	29	seeded-case;workshop;physical-fixed-refill	Bevy F case/workshop+save; Run behavior; Bevy F fixed refill	ranged_wave_c::glance_reflects_one_diagonal_contact_but_a_head_on_ray_ends
+51	C	added-in-this-patch	ВЕХА	Ставит нить, срывающую первое пересечение обычного врага.	32	34	seeded-case;workshop;physical-fixed-refill	Bevy F case/workshop+save; Run behavior; Bevy F fixed refill	ranged_wave_c::trip_catches_a_real_crossing_once_and_never_hurts
+52	C	added-in-this-patch	ЦИРКУЛЬ	Заряд описывает дугу вокруг исходной позиции.	37	39	seeded-case;workshop;physical-fixed-refill	Bevy F case/workshop+save; Run behavior; Bevy F fixed refill	ranged_wave_c::arc_sweeps_first_out_then_back_without_homing_and_has_a_finite_life
+53	C	added-in-this-patch	ПРИЧАЛ	Якорь направляет один нейтральный рывок при видимости.	41	43	seeded-case;workshop;physical-fixed-refill	Bevy F case/workshop+save; Run behavior; Bevy F fixed refill	ranged_wave_c::dock_uses_standard_dodge_budget_and_does_not_override_manual_direction
+54	D	added-in-this-patch	ЭКСПОНОМЕТР	Нужна движущаяся цель. Неподвижная останавливает луч.	9		seeded-case;workshop	Bevy F case/workshop+save; Run behavior	ranged_wave_d::exposure_damages_only_a_physically_moving_body
+55	D	added-in-this-patch	ШТАНГА	Сдвигает незажжённую бочку, не взрывая её.	13		seeded-case;workshop	Bevy F case/workshop+save; Run behavior	ranged_wave_d::trolley_moves_an_unlit_barrel_without_consequences_but_cannot_cross_cover
+56	D	added-in-this-patch	ПОЛУТЕНЬ	Луч ждёт, потеряв прямую видимость от стрелка.	18		seeded-case;workshop	Bevy F case/workshop+save; Run behavior	ranged_wave_d::shadow_waits_for_visible_flight_and_does_not_teleport
+57	D	added-in-this-patch	ФАРА	Один раз отодвигает срабатывание предупреждающего контура.	24		seeded-case;workshop	Bevy F case/workshop+save; Run behavior	ranged_wave_d::beacon_delays_only_an_existing_warning_once
+58	D	added-in-this-patch	ПОВОДЫРЬ	Цепляется к врагу. Заряд срабатывает, если он сдвинется.	29		seeded-case;workshop	Bevy F case/workshop+save; Run behavior	ranged_wave_d::leash_pays_only_for_actual_displacement_after_initial_contact
+59	D	added-in-this-patch	РАСПОР	Только у укрытия: два параллельных луча с разнесённых точек.	34		seeded-case;workshop	Bevy F case/workshop+save; Run behavior	ranged_wave_d::braced_shot_requires_terrain_and_yields_parallel_origins
+60	D	added-in-this-patch	СНОС	Сворачивает один раз рядом со встречной вражеской пулей.	38		seeded-case;workshop	Bevy F case/workshop+save; Run behavior	ranged_wave_d::crosswind_deflects_once_and_never_cancels_the_hostile_round
+61	D	added-in-this-patch	ТРОЙНИК	Живой вентиль перенаправляет луч к видимой цели под углом.	42		seeded-case;workshop	Bevy F case/workshop+save; Run behavior	ranged_wave_d::wye_uses_an_unlit_valve_and_does_not_route_to_a_hidden_body
