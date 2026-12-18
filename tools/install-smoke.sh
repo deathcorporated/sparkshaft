@@ -23,6 +23,11 @@ if [[ $# == 2 ]]; then
         legacy_asset=${legacy_archive##*/}
         legacy_query='?download=1'
         ;;
+      sparkshaft-0.14.0-hotfix.1-linux-x86_64.tar.xz)
+        legacy_version=0.14.0-hotfix.1
+        legacy_asset=${legacy_archive##*/}
+        legacy_query='?download=1'
+        ;;
       sparkshaft-0.13.0-linux-x86_64.tar.xz)
         legacy_version=0.13.0
         legacy_asset=${legacy_archive##*/}
@@ -127,8 +132,8 @@ fi
 shopt -s nullglob
 staging_dirs=("$XDG_DATA_HOME"/sparkshaft-installs/.install.*)
 [[ ${#staging_dirs[@]} == 0 ]]
-# Upgrade from v0.2's exact layout and release marker. With two arguments,
-# create that layout by running the original installer against its real binary.
+# Upgrade from the historical v0.2 layout or, with two arguments, run
+# an exact prior public installer and its byte-verified original archive.
 export HOME="$stage/home-upgrade" XDG_DATA_HOME="$stage/upgrade data"
 launcher="$HOME/.local/bin/sparkshaft"
 install_root="$XDG_DATA_HOME/sparkshaft-installs"
