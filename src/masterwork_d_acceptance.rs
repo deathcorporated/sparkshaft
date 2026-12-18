@@ -19,6 +19,15 @@ pub(super) fn tap(a: &mut App, key: KeyCode) {
     press(a, &[key]);
     press(a, &[]);
 }
+pub(super) fn select_sheet(a: &mut App, sheet: Sheet) {
+    for _ in Sheet::ALL {
+        if p(a).master_c.sheet == sheet {
+            return;
+        }
+        tap(a, KeyCode::ArrowRight);
+    }
+    assert!(p(a).master_c.sheet == sheet);
+}
 pub(super) fn towards(a: (f32, f32), b: (f32, f32), tol: f32) -> (i8, i8) {
     let (x, y) = (b.0 - a.0, b.1 - a.1);
     if x.hypot(y) <= tol {

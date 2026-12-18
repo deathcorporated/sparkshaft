@@ -69,8 +69,7 @@ fn four_archive_victories_open_f_real_fixtures_with_rollback() {
         (state.town.x, state.town.y) = (233., 85.);
     }
     tap(&mut a, bench_key);
-    tap(&mut a, ArrowLeft);
-    assert!(p(&a).master_c.sheet == Sheet::F);
+    super::acceptance_d::select_sheet(&mut a, Sheet::F);
     assert_eq!(p(&a).master_c.sheet_f.purse(), 124);
     tap(&mut a, NumpadEnter);
     tap(&mut a, Escape);

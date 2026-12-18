@@ -17,8 +17,11 @@ mod sheet_e;
 #[path = "masterwork_f_runtime.rs"]
 mod sheet_f;
 use sparkshaft::delve::masterwork_f::Id as IdF;
+#[path = "masterwork_late_runtime.rs"]
+mod late;
 #[path = "masterwork_shelf.rs"]
 mod shelf_kernel;
+use shelf_kernel::Catalog;
 use sparkshaft::delve::masterwork_d::Id as IdD;
 use sparkshaft::delve::masterwork_e::Id as IdE;
 use sparkshaft::delve::supercraft_wave_b::Id as IdB;
@@ -149,18 +152,32 @@ enum Sheet {
     D,
     E,
     F,
+    G,
 }
 impl Sheet {
+    const ALL: [Self; 6] = [Self::C, Self::B, Self::D, Self::E, Self::F, Self::G];
     fn step(self, delta: i32) -> Self {
-        [Self::C, Self::B, Self::D, Self::E, Self::F][(self as i32 + delta).rem_euclid(5) as usize]
+        Self::ALL[(self as i32 + delta).rem_euclid(Self::ALL.len() as i32) as usize]
     }
-    fn title(self) -> &'static str {
+    fn title(self) -> String {
+        let c = match self {
+            Self::C => 'C',
+            Self::B => 'B',
+            Self::D => 'D',
+            Self::E => 'E',
+            Self::F => 'F',
+            Self::G => 'G',
+        };
+        format!(
+            "СХЕМЫ / ЛИСТ {c}  {}/{}",
+            self as usize + 1,
+            Self::ALL.len()
+        )
+    }
+    fn late(self) -> Option<[late::Id; 4]> {
         match self {
-            Self::C => "СХЕМЫ  [C] B D E F",
-            Self::B => "СХЕМЫ  C [B] D E F",
-            Self::D => "СХЕМЫ  C B [D] E F",
-            Self::E => "СХЕМЫ  C B D [E] F",
-            Self::F => "СХЕМЫ  C B D E [F]",
+            Self::G => Some(late::SHEET_G),
+            _ => None,
         }
     }
 }
@@ -174,6 +191,7 @@ pub(super) struct Session {
     sheet_d: sheet_d::Shelf,
     sheet_e: sheet_e::Shelf,
     sheet_f: sheet_f::Shelf,
+    late: late::Shelf,
     sheet: Sheet,
     page: Option<Page>,
     cursor: usize,
@@ -198,6 +216,7 @@ impl Session {
             sheet_d: sheet_d::Shelf::load(anchor),
             sheet_e: sheet_e::Shelf::load(anchor),
             sheet_f: sheet_f::Shelf::load(anchor),
+            late: late::Shelf::load(anchor),
             ..Self::default()
         }
     }
@@ -231,6 +250,7 @@ impl Session {
             self.sheet_d.apply(r);
             self.sheet_e.apply(r);
             self.sheet_f.apply(r);
+            self.late.apply(r);
             return;
         }
         for d in self
@@ -247,6 +267,7 @@ impl Session {
         self.sheet_d.apply(r);
         self.sheet_e.apply(r);
         self.sheet_f.apply(r);
+        self.late.apply(r);
     }
 
     pub fn close(&mut self) {
@@ -270,34 +291,56 @@ impl Session {
         });
     }
     fn action(&mut self, r: &mut Run) {
-        if self.sheet == Sheet::F {
-            let result =
-                self.sheet_f
-                    .transact(r, IdF::ALL[self.cursor], self.page == Some(Page::Town));
+        if let Some(ids) = self.sheet.late() {
+            let result = self
+                .late
+                .transact(r, ids[self.cursor], self.page == Some(Page::Town));
             self.finish_action(result);
+            return;
+        }
+        let late_selected = self.late.equipped();
+        if self.sheet == Sheet::F {
+            let id = IdF::ALL[self.cursor];
+            if self.page == Some(Page::Town)
+                && late_selected
+                && matches!(self.sheet_f.status(id), "СОБРАНО" | "В КОМПЛЕКТЕ")
+            {
+                self.notice = Some("СНАЧАЛА СНИМИ ПОЗДНИЙ КОМПЛЕКТ");
+                return;
+            }
+            let result = self.sheet_f.transact(r, id, self.page == Some(Page::Town));
+            self.finish_action(result);
+            self.late.apply(r);
             return;
         }
         if self.sheet == Sheet::E {
             let id = IdE::ALL[self.cursor];
             if self.page == Some(Page::Town)
-                && self.sheet_f.equipped()
+                && (self.sheet_f.equipped() || late_selected)
                 && matches!(self.sheet_e.status(id), "СОБРАНО" | "В КОМПЛЕКТЕ")
             {
-                self.notice = Some("СНАЧАЛА СНИМИ КОМПЛЕКТ F");
+                self.notice = Some(if late_selected {
+                    "СНАЧАЛА СНИМИ ПОЗДНИЙ КОМПЛЕКТ"
+                } else {
+                    "СНАЧАЛА СНИМИ КОМПЛЕКТ F"
+                });
                 return;
             }
             let result = self.sheet_e.transact(r, id, self.page == Some(Page::Town));
             self.finish_action(result);
             self.sheet_f.apply(r);
+            self.late.apply(r);
             return;
         }
         if self.sheet == Sheet::D {
             let id = IdD::ALL[self.cursor];
             if self.page == Some(Page::Town)
-                && (self.sheet_e.equipped() || self.sheet_f.equipped())
+                && (self.sheet_e.equipped() || self.sheet_f.equipped() || late_selected)
                 && matches!(self.sheet_d.status(id), "СОБРАНО" | "В КОМПЛЕКТЕ")
             {
-                self.notice = Some(if self.sheet_f.equipped() {
+                self.notice = Some(if late_selected {
+                    "СНАЧАЛА СНИМИ ПОЗДНИЙ КОМПЛЕКТ"
+                } else if self.sheet_f.equipped() {
                     "СНАЧАЛА СНИМИ КОМПЛЕКТ F"
                 } else {
                     "СНАЧАЛА СНИМИ КОМПЛЕКТ E"
@@ -308,15 +351,21 @@ impl Session {
             self.finish_action(result);
             self.sheet_e.apply(r);
             self.sheet_f.apply(r);
+            self.late.apply(r);
             return;
         }
         if self.sheet == Sheet::B {
             let id = IdB::ALL[self.cursor];
             if self.page == Some(Page::Town)
-                && (self.sheet_d.equipped() || self.sheet_e.equipped() || self.sheet_f.equipped())
+                && (self.sheet_d.equipped()
+                    || self.sheet_e.equipped()
+                    || self.sheet_f.equipped()
+                    || late_selected)
                 && matches!(self.sheet_b.status(id), "СОБРАНО" | "В КОМПЛЕКТЕ")
             {
-                self.notice = Some(if self.sheet_f.equipped() {
+                self.notice = Some(if late_selected {
+                    "СНАЧАЛА СНИМИ ПОЗДНИЙ КОМПЛЕКТ"
+                } else if self.sheet_f.equipped() {
                     "СНАЧАЛА СНИМИ КОМПЛЕКТ F"
                 } else if self.sheet_e.equipped() {
                     "СНАЧАЛА СНИМИ КОМПЛЕКТ E"
@@ -330,6 +379,7 @@ impl Session {
             self.sheet_d.apply(r);
             self.sheet_e.apply(r);
             self.sheet_f.apply(r);
+            self.late.apply(r);
             return;
         }
         let id = Id::ALL[self.cursor];
@@ -341,6 +391,10 @@ impl Session {
         }
         if self.page == Some(Page::Town) {
             if next.made & bit != 0 {
+                if late_selected {
+                    self.notice = Some("СНАЧАЛА СНИМИ ПОЗДНИЙ КОМПЛЕКТ");
+                    return;
+                }
                 if self.sheet_f.equipped() {
                     self.notice = Some("СНАЧАЛА СНИМИ КОМПЛЕКТ F");
                     return;
@@ -564,6 +618,15 @@ pub(super) fn route(p: &mut ArenaPlay, keys: &ButtonInput<KeyCode>, enter: bool)
     {
         s.notice = Some(msg);
     }
+    let late_bits = <late::Id as Catalog>::ALL
+        .iter()
+        .filter(|id| p.guardian_desk.proof(id.spec().4))
+        .fold(0, |bits, &id| bits | id.bit());
+    if let Err(msg) = s.late.observe(late_bits)
+        && s.sheet.late().is_some()
+    {
+        s.notice = Some(msg);
+    }
     p.lag = 0.;
     p.pulse = Input::default();
     p.home_pulse = TownKeys::default();
@@ -587,16 +650,17 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
         }
         r(out, 24, 44, 336, 152, 0x26303b);
         font::seam(out, 24, 44, 336, 152, BRASS, 0x684d43);
-        text(out, s.sheet.title(), 37, 52, PAPER);
+        text(out, &s.sheet.title(), 37, 52, PAPER);
         let marks = match s.sheet {
             Sheet::C => s.ledger.purse(),
             Sheet::B => s.sheet_b.purse(),
             Sheet::D => s.sheet_d.purse(),
             Sheet::E => s.sheet_e.purse(),
             Sheet::F => s.sheet_f.purse(),
+            Sheet::G => s.late.purse(),
         };
         text(out, &format!("МАРКИ {marks}"), 263, 52, TEAL);
-        if matches!(s.sheet, Sheet::D | Sheet::E | Sheet::F) {
+        if matches!(s.sheet, Sheet::D | Sheet::E | Sheet::F) || s.sheet.late().is_some() {
             let mut rows = [("", "", 0); 4];
             let spec;
             if s.sheet == Sheet::D {
@@ -611,6 +675,13 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
                 }
                 let e = IdE::ALL[s.cursor].spec();
                 spec = (e.desc, e.depth, e.proof);
+            } else if let Some(ids) = s.sheet.late() {
+                for (n, id) in ids.into_iter().enumerate() {
+                    let (name, _, price, ..) = id.spec();
+                    rows[n] = (name, s.late.status(id), price);
+                }
+                let (_, desc, _, depth, proof) = ids[s.cursor].spec();
+                spec = (desc, depth, proof);
             } else {
                 for (n, id) in IdF::ALL.into_iter().enumerate() {
                     rows[n] = (id.spec().name, s.sheet_f.status(id), id.spec().price);
@@ -632,6 +703,8 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
                     sheet_d::sigil(out, IdD::ALL[n], 40, y + 2);
                 } else if s.sheet == Sheet::E {
                     sheet_e::sigil(out, IdE::ALL[n], 40, y + 2);
+                } else if let Some(ids) = s.sheet.late() {
+                    late::sigil(out, ids[n], 40, y + 2);
                 } else {
                     sheet_f::sigil(out, IdF::ALL[n], 40, y + 2);
                 }
@@ -783,7 +856,7 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
     } else if town(p) || bench(&p.run) && !p.home {
         text(
             out,
-            &format!("{}: МАСТЕРСКАЯ: 5 ЛИСТОВ", name(key(&p.controls))),
+            &format!("{}: МАСТЕРСКАЯ", name(key(&p.controls))),
             241,
             41,
             PAPER,
@@ -824,6 +897,11 @@ fn sigil(out: &mut [u8], id: Id, x: i32, y: i32) {
 
 pub(super) fn combat(out: &mut [u8], p: &ArenaPlay) {
     if p.home || p.run.mode != Mode::Fight || p.story_battle.is_some() || p.master_c.open() {
+        return;
+    }
+    if late::Id::from_run(&p.run).is_some() {
+        let bind = crate::controls::key_label(p.controls.binding(Bind::Interact).primary);
+        late::combat(out, &p.run, bind);
         return;
     }
     if p.run.workshop_f.selected().is_some() {
