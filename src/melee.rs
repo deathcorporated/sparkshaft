@@ -9,6 +9,8 @@ mod melee_wave_c;
 pub use melee_wave_c::WorkshopCue;
 #[path = "melee_wave_d.rs"]
 mod melee_wave_d;
+#[path = "melee_wave_e.rs"]
+mod melee_wave_e;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u16)]
@@ -45,6 +47,14 @@ pub enum MeleeId {
     HallmarkCompass,
     DodgeCleaver,
     VentWick,
+    MarkFerry,
+    GroundPlate,
+    SnapTether,
+    ShotTurner,
+    CorridorGauge,
+    CrownShear,
+    PortFitter,
+    ChainPress,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -68,7 +78,7 @@ pub struct MeleeSpec {
     pub cone: f32,
 }
 
-pub const MELEE: [MeleeSpec; 32] = [
+pub const MELEE: [MeleeSpec; 40] = [
     MeleeSpec {
         name: "РЫВКОВЫЙ БУР",
         hint: "ВВИНЧИВАЕТСЯ ВПЕРЁД. НЕ БЬЁТ СБОКУ.",
@@ -421,10 +431,98 @@ pub const MELEE: [MeleeSpec; 32] = [
         outer: 45.0,
         cone: 0.62,
     },
+    MeleeSpec {
+        name: "ПЕРЕНОСЧИК МЕТКИ",
+        hint: "ПЕРЕНОСИТ МЕТКУ НА НОВУЮ ЦЕЛЬ",
+        windup: 9,
+        active: 3,
+        recovery: 17,
+        stamina: 16.0,
+        inner: 0.0,
+        outer: 42.0,
+        cone: 0.7,
+    },
+    MeleeSpec {
+        name: "ЗАЗЕМЛЯЮЩАЯ ПЛИТА",
+        hint: "ГАСИТ БЛИЖНИЙ АКТИВНЫЙ ПАР ИЛИ СЕТКУ",
+        windup: 12,
+        active: 3,
+        recovery: 19,
+        stamina: 21.0,
+        inner: 0.0,
+        outer: 43.0,
+        cone: 0.55,
+    },
+    MeleeSpec {
+        name: "РЫВКОВОЙ СТОПОР",
+        hint: "ПРЕРЫВАЕТ НЕ ЗАМАХ, А САМ РЫВОК ВРАГА",
+        windup: 9,
+        active: 3,
+        recovery: 20,
+        stamina: 17.0,
+        inner: 0.0,
+        outer: 36.0,
+        cone: 0.68,
+    },
+    MeleeSpec {
+        name: "ПОВОРОТНАЯ ГРАНЬ",
+        hint: "ОТВОДИТ ОДИН СВОЙ ПРЯМОЙ СНАРЯД",
+        windup: 8,
+        active: 3,
+        recovery: 17,
+        stamina: 16.0,
+        inner: 0.0,
+        outer: 35.0,
+        cone: 0.76,
+    },
+    MeleeSpec {
+        name: "РАСПОРНАЯ МЕРКА",
+        hint: "ПРОДВИГАЕТ В УЗКОМ ХОДУ МЕЖДУ СТЕНАМИ",
+        windup: 13,
+        active: 3,
+        recovery: 19,
+        stamina: 19.0,
+        inner: 0.0,
+        outer: 34.0,
+        cone: 0.72,
+    },
+    MeleeSpec {
+        name: "СТРАЖНЫЕ НОЖНИЦЫ",
+        hint: "РЕЖЕТ СТРАЖА И СНИМАЕТ БЛИЖНИЙ БОЛТ",
+        windup: 12,
+        active: 3,
+        recovery: 21,
+        stamina: 20.0,
+        inner: 0.0,
+        outer: 30.0,
+        cone: 0.76,
+    },
+    MeleeSpec {
+        name: "ПЕРЕСТАВНОЕ ГНЕЗДО",
+        hint: "ПЕРЕНОСИТ ФИТИЛЬ НА ТАКОЙ ЖЕ СОСЕДНИЙ БАК",
+        windup: 11,
+        active: 3,
+        recovery: 18,
+        stamina: 18.0,
+        inner: 0.0,
+        outer: 39.0,
+        cone: 0.66,
+    },
+    MeleeSpec {
+        name: "ЦЕПНОЙ ПРЕСС",
+        hint: "СВОДИТ ДВЕ ЦЕЛИ В КОЛЛИЗИИ",
+        windup: 14,
+        active: 3,
+        recovery: 21,
+        stamina: 21.0,
+        inner: 0.0,
+        outer: 44.0,
+        cone: 0.57,
+    },
 ];
 
 impl MeleeId {
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 40] = [
         Self::RushDrill,
         Self::Damper,
         Self::ChainHook,
@@ -457,6 +555,14 @@ impl MeleeId {
         Self::HallmarkCompass,
         Self::DodgeCleaver,
         Self::VentWick,
+        Self::MarkFerry,
+        Self::GroundPlate,
+        Self::SnapTether,
+        Self::ShotTurner,
+        Self::CorridorGauge,
+        Self::CrownShear,
+        Self::PortFitter,
+        Self::ChainPress,
     ];
     pub fn from_index(index: u16) -> Option<Self> {
         Self::ALL.get(index as usize).copied()
@@ -513,6 +619,10 @@ impl MeleeState {
 }
 
 impl Run {
+    pub fn melee_wave_e_cue(&self) -> Option<WorkshopCue> {
+        melee_wave_e::cue(self, self.melee.swing.as_ref()?)
+    }
+
     pub fn melee_wave_d_cue(&self) -> Option<WorkshopCue> {
         melee_wave_d::cue(self, self.melee.swing.as_ref()?)
     }
@@ -587,7 +697,8 @@ impl Run {
         use MeleeId::*;
         let spec = s.id.spec();
         let elapsed = s.time - spec.windup;
-        if melee_wave_d::active(self, s, elapsed)
+        if melee_wave_e::active(self, s, elapsed)
+            || melee_wave_d::active(self, s, elapsed)
             || melee_wave_c::active(self, s, elapsed)
             || melee_wave_b::active(self, s, elapsed)
         {
