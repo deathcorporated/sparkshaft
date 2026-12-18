@@ -267,6 +267,14 @@ fn tile_name(tool: MeleeId) -> String {
         BaffleRake => "ГРЕБЁНКА",
         OrbitCutter => "ДВА КОЛЬЦА",
         RivetDismantler => "КЛЮЧ ЗАКЛЁПОК",
+        TallyBlade => "СЧЁТЧИК",
+        Tailcomb => "ХВОСТ. ГРЕБЕНЬ",
+        AxialComb => "ОСЬ-КОМБАЙН",
+        SafetyFork => "ВИЛКА",
+        TorqueSling => "ПРУЖИН. КОСА",
+        HallmarkCompass => "УГЛ. ЦИРКУЛЬ",
+        DodgeCleaver => "ТЕСАК",
+        VentWick => "ПАРОВ. ФИТИЛЬ",
         _ => tool.spec().name,
     };
     if text.chars().count() <= 14 {
