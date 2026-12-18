@@ -13,6 +13,8 @@ mod melee_wave_d;
 mod melee_wave_e;
 #[path = "melee_wave_f.rs"]
 mod melee_wave_f;
+#[path = "melee_wave_i.rs"]
+mod melee_wave_i;
 pub use melee_wave_f::FieldView;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -82,6 +84,14 @@ pub enum MeleeId {
     CoverLatch,
     TwinForging,
     CrownCounter,
+    BackstopPiston,
+    CrossBrace,
+    FinishGauge,
+    ColdChisel,
+    PropSkates,
+    ReversalSpanner,
+    CorpseCradle,
+    KnockoutSeal,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -105,7 +115,7 @@ pub struct MeleeSpec {
     pub cone: f32,
 }
 
-pub const MELEE: [MeleeSpec; 64] = [
+pub const MELEE: [MeleeSpec; 72] = [
     MeleeSpec {
         name: "РЫВКОВЫЙ БУР",
         hint: "ВВИНЧИВАЕТСЯ ВПЕРЁД. НЕ БЬЁТ СБОКУ.",
@@ -810,10 +820,98 @@ pub const MELEE: [MeleeSpec; 64] = [
         outer: 32.,
         cone: 0.68,
     },
+    MeleeSpec {
+        name: "УПОРНЫЙ ПОРШЕНЬ",
+        hint: "У СТЕНЫ ЧАСТЬ ТОЛЧКА СТАНОВИТСЯ УДАРОМ",
+        windup: 11,
+        active: 3,
+        recovery: 18,
+        stamina: 15.0,
+        inner: 3.,
+        outer: 33.0,
+        cone: 0.62,
+    },
+    MeleeSpec {
+        name: "КРЕСТОВАЯ СКОБА",
+        hint: "ДВЕ ЦЕЛИ ПО РАЗНЫЕ СТОРОНЫ СКОБЫ",
+        windup: 12,
+        active: 3,
+        recovery: 19,
+        stamina: 16.0,
+        inner: 3.,
+        outer: 34.0,
+        cone: 0.62,
+    },
+    MeleeSpec {
+        name: "КАЛИБР ПРОСВЕТА",
+        hint: "ПОПАДАНИЕ ПО ПРОБИТОЙ ЗАЩИТЕ УСКОРИТ ВЗМАХ",
+        windup: 13,
+        active: 3,
+        recovery: 20,
+        stamina: 17.0,
+        inner: 3.,
+        outer: 35.0,
+        cone: 0.62,
+    },
+    MeleeSpec {
+        name: "МОРОЗНОЕ ЗУБИЛО",
+        hint: "ЛОМАЕТ МОРОЗ РАДИ СИЛЬНОГО УДАРА",
+        windup: 14,
+        active: 3,
+        recovery: 18,
+        stamina: 18.0,
+        inner: 3.,
+        outer: 36.0,
+        cone: 0.62,
+    },
+    MeleeSpec {
+        name: "САЛАЗКИ БАКА",
+        hint: "ПЕРЕДВИГАЮТ ТОЛЬКО НЕЗАЖЖЁННЫЙ БАК",
+        windup: 11,
+        active: 3,
+        recovery: 19,
+        stamina: 19.0,
+        inner: 3.,
+        outer: 33.0,
+        cone: 0.62,
+    },
+    MeleeSpec {
+        name: "РЕВЕРСНЫЙ КЛЮЧ",
+        hint: "РАЗВОРАЧИВАЕТ НАЗАД ОДИН СВОЙ БОЛТ",
+        windup: 12,
+        active: 3,
+        recovery: 20,
+        stamina: 15.0,
+        inner: 3.,
+        outer: 34.0,
+        cone: 0.62,
+    },
+    MeleeSpec {
+        name: "ПОДСТАВКА ЩИТА",
+        hint: "ЩИТ У ПОВЕРЖЕННОГО ПОГЛОТИТ ОДИН БОЛТ",
+        windup: 13,
+        active: 3,
+        recovery: 18,
+        stamina: 16.0,
+        inner: 3.,
+        outer: 35.0,
+        cone: 0.62,
+    },
+    MeleeSpec {
+        name: "ПЕЧАТЬ ЗАВЕРШЕНИЯ",
+        hint: "ПОБЕДА НА ОТДЫХЕ ЗАДЕРЖИТ СОСЕДА",
+        windup: 14,
+        active: 3,
+        recovery: 19,
+        stamina: 17.0,
+        inner: 3.,
+        outer: 36.0,
+        cone: 0.62,
+    },
 ];
 
 impl MeleeId {
-    pub const ALL: [Self; 64] = [
+    pub const ALL: [Self; 72] = [
         Self::RushDrill,
         Self::Damper,
         Self::ChainHook,
@@ -878,6 +976,14 @@ impl MeleeId {
         Self::CoverLatch,
         Self::TwinForging,
         Self::CrownCounter,
+        Self::BackstopPiston,
+        Self::CrossBrace,
+        Self::FinishGauge,
+        Self::ColdChisel,
+        Self::PropSkates,
+        Self::ReversalSpanner,
+        Self::CorpseCradle,
+        Self::KnockoutSeal,
     ];
     pub fn from_index(index: u16) -> Option<Self> {
         Self::ALL.get(index as usize).copied()
@@ -1029,7 +1135,8 @@ impl Run {
         use MeleeId::*;
         let spec = s.id.spec();
         let elapsed = s.time - spec.windup;
-        if melee_wave_f::active(self, s, elapsed)
+        if melee_wave_i::active(self, s, elapsed)
+            || melee_wave_f::active(self, s, elapsed)
             || melee_wave_e::active(self, s, elapsed)
             || melee_wave_d::active(self, s, elapsed)
             || melee_wave_c::active(self, s, elapsed)

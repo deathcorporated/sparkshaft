@@ -56,6 +56,12 @@ pub fn profile(unit: WeaponUnit) -> Option<WeaponProfile> {
                 SwapCam | SpringJaw | FuseTong | VentLoom | CoverLatch | CrownCounter => {
                     Verbs::EMPTY
                 }
+
+                FinishGauge | ColdChisel | KnockoutSeal => Verbs::one(Tempo),
+                CrossBrace => Verbs::one(Link),
+                BackstopPiston => Verbs::one(Push),
+                CorpseCradle => Verbs::one(Parry),
+                PropSkates | ReversalSpanner => Verbs::EMPTY,
                 FluxVaner => Verbs::one(Parry),
                 AftershockProbe | KillAbacus => Verbs::one(Tempo),
                 GearLedger => Verbs::one(Link),

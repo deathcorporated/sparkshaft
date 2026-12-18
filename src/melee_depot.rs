@@ -307,6 +307,14 @@ fn tile_name(tool: MeleeId) -> String {
         CoverLatch => "ЗАЩЁЛКА",
         TwinForging => "ДВЕ НАКОВАЛЬНИ",
         CrownCounter => "УПОР ФАЗЫ",
+        BackstopPiston => "ПОРШЕНЬ",
+        CrossBrace => "СКОБА",
+        FinishGauge => "КАЛИБР",
+        ColdChisel => "ЗУБИЛО",
+        PropSkates => "САЛАЗКИ",
+        ReversalSpanner => "РЕВЕРС",
+        CorpseCradle => "ПОДСТАВКА",
+        KnockoutSeal => "ПЕЧАТЬ",
 
         _ => tool.spec().name,
     };

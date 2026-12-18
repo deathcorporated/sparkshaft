@@ -411,9 +411,9 @@ pub(super) fn finish_melee(r: &mut Run, before: [Option<i16>; MAX_TRACK]) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
-    pub(super) fn e(x: f32, y: f32) -> Enemy {
+    pub(in super::super) fn e(x: f32, y: f32) -> Enemy {
         Enemy {
             x,
             y,
@@ -428,7 +428,7 @@ mod tests {
             lunge: 0,
         }
     }
-    pub(super) fn lab(id: MeleeId) -> Run {
+    pub(in super::super) fn lab(id: MeleeId) -> Run {
         let mut r = Run::new();
         r.enter(1, 0);
         r.px = 180.;
@@ -441,12 +441,12 @@ mod tests {
         r.enemies = vec![e(330., 185.)];
         r
     }
-    pub(super) fn tick(r: &mut Run, n: usize) {
+    pub(in super::super) fn tick(r: &mut Run, n: usize) {
         for _ in 0..n {
             r.step(Input::default());
         }
     }
-    pub(super) fn deploy(r: &mut Run, id: MeleeId) {
+    pub(in super::super) fn deploy(r: &mut Run, id: MeleeId) {
         r.step(Input {
             ax: 1,
             fire: true,

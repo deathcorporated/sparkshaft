@@ -37,6 +37,14 @@ impl ActiveMagic {
             a.frozen != 0 || (a.chill != 0 && (tick.wrapping_add(n as u32)) % 2 == 0)
         })
     }
+    pub(super) fn frozen_for_tool(&self, n: usize) -> bool {
+        self.ailments.get(n).is_some_and(|a| a.frozen > 0)
+    }
+    pub(super) fn shatter_frost(&mut self, n: usize) {
+        if let Some(a) = self.ailments.get_mut(n) {
+            a.frozen = 0;
+        }
+    }
     pub(super) fn exposed(&self, n: usize) -> bool {
         self.ailments.get(n).is_some_and(|a| a.exposed > 0)
     }
