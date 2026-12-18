@@ -647,12 +647,27 @@ fn contracts(c: &mut Canvas<'_>, h: &Town) {
         );
     }
     if let Some(v) = CONTRACTS.get(h.selected) {
-        c.wrap(v.desc, 30, 149, 51, 2, ICE);
+        c.fit(v.desc, 30, 145, 53, ICE);
+    }
+    use sparkshaft::supercraft::RELIC_NAMES;
+    match h.selected {
+        0..=3 => {
+            let claimed = h.master.contract_relics_claimed(h.selected);
+            let receipt = if claimed { "УЖЕ ПОЛУЧЕНО" } else { "ПЕРВАЯ ПОБЕДА" };
+            c.fit(&format!("{receipt}: {}", RELIC_NAMES[h.selected]), 30, 157, 53, GOLD);
+        }
+        5 => {
+            let claimed = h.master.contract_relics_claimed(5);
+            let receipt = if claimed { "УЖЕ ПОЛУЧЕНЫ" } else { "ПЕРВАЯ ПОБЕДА" };
+            c.fit(&format!("{receipt}: {}, {}", RELIC_NAMES[0], RELIC_NAMES[1]), 30, 156, 53, GOLD);
+            c.fit(&format!("{}, {}", RELIC_NAMES[2], RELIC_NAMES[3]), 30, 165, 53, GOLD);
+        }
+        _ => c.fit("РЕЛИКВИЙ СВЕРХКРАФТА НЕТ", 30, 157, 53, MUTE),
     }
     if let Some(msg) = h.message {
-        c.fit(msg, 30, 170, 54, GOLD);
+        c.fit(msg, 30, 173, 54, GOLD);
     }
-    c.t("СТРЕЛКИ ВЫБОР / ENTER ВОЙТИ / ESC НАЗАД", 30, 181, 1, PAPER);
+    c.t("СТРЕЛКИ ВЫБОР / ENTER ВОЙТИ / ESC НАЗАД", 30, 182, 1, PAPER);
 }
 
 fn arsenal(c: &mut Canvas<'_>, h: &Town) {

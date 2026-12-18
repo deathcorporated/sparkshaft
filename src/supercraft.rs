@@ -70,6 +70,11 @@ pub struct MasterStock {
 }
 
 impl MasterStock {
+    /// Receipt status is distinct from token payout and from current stock.
+    pub fn contract_relics_claimed(&self, id: usize) -> bool {
+        id < 6 && self.contract_receipts & (1 << id) != 0
+    }
+
     pub fn bought(&self, id: usize) -> bool {
         id < MASTERWORKS.len() && self.recipes & (1 << id) != 0
     }

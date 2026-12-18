@@ -100,6 +100,7 @@ struct ArenaPlay {
     town_drag: Option<TownSlot>,
     loot_toast: Option<crate::case_toast::Toast>,
     payout: bool,
+    contract_relic_receipt: Option<&'static str>,
     options: sparkshaft::options::Options,
     settings_file: Option<PathBuf>,
     controls: Controls,
@@ -689,6 +690,7 @@ fn enter_run(p: &mut ArenaPlay, act: TownAction, write_checkpoint: bool) {
     p.master_c.apply(&mut p.run);
     p.last_permit = None;
     p.payout = false;
+    p.contract_relic_receipt = None;
     p.pulse = Input::default();
     p.lag = 0.;
     if p.run.is_campaign() || p.run.endless_floor > 0 {
@@ -726,7 +728,20 @@ fn reward_after_tick(p: &mut ArenaPlay, before: Mode) -> bool {
     if let Some(id) = p.run.contract {
         if p.run.mode == Mode::Won {
             p.payout = p.town.profile.claim_contract(id, CONTRACTS[id].reward);
+            let previous = p.town.master.relics;
             let relic = p.town.master.grant_contract(id);
+            if relic {
+                let mask = previous.iter().zip(p.town.master.relics).enumerate()
+                    .fold(0u8, |mask, (n, (&old, new))| mask | (u8::from(new > old) << n));
+                p.contract_relic_receipt = match mask {
+                    1 => Some("ПОЛУЧЕН СИНИЙ ОСКОЛОК. ГРИГ: F, G."),
+                    2 => Some("ПОЛУЧЕНА СТАРАЯ ЗАВОДЬ. ГРИГ: F, G."),
+                    4 => Some("ПОЛУЧЕНО МЕДНОЕ ЗЕРНО. ГРИГ: F, G."),
+                    8 => Some("ПОЛУЧЕНО ЯДРО СТРАЖА. ГРИГ: F, G."),
+                    0 => None,
+                    _ => Some("ПОЛУЧЕНЫ РЕЛИКВИИ СВЕРХКРАФТА. ГРИГ: F, G."),
+                };
+            }
             let artifact = p.town.artifacts.grant_contract(id);
             let xp = p.town.hero.award_contract(id)
                 | p.town.hero.recognize_completion(
@@ -1616,6 +1631,7 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         feedback_smoke,
         home_pulse: TownKeys::default(),
         payout: false,
+        contract_relic_receipt: None,
         title_resumable,
         title_selected: 0,
         difficulty_progress,
@@ -2333,11 +2349,11 @@ fn update(
         } else if p.run.is_campaign() && p.run.mode == Mode::Won {
             Some("СВЕТ ВЕРНУЛСЯ. БЕСКОНЕЧНЫЙ СПУСК ОТКРЫТ.")
         } else if p.run.contract.is_some() && p.run.mode == Mode::Won {
-            Some(if p.payout {
+            p.contract_relic_receipt.take().or(Some(if p.payout {
                 "КОНТРАКТ ЗАКРЫТ. НАГРАДА В КОШЕЛЬКЕ."
             } else {
                 "КОНТРАКТ ПОВТОРЁН. НАГРАДА УЖЕ ПОЛУЧЕНА."
-            })
+            }))
         } else {
             None
         };
@@ -4755,3 +4771,7 @@ mod keyboard_recovery_0141_qa;
 #[cfg(test)]
 #[path = "public_tab_qa.rs"]
 mod public_tab_qa;
+
+#[cfg(test)]
+#[path = "relic_route_public_qa.rs"]
+mod relic_route_public_qa;
