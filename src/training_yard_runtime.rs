@@ -141,6 +141,19 @@ mod tests {
                 .drill,
             Drill::Timing
         );
+        frame(&mut app, Some(F10));
+        assert!(app.world().resource::<ArenaPlay>().settings_open);
+        frame(&mut app, Some(Escape));
+        assert!(!app.world().resource::<ArenaPlay>().settings_open);
+        assert_eq!(
+            app.world()
+                .resource::<ArenaPlay>()
+                .training_yard
+                .as_ref()
+                .unwrap()
+                .drill,
+            Drill::Timing
+        );
         for _ in 0..18 {
             frame_keys(&mut app, [ArrowRight, KeyJ]);
         }

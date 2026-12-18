@@ -197,14 +197,7 @@ pub(super) fn paint(out: &mut [u8], menu: &Menu, options: &Options) {
         );
     }
     r(out, 31, 158, 322, 1, 0x95634a);
-    t(
-        out,
-        31,
-        167,
-        "ENTER / ←→: ПЕРЕКЛЮЧИТЬ   ESC: НАЗАД",
-        1,
-        PAPER,
-    );
+    t(out, 31, 167, "ENTER: ПЕРЕКЛЮЧИТЬ   ESC: НАЗАД", 1, PAPER);
     t(
         out,
         31,
@@ -236,7 +229,11 @@ mod tests {
         let old = "o4:17:54:0:1:0:0:1:0:3";
         std::fs::write(root.join("options-v1.txt"), old).unwrap();
         let mut keymap = Controls::default();
+        keymap
+            .set(Bind::PairConsole, Some(KeyCode::KeyN), None)
+            .unwrap();
         keymap.set(Bind::Bag, Some(KeyCode::KeyP), None).unwrap();
+        keymap.set(Bind::MenuUp, Some(KeyCode::KeyZ), None).unwrap();
         keymap.save(&root).unwrap();
         let original_keymap = std::fs::read(root.join(crate::controls::FILE_NAME)).unwrap();
         let mut play = load_play(&[], Some(root.clone())).unwrap();
@@ -254,7 +251,8 @@ mod tests {
             .spawn((Window::default(), PrimaryWindow))
             .id();
         frame(&mut app, KeyO);
-        frame(&mut app, KeyH);
+        frame(&mut app, KeyZ); // Remapped MenuUp wraps to the accessible options button.
+        frame(&mut app, Enter);
         frame(&mut app, Enter);
         {
             let p = app.world().resource::<ArenaPlay>();
@@ -297,7 +295,7 @@ mod tests {
                 .accessibility_menu
                 .is_none()
         );
-        for _ in 0..8 {
+        for _ in 0..9 {
             frame(&mut app, ArrowDown);
         }
         frame(&mut app, ArrowLeft);
@@ -322,7 +320,7 @@ mod tests {
                 (1152, 648)
             );
         }
-        // The lower keyboard button is also reachable without the H shortcut.
+        // The lower button is reachable through the configured navigation.
         for _ in 0..3 {
             frame(&mut app, ArrowDown);
         }
@@ -369,7 +367,7 @@ mod tests {
         let blocked = options_path.with_extension(format!("tmp-{}", std::process::id()));
         std::fs::write(&blocked, b"leave this file alone").unwrap();
         frame(&mut app, KeyO);
-        frame(&mut app, KeyH);
+        frame(&mut app, Enter); // Focus remains on the accessibility button.
         frame(&mut app, Enter);
         let p = app.world().resource::<ArenaPlay>();
         assert!(p.accessibility_menu.as_ref().unwrap().save_error);

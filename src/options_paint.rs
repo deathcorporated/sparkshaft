@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! A copper and steel operator's panel for the game settings.
-use crate::font;
+use crate::{
+    controls::{Action, Controls, key_label},
+    font,
+};
 use sparkshaft::options::Options;
 
 const W: i32 = 384;
@@ -204,9 +207,15 @@ pub const RESET_ROW: usize = Options::ROWS + 1;
 pub const ACCESS_ROW: usize = Options::ROWS + 2;
 
 pub fn paint(out: &mut [u8], options: &Options, selected: usize) {
-    paint_with_error(out, options, selected, false);
+    paint_with_error(out, options, selected, false, None);
 }
-pub fn paint_with_error(out: &mut [u8], options: &Options, selected: usize, save_error: bool) {
+pub fn paint_with_error(
+    out: &mut [u8],
+    options: &Options,
+    selected: usize,
+    save_error: bool,
+    controls: Option<&Controls>,
+) {
     if out.len() < (W * H * 4) as usize {
         return;
     }
@@ -275,17 +284,28 @@ pub fn paint_with_error(out: &mut [u8], options: &Options, selected: usize, save
     c.r(31, 164, 322, 10, 0x242d39);
     c.t(detail, 39, 166, 1, ICE);
     for (id, x, label) in [
-        (KEY_ROW, 31, "C: КЛАВИШИ"),
+        (KEY_ROW, 31, "КЛАВИШИ"),
         (RESET_ROW, 141, "ENTER: СБРОС"),
-        (ACCESS_ROW, 251, "H: ДОСТУПНОСТЬ"),
+        (ACCESS_ROW, 251, "ДОСТУПНОСТЬ"),
     ] {
         let active = selected == id;
         c.r(x, 177, 102, 15, if active { 0x51404a } else { STEEL });
         c.border(x, 177, 102, 15, if active { GOLD } else { 0x736064 });
         c.t(label, x + 7, 182, 1, if active { PAPER } else { MUTE });
     }
+    let assigned;
     let footer = if save_error {
         "НЕ СОХРАНИЛОСЬ. ПРЕЖНИЕ ПАРАМЕТРЫ НЕ ИЗМЕНЕНЫ."
+    } else if let Some(keys) = controls {
+        let key = |a| key_label(keys.binding(a).primary);
+        assigned = format!(
+            "{}/{} ВЫБОР / {}/{} ЗНАЧЕНИЕ / ENTER / ESC",
+            key(Action::MenuUp),
+            key(Action::MenuDown),
+            key(Action::MenuLeft),
+            key(Action::MenuRight)
+        );
+        &assigned
     } else {
         "↑↓ ВЫБОР / ←→ ЗНАЧЕНИЕ / ENTER / ESC НАЗАД"
     };

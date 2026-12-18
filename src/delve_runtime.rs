@@ -1317,11 +1317,10 @@ fn settings_update(
     screen: Option<(u32, u32)>,
 ) {
     use KeyCode::*;
-    let nav = keys.any_just_pressed([ArrowDown, KeyS]) as i8
-        - keys.any_just_pressed([ArrowUp, KeyW]) as i8;
-    let adjust = keys.any_just_pressed([ArrowRight, KeyD]) as i8
-        - keys.any_just_pressed([ArrowLeft, KeyA]) as i8;
-    let enter = keys.any_just_pressed([Enter, NumpadEnter]);
+    let pressed = p.controls.snapshot(keys);
+    let nav = pressed.axis(Bind::MenuDown, Bind::MenuUp);
+    let adjust = pressed.axis(Bind::MenuRight, Bind::MenuLeft);
+    let enter = Controls::confirm(keys);
     let old = p.options;
     let mut next = old;
     if settings_keys(&mut next, &mut p.settings_selected, nav, adjust, enter) {
@@ -1353,7 +1352,7 @@ fn settings_update(
         && accessibility_settings::available(p)
     {
         p.accessibility_menu = Some(accessibility_settings::Menu::default());
-    } else if keys.just_pressed(KeyC)
+    } else if (keys.just_pressed(KeyC) && nav == 0 && adjust == 0)
         || enter && p.settings_selected == crate::options_paint::KEY_ROW
     {
         p.controls_menu = Some(ControlsMenu::default());
@@ -1956,9 +1955,7 @@ fn update(
         return;
     }
     if p.settings_open {
-        if accessibility_settings::available(&p)
-            && (keys.just_pressed(KeyH) || accessibility_settings::enter_mouse(pointer))
-        {
+        if accessibility_settings::available(&p) && accessibility_settings::enter_mouse(pointer) {
             p.accessibility_menu = Some(accessibility_settings::Menu::default());
             return;
         }
@@ -3321,6 +3318,7 @@ fn compose(
                     &p.options,
                     p.settings_selected,
                     p.settings_error,
+                    Some(&p.controls),
                 );
             }
             Panel::Settings
