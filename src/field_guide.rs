@@ -102,6 +102,14 @@ fn motion_name(motion: Motion) -> &'static str {
         Motion::LeadLine => "КУРС НАПЕРЁД",
         Motion::DriftFire => "КУРС ОТ ШАГА",
         Motion::BarrelCone => "КОНУС ВЗРЫВА",
+        Motion::SplayGap => "РАСПОР ТЕЛ",
+        Motion::WarningShift => "СДВИГ ПРЕДУПРЕЖДЕНИЯ",
+        Motion::LureUpdate => "ШТРИХ К ПРИВЯЗИ",
+        Motion::DashPad => "СКОЛЬЖЕНИЕ РЫВКА",
+        Motion::ParryLoad => "ЗАРЯД АМОРТИЗАТОРА",
+        Motion::RewindBolt | Motion::Rewound => "НАЗАД ПО СЛЕДУ",
+        Motion::TurnCock => "ПОВЕРНИ В ОКНЕ",
+        Motion::ConvertBolt | Motion::Converted => "СМЕНА СТОРОНЫ",
     }
 }
 

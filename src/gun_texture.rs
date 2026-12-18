@@ -201,11 +201,19 @@ enum Form {
     LeadingScope,
     DriftFins,
     ConeCradle,
+    SplayFork,
+    WarningPlate,
+    WaypointWire,
+    DashBracket,
+    ParryReceipt,
+    RewindClock,
+    PivotLatch,
+    DefectorLens,
 }
 
 #[derive(Clone, Copy)]
 struct Spec(Form, u32, u32, u32);
-const SPECS: [Spec; 102] = [
+const SPECS: [Spec; 110] = [
     Spec(Form::Relay, 0xae663a, 0xf2bb72, 0xf9df9e),
     Spec(Form::Fan, 0x885795, 0xd899ce, 0xfcb8dc),
     Spec(Form::Drill, 0x8e744e, 0xe0b778, 0xa9d9cf),
@@ -308,6 +316,14 @@ const SPECS: [Spec; 102] = [
     Spec(Form::LeadingScope, 0x5d5875, 0x9e96c4, 0xe4d6f6),
     Spec(Form::DriftFins, 0x7b563f, 0xc59171, 0xffc798),
     Spec(Form::ConeCradle, 0x65504e, 0xb48375, 0xffaa80),
+    Spec(Form::SplayFork, 0x705b69, 0xb491ad, 0xefc4de),
+    Spec(Form::WarningPlate, 0x766145, 0xbba17c, 0xffda95),
+    Spec(Form::WaypointWire, 0x4e686b, 0x89bbba, 0xbaede9),
+    Spec(Form::DashBracket, 0x675476, 0xae90c3, 0xe4ccff),
+    Spec(Form::ParryReceipt, 0x5b735f, 0xa2c6aa, 0xe0f8c2),
+    Spec(Form::RewindClock, 0x48647e, 0x86a8c1, 0xccecfb),
+    Spec(Form::PivotLatch, 0x785754, 0xbd8a85, 0xffbaaa),
+    Spec(Form::DefectorLens, 0x5d6276, 0x969dc9, 0xdcc1f3),
 ];
 
 fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
@@ -1128,6 +1144,64 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
             s.plate(16, -8, 5, 4, base, hi);
             s.plate(17, 5, 4, 3, base, hi);
             s.plate(24, -2, 5, 6, STEEL, glow);
+        }
+        SplayFork => {
+            s.plate(3, -3, 16, 7, base, hi);
+            s.line(16, -2, 22, -6, 3, hi);
+            s.line(16, 2, 22, 7, 3, hi);
+            s.plate(22, -7, 7, 3, STEEL, glow);
+            s.plate(22, 6, 7, 3, STEEL, glow);
+        }
+        WarningPlate => {
+            s.plate(5, -3, 21, 8, base, hi);
+            s.plate(8, -7, 14, 4, STEEL, EDGE);
+            for x in [10, 14, 18] {
+                s.line(x, -7, x - 2, -4, 1, glow);
+            }
+            s.plate(24, -4, 5, 9, base, hi);
+        }
+        WaypointWire => {
+            s.spindle(9, -3, 5, base, hi);
+            s.plate(13, -2, 14, 5, STEEL, EDGE);
+            s.line(14, 3, 21, 7, 1, hi);
+            s.line(21, 7, 27, 3, 1, glow);
+            s.box_at(26, -1, 3, 3, glow);
+        }
+        DashBracket => {
+            s.plate(3, -4, 16, 9, base, hi);
+            s.plate(16, -8, 6, 4, STEEL, EDGE);
+            s.plate(16, 5, 6, 4, STEEL, EDGE);
+            s.plate(22, -4, 6, 9, base, hi);
+            s.box_at(25, -2, 4, 1, glow);
+        }
+        ParryReceipt => {
+            s.plate(5, -4, 22, 9, base, hi);
+            for x in [7, 12, 17] {
+                s.plate(x, -6, 3, 11, STEEL, EDGE);
+                s.box_at(x + 1, 0, 1, 3, glow);
+            }
+            s.plate(24, -2, 5, 5, base, hi);
+        }
+        RewindClock => {
+            s.spindle(13, 0, 7, base, glow);
+            s.plate(20, -3, 9, 7, STEEL, EDGE);
+            s.line(8, -1, 4, -6, 2, hi);
+            s.box_at(24, -2, 4, 2, hi);
+            s.micro(12 * Q, -11, 2, 10, glow);
+        }
+        PivotLatch => {
+            s.plate(4, -4, 14, 9, base, hi);
+            s.plate(17, -7, 5, 14, STEEL, EDGE);
+            s.line(17, -4, 25, -8, 2, hi);
+            s.plate(25, -6, 4, 6, base, glow);
+            s.box_at(21, 3, 5, 3, hi);
+        }
+        DefectorLens => {
+            s.plate(5, -3, 15, 7, base, hi);
+            s.spindle(21, 2, 6, STEEL, glow);
+            s.line(17, -2, 26, -6, 2, hi);
+            s.line(25, -2, 28, 2, 2, glow);
+            s.box_at(16, -7, 5, 3, base);
         }
         ConeCradle => {
             s.plate(3, -6, 14, 11, base, hi);

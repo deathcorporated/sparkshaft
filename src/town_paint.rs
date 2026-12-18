@@ -837,6 +837,14 @@ fn arsenal(c: &mut Canvas<'_>, h: &Town) {
             LeadLine => 0xe4d6f6,
             DriftFire => 0xffc798,
             BarrelCone => 0xffaa80,
+            SplayGap => 0xefc4de,
+            WarningShift => 0xffda95,
+            LureUpdate => 0xbaede9,
+            DashPad => 0xe4ccff,
+            ParryLoad => 0xe0f8c2,
+            RewindBolt | Rewound => 0xccecfb,
+            TurnCock => 0xffbaaa,
+            ConvertBolt | Converted => 0xdcc1f3,
         };
         let x = 237 + i32::from(ray.delay).min(24) * 4;
         let y = 154 + (ray.angle * 5.0).round().clamp(-4., 4.) as i32;

@@ -1030,6 +1030,54 @@ fn hazard_tiles(c: &mut Canvas<'_>, r: &Run) {
 }
 
 fn arena_props(c: &mut Canvas<'_>, r: &Run) {
+    if let Some(p) = r.pressure_pad() {
+        let (x, y) = (p.at.0.round() as i32, p.at.1.round() as i32);
+        let along = (
+            (-p.normal.1 * 7.).round() as i32,
+            (p.normal.0 * 7.).round() as i32,
+        );
+        for d in [0, 3] {
+            let at = (
+                x + (p.normal.0 * d as f32).round() as i32,
+                y + (p.normal.1 * d as f32).round() as i32,
+            );
+            c.line(
+                (at.0 - along.0, at.1 - along.1),
+                (at.0 + along.0, at.1 + along.1),
+                0xe4ccff,
+                false,
+            );
+        }
+    }
+    if let Some(t) = r.pressure_parry() {
+        let (x, y) = (r.px.round() as i32, r.py.round() as i32);
+        c.r(x - 8, y + 11, 17, 4, INK);
+        c.r(x - 7, y + 12, (i32::from(t) * 14 / 76).max(1), 2, 0xe0f8c2);
+    }
+    if let Some((at, dir, time)) = r.pressure_pivot() {
+        let (x, y) = (at.0.round() as i32, at.1.round() as i32);
+        c.circle(x, y, 7, 0xffbaaa, false);
+        let side = (-dir.1, dir.0);
+        for d in [-1., 1.] {
+            let from = (
+                x + (side.0 * d * 7.).round() as i32,
+                y + (side.1 * d * 7.).round() as i32,
+            );
+            let to = (
+                x + (side.0 * d * 12.).round() as i32,
+                y + (side.1 * d * 12.).round() as i32,
+            );
+            c.line(from, to, 0xffbaaa, false);
+        }
+        c.r(
+            x - 5,
+            y + 9,
+            (i32::from(13u16.saturating_sub(time)) * 10 / 13).max(1),
+            2,
+            0xffbaaa,
+        );
+    }
+
     if let Some(m) = r.dial_anchor() {
         let (x, y) = (m.at.0.round() as i32, m.at.1.round() as i32);
         c.circle(x, y, 6, 0xd4edba, false);

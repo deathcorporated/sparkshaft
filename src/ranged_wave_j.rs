@@ -363,7 +363,7 @@ impl Run {
                 let along = diff(q, b.origin);
                 let skew = along.0 * d.1 - along.1 * d.0;
                 if rewind
-                    && (b.elapsed < 4
+                    && (dot(d, d) <= 0.001
                         || b.bounced
                         || b.ghost
                         || skew.abs() > 1.
@@ -398,5 +398,273 @@ impl Run {
             shots[i].age = 0;
             self.effect(at.0, at.1, 10., 13, 6);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::delve::{Enemy, Hazard, Input, Mode, Rect, melee::MeleeId};
+    fn foe(x: f32, y: f32) -> Enemy {
+        Enemy {
+            x,
+            y,
+            kind: 0,
+            hp: 80,
+            max_hp: 80,
+            windup: 500,
+            recovery: 0,
+            cooldown: 0,
+            lunge: 0,
+            marked: 0,
+            attack_dir: (0., 0.),
+        }
+    }
+    fn duel(id: u16) -> Run {
+        let mut r = Run::new();
+        r.mode = Mode::Fight;
+        r.gun_ids[0] = id;
+        r.layout.cover.clear();
+        r.props.clear();
+        r.enemies = vec![foe(329., 165.)];
+        r.auto_aim = false;
+        (r.px, r.py) = (170., 100.);
+        r
+    }
+    fn fire(r: &mut Run) {
+        r.step(Input {
+            ax: 1,
+            fire: true,
+            ..Default::default()
+        });
+    }
+    fn ticks(r: &mut Run, n: usize) {
+        for _ in 0..n {
+            r.step(Input::default());
+        }
+    }
+    fn rect(x: i32, y: i32, w: i32, h: i32) -> Rect {
+        Rect { x, y, w, h }
+    }
+    fn exchange(r: &mut Run) {
+        r.step(Input {
+            weapon_shift: 1,
+            ..Default::default()
+        });
+    }
+    fn melee(r: &mut Run) {
+        r.step(Input {
+            melee_toggle: true,
+            ..Default::default()
+        });
+    }
+    fn bullet(r: &mut Run, x: f32, y: f32, d: Pos, hostile: bool) {
+        r.friendly(x, y, d, r.build.stats(), false, false, 0);
+        r.shots.last_mut().unwrap().hostile = hostile;
+    }
+    #[test]
+    fn gap_push_requires_two_visible_bodies_and_makes_no_damage() {
+        let mut r = duel(102);
+        r.enemies = vec![foe(206., 89.), foe(206., 111.)];
+        fire(&mut r);
+        ticks(&mut r, 9);
+        assert_eq!((r.enemies[0].y, r.enemies[1].y), (81., 119.));
+        assert!(r.shots.is_empty());
+        assert!(r.enemies.iter().all(|e| e.hp == 80));
+        let mut r = duel(102);
+        r.enemies = vec![foe(206., 89.), foe(206., 111.)];
+        r.layout.cover.push(rect(201, 94, 10, 3));
+        fire(&mut r);
+        ticks(&mut r, 9);
+        assert_eq!((r.enemies[0].y, r.enemies[1].y), (89., 111.));
+    }
+    #[test]
+    fn warning_shifts_only_unspent_rubble_and_preserves_activation_countdown() {
+        let init = |warn| {
+            let mut r = duel(103);
+            r.difficulty = 4;
+            r.hazards.push(Hazard {
+                kind: RUBBLE,
+                x: 205.,
+                y: 100.,
+                warn,
+                active: 140,
+                radius: 16.,
+            });
+            r
+        };
+        let mut r = init(48);
+        fire(&mut r);
+        ticks(&mut r, 9);
+        assert_eq!(r.pressure_warning(), Some((205., 115.)));
+        assert_eq!((r.hazards[0].warn, r.hazards[0].active), (38, 140));
+        let mut r = init(0);
+        fire(&mut r);
+        ticks(&mut r, 9);
+        assert_eq!(r.pressure_warning(), None);
+        assert_eq!((r.hazards[0].x, r.hazards[0].y), (205., 100.));
+    }
+    #[test]
+    fn lure_waypoint_reaims_a_real_living_lure_without_refreshing_it() {
+        let mut r = duel(84);
+        r.gun_ids[1] = 104;
+        r.enemies[0] = foe(253., 100.);
+        r.enemies[0].windup = 0;
+        r.enemies[0].cooldown = 120;
+        fire(&mut r);
+        ticks(&mut r, 18);
+        let a = r.positional_lure().unwrap().1;
+        r.px = 142.;
+        exchange(&mut r);
+        r.shot_cd = 0;
+        fire(&mut r);
+        ticks(&mut r, 6);
+        let b = r.positional_lure().unwrap().1;
+        assert_eq!(b.at, (a.at.0 + 20., a.at.1));
+        assert!(b.ttl < a.ttl);
+        assert_eq!(r.enemies[0].hp, 80);
+    }
+    #[test]
+    fn wall_pad_needs_real_dodge_collision_and_requested_tangential_direction() {
+        let mut r = duel(105);
+        r.layout.cover.push(rect(235, 74, 6, 70));
+        fire(&mut r);
+        ticks(&mut r, 15);
+        assert!(r.pressure_pad().is_some());
+        r.px = 211.;
+        r.step(Input {
+            dx: 1,
+            ay: 1,
+            dodge: true,
+            ..Default::default()
+        });
+        for _ in 0..8 {
+            r.step(Input {
+                ay: 1,
+                ..Default::default()
+            });
+        }
+        assert_eq!(r.py, 106.);
+        assert!(r.pressure_pad().is_none());
+        let mut r = duel(105);
+        r.layout.cover.push(rect(235, 74, 6, 70));
+        fire(&mut r);
+        ticks(&mut r, 15);
+        r.px = 211.;
+        r.step(Input {
+            dx: 1,
+            ax: 1,
+            dodge: true,
+            ..Default::default()
+        });
+        ticks(&mut r, 8);
+        assert_eq!(r.py, 100.);
+        assert!(r.pressure_pad().is_some());
+    }
+    #[test]
+    fn real_damper_parry_can_be_spent_once_by_equipped_ranged_tool() {
+        let mut r = duel(106);
+        fire(&mut r);
+        assert_eq!(r.attack_count, 0);
+        ticks(&mut r, 1);
+        r.melee_loadout = Some(MeleeId::Damper);
+        melee(&mut r);
+        fire(&mut r);
+        ticks(&mut r, 3);
+        bullet(&mut r, 191., 100., (-1., 0.), true);
+        ticks(&mut r, 1);
+        assert!(r.pressure_parry().is_some());
+        assert!(r.shots.iter().all(|p| !p.hostile));
+        melee(&mut r);
+        r.step(Input {
+            ax: -1,
+            fire: true,
+            ..Default::default()
+        });
+        assert_eq!(r.attack_count, 2);
+        assert!(r.pressure_parry().is_none());
+        assert!(
+            r.shots
+                .iter()
+                .any(|p| p.motion == Motion::ParryLoad && p.vx > 0.)
+        );
+        r.shot_cd = 0;
+        fire(&mut r);
+        assert_eq!(r.attack_count, 2);
+    }
+    #[test]
+    fn rewind_uses_only_prior_real_straight_travel_and_keeps_hostility() {
+        let mut r = duel(107);
+        bullet(&mut r, 245., 100., (-1., 0.), true);
+        ticks(&mut r, 4);
+        fire(&mut r);
+        let mut before = None;
+        for _ in 0..8 {
+            let hostile = r.shots.iter().find(|p| p.hostile).unwrap();
+            if hostile.motion == Motion::Rewound {
+                assert!(hostile.vx < 0. && hostile.x > before.unwrap() + 10.);
+                return;
+            }
+            before = Some(hostile.x);
+            ticks(&mut r, 1);
+        }
+        panic!("straight actually-travelled trajectory was not rewound");
+    }
+    #[test]
+    fn pivot_releases_only_by_changed_manual_aim_at_fixed_window() {
+        let mut r = duel(108);
+        fire(&mut r);
+        for _ in 0..14 {
+            r.step(Input {
+                ay: -1,
+                ..Default::default()
+            });
+        }
+        assert!(
+            r.shots
+                .iter()
+                .any(|p| p.motion == Motion::Normal && p.vy < 0.)
+        );
+        let mut r = duel(108);
+        fire(&mut r);
+        ticks(&mut r, 14);
+        assert!(
+            r.shots.is_empty(),
+            "unchanged manual aim cannot release the cocked ray"
+        );
+        let mut r = duel(108);
+        fire(&mut r);
+        r.cancel_counterplay_charge(false);
+        for _ in 0..14 {
+            r.step(Input {
+                ay: -1,
+                ..Default::default()
+            });
+        }
+        assert!(
+            r.shots.is_empty(),
+            "modal cancellation can't release it later"
+        );
+    }
+    #[test]
+    fn conversion_preserves_incoming_direction_but_spends_real_stamina_and_team() {
+        let mut r = duel(109);
+        r.stamina = 49.;
+        r.stamina_delay = 90;
+        fire(&mut r);
+        bullet(&mut r, 221., 100., (-1., 0.), true);
+        ticks(&mut r, 6);
+        assert_eq!(r.stamina, 33.);
+        assert_eq!(r.shots.len(), 1);
+        let p = &r.shots[0];
+        assert!(p.motion == Motion::Converted && !p.hostile && p.vx < 0. && p.pair.is_none());
+        let mut r = duel(109);
+        r.stamina = 15.;
+        r.stamina_delay = 90;
+        fire(&mut r);
+        bullet(&mut r, 221., 100., (-1., 0.), true);
+        ticks(&mut r, 6);
+        assert_eq!(r.stamina, 15.);
+        assert!(r.shots.iter().any(|p| p.hostile));
     }
 }
