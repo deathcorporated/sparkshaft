@@ -194,6 +194,18 @@ pub fn paint(
     dragging: Option<usize>,
     notice: Option<&str>,
 ) {
+    paint_bound(out, r, selected, hovered, dragging, notice, None);
+}
+
+pub(super) fn paint_bound(
+    out: &mut [u8],
+    r: &sparkshaft::delve::Run,
+    selected: usize,
+    hovered: Option<usize>,
+    dragging: Option<usize>,
+    notice: Option<&str>,
+    controls: Option<&crate::controls::Controls>,
+) {
     if out.len() < W * H * 4 {
         return;
     }
@@ -217,8 +229,8 @@ pub fn paint(
     c.rect(188, 52, 1, 68, BRASS);
     c.rect(30, 121, 325, 1, BRASS);
     c.label(34, 126, "РЕЛИКВИИ", 1, GOLD);
-    c.label(34, 137, "F: ВПАЙКА", 1, MUTE);
-    c.label(111, 137, "ГРИГ G: КРАФТ", 1, MUTE);
+    c.label(34, 137, "ВЕРСТАК", 1, MUTE);
+    c.label(111, 137, "ГРИГ: СВЕРХКРАФТ", 1, MUTE);
     for ix in 0..7 {
         let (x, count) = if ix < 3 {
             (34 + 23 * ix as i32, (r.fusion.held_relics() >> ix) & 1)
@@ -400,7 +412,16 @@ pub fn paint(
     let footer = notice
         .map(str::to_string)
         .or(donors)
-        .unwrap_or_else(|| "СТРЕЛКИ: ВЫБОР / I ИЛИ ESC: НАЗАД".into());
+        .unwrap_or_else(|| {
+            use crate::controls::{Action, key_label};
+            let choice = |action: Action| {
+                key_label(controls.map_or_else(|| action.default_binding(), |map| map.binding(action)).primary)
+            };
+            format!("{} {} {} {} ВЫБОР / {} ИЛИ ESC: НАЗАД",
+                choice(Action::MenuLeft), choice(Action::MenuUp),
+                choice(Action::MenuDown), choice(Action::MenuRight),
+                choice(Action::Bag))
+        });
     c.label(
         30,
         190,
@@ -416,6 +437,22 @@ pub fn paint(
 #[cfg(test)]
 mod bag_tests {
     use super::*;
+    #[test]
+    fn inventory_footer_shows_actual_close_key_not_default_i() {
+        use crate::controls::{Action, Controls};
+        use bevy::input::keyboard::KeyCode;
+        let run = sparkshaft::delve::Run::new();
+        let mut a = vec![0; W * H * 4];
+        let mut b = a.clone();
+        let mut controls = Controls::default();
+        controls.set(Action::Bag, Some(KeyCode::KeyP), None)
+            .expect_err("the new default pair console owns P");
+        controls.set(Action::Bag, Some(KeyCode::KeyZ), None).unwrap();
+        paint(&mut a, &run, 0, None, None, None);
+        paint_bound(&mut b, &run, 0, None, None, None, Some(&controls));
+        assert_eq!(a[..189 * W * 4], b[..189 * W * 4]);
+        assert_ne!(a[189 * W * 4..], b[189 * W * 4..]);
+    }
     #[test]
     fn production_paint_shows_items_and_drag_without_changing_run() {
         let mut run = sparkshaft::delve::Run::new();

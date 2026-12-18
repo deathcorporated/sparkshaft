@@ -335,7 +335,14 @@ fn sprite(c: &mut Canvas<'_>, i: usize, x: i32, y: i32, tick: u32, player: bool)
     }
 }
 
-fn station_screen(c: &mut Canvas<'_>, h: &Town) {
+fn station_screen(c: &mut Canvas<'_>, h: &Town, controls: Option<&crate::controls::Controls>) {
+    use crate::controls::{Action, key_label};
+    let key = |action: Action| {
+        key_label(controls.map_or_else(|| action.default_binding(), |map| map.binding(action)).primary)
+    };
+    let talk = key(Action::TownTalk);
+    let bag = key(Action::Bag);
+
     let native = crate::hi_canvas::is_native(c.0);
     if native {
         crate::hi_environment::town(c.0);
@@ -404,7 +411,7 @@ fn station_screen(c: &mut Canvas<'_>, h: &Town) {
     c.t("МЕДНЫЙ ПОСЁЛОК", 12, 5, 2, GOLD);
     c.t("ПОСЛЕДНЯЯ СТАНЦИЯ ПЕРЕД ШАХТОЙ", 13, 19, 1, MUTE);
     c.icon(crate::ui_icons::Icon::Artifact(0), 207, 8);
-    c.t("I АРТЕФАКТЫ", 217, 8, 1, ICE);
+    c.t(&format!("{bag}: ВЕЩИ"), 217, 8, 1, ICE);
     c.icon(crate::ui_icons::Icon::Coin, 286, 7);
     c.icon(crate::ui_icons::Icon::Contract, 284, 19);
     c.t(&format!("ЖЕТОНЫ {:03}", h.profile.tokens), 295, 7, 1, GOLD);
@@ -423,20 +430,18 @@ fn station_screen(c: &mut Canvas<'_>, h: &Town) {
     c.r(0, 193, W, 1, RUST);
     if let Some(i) = h.near.and_then(|i| NPCS.get(i)) {
         c.center(
-            &format!("F / ENTER  ПОГОВОРИТЬ: {}", i.name),
+            &format!("{talk} / ENTER  ПОГОВОРИТЬ: {}", i.name),
             192,
             204,
             1,
             GOLD,
         );
     } else {
-        c.center(
-            "WASD / СТРЕЛКИ  ХОД     F / ENTER  РАЗГОВОР",
-            192,
-            204,
-            1,
-            PAPER,
-        );
+        let walk = [Action::TownMoveLeft, Action::TownMoveUp, Action::TownMoveDown, Action::TownMoveRight];
+        let shown = walk.into_iter()
+            .map(|action| key(action))
+            .collect::<Vec<_>>().join(" ");
+        c.center(&format!("{shown} ХОД    {talk} / ENTER РАЗГОВОР"), 192, 204, 1, PAPER);
     }
 }
 
@@ -1363,12 +1368,18 @@ fn whistle(c: &mut Canvas<'_>, h: &Town) {
 /// Keep the physical town visible without drawing a second conversation
 /// window under the narrative overlay. The caller applies its story dimmer.
 pub fn story_backdrop(out: &mut [u8], h: &Town) {
+    story_backdrop_bound(out, h, None);
+}
+pub(super) fn story_backdrop_bound(out: &mut [u8], h: &Town, controls: Option<&crate::controls::Controls>) {
     if out.len() >= (W * H * 4) as usize {
-        station_screen(&mut Canvas(out), h);
+        station_screen(&mut Canvas(out), h, controls);
     }
 }
 
 pub fn paint(out: &mut [u8], h: &Town) {
+    paint_bound(out, h, None);
+}
+pub(super) fn paint_bound(out: &mut [u8], h: &Town, controls: Option<&crate::controls::Controls>) {
     if out.len() < (W * H * 4) as usize {
         return;
     }
@@ -1377,7 +1388,7 @@ pub fn paint(out: &mut [u8], h: &Town) {
         return;
     }
     let mut c = Canvas(out);
-    station_screen(&mut c, h);
+    station_screen(&mut c, h, controls);
     if h.academy_menu {
         academy_board(&mut c, h);
     } else if h.artifact_menu {
@@ -1409,6 +1420,28 @@ pub fn paint(out: &mut [u8], h: &Town) {
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+
+    #[test]
+    fn public_town_hints_paint_actual_talk_inventory_and_movement_bindings() {
+        use bevy::input::keyboard::KeyCode;
+        use crate::controls::{Action, Controls};
+        let mut h = Town::default();
+        let mut defaults = vec![0; W as usize * H as usize * 4];
+        let mut changed = defaults.clone();
+        let mut controls = Controls::default();
+        controls.set(Action::TownTalk, Some(KeyCode::KeyJ), None).unwrap();
+        controls.set(Action::Bag, Some(KeyCode::KeyZ), None).unwrap();
+        controls.set(Action::TownMoveLeft, Some(KeyCode::KeyC), None).unwrap();
+        for focus in [None, Some(0)] {
+            h.near = focus;
+            paint(&mut defaults, &h);
+            paint_bound(&mut changed, &h, Some(&controls));
+            let line = W as usize * 4;
+            assert_ne!(&defaults[193 * line..], &changed[193 * line..]);
+            assert_ne!(&defaults[..28 * line], &changed[..28 * line]);
+            assert_eq!(&defaults[28 * line..193 * line], &changed[28 * line..193 * line]);
+        }
+    }
 
     #[test]
     fn raster_has_nine_distinct_npcs_and_updates_the_board() {

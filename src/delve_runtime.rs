@@ -3460,9 +3460,9 @@ fn compose(
             }
         } else if p.home {
             if matches!(p.story_page, Some(StoryPage::Foma | StoryPage::RelayFoma | StoryPage::RosterTown(_))) {
-                town_paint::story_backdrop(out, &p.town);
+                town_paint::story_backdrop_bound(out, &p.town, Some(&p.controls));
             } else {
-                town_paint::paint(out, &p.town);
+                town_paint::paint_bound(out, &p.town, Some(&p.controls));
             }
             if !p.settings_open && p.difficulty_open.is_none() && p.field_guide.is_none() {
                 outpost_epilogue::paint(out, &p);
@@ -3492,13 +3492,14 @@ fn compose(
                     &selector_progress(&p, scope),
                 );
             } else if p.bag_open {
-                crate::arena_bag_paint::paint(
+                crate::arena_bag_paint::paint_bound(
                     out,
                     &p.run,
                     p.bag_choice,
                     p.bag_hover,
                     p.bag_drag,
                     p.bag_notice,
+                    Some(&p.controls),
                 );
             } else if !p.home && p.run.mode == Mode::Title {
                 crate::feedback_menu::title(out, p.title_selected, p.title_resumable);
