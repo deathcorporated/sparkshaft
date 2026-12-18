@@ -373,7 +373,16 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
             font::label(out, &(slot + 1).to_string(), x + 82, y + 3, 1, color);
         }
         if let Some(tool) = MeleeId::ALL.get(n).copied() {
-            crate::melee_paint::draw(out, tool, ((x + 34) as f32, (y + 8) as f32), (1., 0.));
+            crate::inventory_icons::melee(
+                out,
+                tool,
+                crate::inventory_icons::Frame {
+                    x: x + 34,
+                    y: y + 1,
+                    w: 24,
+                    h: 16,
+                },
+            );
             let name = tile_name(tool);
             font::label(
                 out,

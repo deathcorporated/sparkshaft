@@ -23,7 +23,12 @@ impl Canvas<'_> {
         font::rect(self.0, x, y, w, h, c);
     }
     fn icon(&mut self, kind: crate::ui_icons::Icon, x: i32, y: i32) {
-        crate::ui_icons::draw(self.0, kind, x, y, 1, false);
+        crate::inventory_icons::draw(
+            self.0,
+            kind,
+            crate::inventory_icons::Frame { x, y, w: 7, h: 7 },
+            false,
+        );
     }
     fn p(&mut self, x: i32, y: i32, col: C) {
         self.r(x, y, 1, 1, col)
@@ -837,9 +842,20 @@ fn master_store(c: &mut Canvas<'_>, h: &Town) {
         let affordable = h.profile.tokens >= p.price;
         c.r(29, y, 326, 12, if active { 0x544040 } else { 0x2d2736 });
         c.r(29, y, 2, 12, if active { GOLD } else { 0x6a4c4a });
+        crate::inventory_icons::draw(
+            c.0,
+            crate::ui_icons::Icon::Blueprint,
+            crate::inventory_icons::Frame {
+                x: 35,
+                y: y + 1,
+                w: 13,
+                h: 10,
+            },
+            !bought,
+        );
         c.fit(
             &format!("{} {}", i + 1, p.name),
-            35,
+            51,
             y + 2,
             37,
             if active { PAPER } else { MUTE },
@@ -880,7 +896,7 @@ fn master_store(c: &mut Canvas<'_>, h: &Town) {
     for (i, n) in RELIC_NAMES.iter().enumerate() {
         let x = 31 + (i % 2) as i32 * 163;
         let y = 151 + (i / 2) as i32 * 9;
-        c.icon(crate::ui_icons::Icon::Relic(i), x, y);
+        c.icon(crate::ui_icons::Icon::Relic(i + 3), x, y);
         c.fit(
             &format!("{} Х{}", n, h.master.relics[i]),
             x + 10,
@@ -910,7 +926,7 @@ fn master_store(c: &mut Canvas<'_>, h: &Town) {
 }
 
 fn artifact_bag(c: &mut Canvas<'_>, h: &Town) {
-    use crate::ui_icons::{Icon, draw};
+    use crate::ui_icons::Icon;
     use sparkshaft::artifacts::ARTIFACTS;
 
     c.dim();
@@ -947,7 +963,17 @@ fn artifact_bag(c: &mut Canvas<'_>, h: &Town) {
                 dragging: false,
             },
         );
-        draw(c.0, Icon::Artifact(i), r.x + 7, r.y + 5, 2, !owned);
+        crate::inventory_icons::draw(
+            c.0,
+            Icon::Artifact(i),
+            crate::inventory_icons::Frame {
+                x: r.x + 2,
+                y: r.y + 1,
+                w: r.w - 4,
+                h: 18,
+            },
+            !owned,
+        );
         c.t(
             ROMAN[usize::from(h.artifacts.rank(i).min(5))],
             r.x + 5,
@@ -970,7 +996,17 @@ fn artifact_bag(c: &mut Canvas<'_>, h: &Town) {
             },
         );
         if let Some(id) = *active {
-            draw(c.0, Icon::Artifact(id), r.x + 7, r.y + 7, 2, false);
+            crate::inventory_icons::draw(
+                c.0,
+                Icon::Artifact(id),
+                crate::inventory_icons::Frame {
+                    x: r.x + 2,
+                    y: r.y + 2,
+                    w: r.w - 4,
+                    h: r.h - 4,
+                },
+                false,
+            );
         }
     }
     c.t("НАДЕТО / ENTER: СНЯТЬ", 113, 117, 1, ICE);

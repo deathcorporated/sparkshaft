@@ -247,7 +247,17 @@ fn grimoire(c: &mut Canvas<'_>, h: &Town, school: usize) {
             },
         );
         if let Some(id) = *cell {
-            ui_icons::draw(c.0, Icon::SpellId(id), r.x + 3, r.y + 3, 1, false);
+            crate::inventory_icons::draw(
+                c.0,
+                Icon::SpellId(id),
+                crate::inventory_icons::Frame {
+                    x: r.x + 1,
+                    y: r.y + 1,
+                    w: r.w - 2,
+                    h: r.h - 2,
+                },
+                false,
+            );
         }
     }
 
@@ -368,7 +378,17 @@ fn grimoire(c: &mut Canvas<'_>, h: &Town, school: usize) {
             },
         );
         if let Some(id) = *cell {
-            ui_icons::draw(c.0, Icon::SpellId(id), r.x + 2, r.y + 2, 1, false);
+            crate::inventory_icons::draw(
+                c.0,
+                Icon::SpellId(id),
+                crate::inventory_icons::Frame {
+                    x: r.x + 1,
+                    y: r.y + 1,
+                    w: r.w - 2,
+                    h: r.h - 2,
+                },
+                false,
+            );
         }
         c.t(
             KEYS[slot],

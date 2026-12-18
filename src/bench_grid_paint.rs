@@ -4,8 +4,9 @@ use sparkshaft::delve::bench_grid::{BenchSource, SOURCES};
 use sparkshaft::delve_forge::Item;
 use sparkshaft::gun_catalog::GUNS;
 
+use crate::inventory_icons::{self as art, Frame};
 use crate::slot_grid::{Direction, SlotRect};
-use crate::ui_icons::{self, Icon};
+use crate::ui_icons::Icon;
 
 const CELLS: [usize; 16] = [0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
 
@@ -52,15 +53,21 @@ pub(crate) fn navigate(current: usize, direction: Direction) -> usize {
         .map_or(current, |(_, i)| i)
 }
 
-fn icon(r: &Run, source: BenchSource) -> Option<Icon> {
+fn icon(r: &Run, source: BenchSource) -> Option<(Icon, u8)> {
     match source {
-        BenchSource::Relic(_) => Some(Icon::Relic(match r.bench_source_relic(source)? {
-            Item::RingEtching => 0,
-            Item::MarkSeal => 1,
-            Item::SpellSpark => 2,
-            _ => return None,
-        })),
-        _ => Some(Icon::Gun(r.bench_gun_source(source)?.1)),
+        BenchSource::Relic(_) => Some((
+            Icon::Relic(match r.bench_source_relic(source)? {
+                Item::RingEtching => 0,
+                Item::MarkSeal => 1,
+                Item::SpellSpark => 2,
+                _ => return None,
+            }),
+            0,
+        )),
+        _ => {
+            let (gun, id) = r.bench_gun_source(source)?;
+            Some((Icon::Gun(id), gun.relics))
+        }
     }
 }
 
@@ -75,14 +82,31 @@ fn source_name(r: &Run, source: BenchSource) -> Option<&'static str> {
         _ => GUNS.get(r.bench_gun_source(source)?.1).map(|g| g.name),
     }
 }
-fn cell(c: &mut Canvas, index: usize, text: &str, focus: bool, bright: bool, badge: Option<Icon>) {
+fn cell(
+    c: &mut Canvas,
+    index: usize,
+    text: &str,
+    focus: bool,
+    bright: bool,
+    badge: Option<(Icon, u8)>,
+) {
     let SlotRect { x, y, w, h } = cell_rect(index).unwrap();
     c.r(x, y, w, h, if focus { 0x50392e } else { 0x211a24 });
     c.r(x, y, w, 1, if focus { GOLD } else { 0x694e49 });
-    let pad = if let Some(badge) = badge {
-        c.r(x + 2, y + 1, 9, 9, 0x100e19);
-        ui_icons::draw(c.0, badge, x + 3, y + 2, 1, false);
-        14
+    let pad = if let Some((badge, relics)) = badge {
+        c.r(x + 2, y + 1, 16, 8, 0x100e19);
+        let area = Frame {
+            x: x + 2,
+            y: y + 1,
+            w: 16,
+            h: 8,
+        };
+        if let Icon::Gun(id) = badge {
+            art::gun(c.0, id, area, relics);
+        } else {
+            art::draw(c.0, badge, area, false);
+        }
+        20
     } else {
         3
     };
@@ -165,10 +189,26 @@ pub(super) fn draw(c: &mut Canvas, r: &Run) {
         "ПОДТВЕРДИТЬ -1 ЗАРЯД",
         r.bench_cursor == 3,
         r.bench_preview().is_ok(),
-        None,
+        r.bench_preview()
+            .ok()
+            .map(|b| (Icon::Gun(b.gun_id), b.gun.relics)),
     );
-    cell(c, 5, "НОВАЯ ПУШКА", r.bench_cursor == 5, true, None);
-    cell(c, 6, "СВЕРХКРАФТ", r.bench_cursor == 6, true, None);
+    cell(
+        c,
+        5,
+        "НОВАЯ ПУШКА",
+        r.bench_cursor == 5,
+        true,
+        Some((Icon::Blueprint, 0)),
+    );
+    cell(
+        c,
+        6,
+        "СВЕРХКРАФТ",
+        r.bench_cursor == 6,
+        true,
+        Some((Icon::Blueprint, 0)),
+    );
     c.center(
         match r.bench_notice {
             1 => "СОБРАНО",

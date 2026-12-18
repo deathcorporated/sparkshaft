@@ -49,8 +49,9 @@ impl Canvas<'_> {
     }
 }
 
+use crate::inventory_icons::{self as art, Frame};
 use crate::slot_grid::{Direction, Grid, SlotVisual};
-use crate::ui_icons::{self, Icon};
+use crate::ui_icons::Icon;
 
 pub const BAG_RESERVE: Grid = Grid::new(34, 65, 2, 2, 23, 4);
 pub const BAG_HOTBAR: Grid = Grid::new(115, 65, 2, 1, 23, 4);
@@ -107,9 +108,36 @@ pub fn paint(
     c.label(204, 52, &format!("МУФТЫ: {}", r.upgrade_kits), 1, GOLD);
     c.rect(188, 52, 1, 68, BRASS);
     c.rect(30, 121, 325, 1, BRASS);
-    c.label(34, 129, "БОЕВЫЕ ЧАРЫ", 1, GOLD);
-    c.label(34, 143, "МЕНЯЮТСЯ В ГОРОДЕ", 1, MUTE);
-    let spells = Grid::new(174, 127, 5, 1, 19, 5);
+    c.label(34, 126, "РЕЛИКВИИ", 1, GOLD);
+    c.label(34, 137, "F: ВПАЙКА", 1, MUTE);
+    c.label(111, 137, "ГРИГ G: КРАФТ", 1, MUTE);
+    for ix in 0..7 {
+        let (x, count) = if ix < 3 {
+            (34 + 23 * ix as i32, (r.fusion.held_relics() >> ix) & 1)
+        } else {
+            (111 + 21 * (ix - 3) as i32, r.master_stock.relics[ix - 3])
+        };
+        art::draw(
+            c.0,
+            Icon::Relic(ix),
+            Frame {
+                x,
+                y: 146,
+                w: 12,
+                h: 13,
+            },
+            count == 0,
+        );
+        c.label(
+            (x + 12) as usize,
+            150,
+            &count.to_string(),
+            1,
+            if count == 0 { MUTE } else { PAPER },
+        );
+    }
+    c.label(221, 124, "БОЕВЫЕ ЧАРЫ", 1, GOLD);
+    let spells = Grid::new(218, 135, 5, 1, 22, 4);
     for (i, key) in ["Q", "E", "1", "2", "3"].iter().enumerate() {
         let id = r.spellbook.and_then(|book| book[i]);
         let unlocked = r.spell_cost(i).is_some();
@@ -122,23 +150,32 @@ pub fn paint(
                 ..Default::default()
             },
         );
-        let rect = spells.rect(i).unwrap();
-        let (x, y) = rect.center();
+        let q = spells.rect(i).unwrap();
         if let Some(icon) = id
             .map(Icon::SpellId)
             .or_else(|| r.spellbook.is_none().then_some(Icon::Spell(i)))
         {
-            ui_icons::draw(c.0, icon, x - 3, y - 4, 1, !unlocked);
+            art::draw(
+                c.0,
+                icon,
+                Frame {
+                    x: q.x + 2,
+                    y: q.y + 1,
+                    w: 18,
+                    h: 15,
+                },
+                !unlocked,
+            );
         }
         c.label(
-            (rect.x + 2) as usize,
-            (rect.y + 10) as usize,
+            (q.x + 2) as usize,
+            (q.y + 14) as usize,
             key,
             1,
             if unlocked { PAPER } else { MUTE },
         );
     }
-    c.rect(30, 152, 325, 1, BRASS);
+    c.rect(30, 162, 325, 1, BRASS);
     let weapon = |id: usize| {
         if id < 4 {
             r.spare_guns[id]
@@ -146,6 +183,29 @@ pub fn paint(
             r.fusion.slots[id - 4].map(|gun| r.gun_ids[gun.weapon.index()])
         }
     };
+    let relics = |id: usize| {
+        if id < 4 {
+            r.spare_gun_meta[id].map_or(0, |g| g.gun.relics)
+        } else {
+            r.fusion.slots[id - 4].map_or(0, |g| g.relics)
+        }
+    };
+    for (slot, model) in [r.melee_loadout, r.melee_secondary].into_iter().enumerate() {
+        if let Some(tool) = model {
+            let x = 115 + slot as i32 * 27;
+            c.rect(x as usize, 92, 23, 23, INK);
+            art::melee(
+                c.0,
+                tool,
+                Frame {
+                    x: x + 1,
+                    y: 95,
+                    w: 21,
+                    h: 16,
+                },
+            );
+        }
+    }
     for (start, grid) in BAG_GRIDS {
         for i in 0..grid.cols * grid.rows {
             let id = start + i;
@@ -163,11 +223,25 @@ pub fn paint(
                 },
             );
             let rect = grid.rect(i).unwrap();
-            let (x, y) = rect.center();
+            let inner = Frame {
+                x: rect.x + 1,
+                y: rect.y + 1,
+                w: rect.w - 2,
+                h: rect.h - 2,
+            };
             if let Some(gun) = gun {
-                ui_icons::draw(c.0, Icon::Gun(gun as usize), x - 7, y - 7, 2, false);
+                art::gun(c.0, gun as usize, inner, relics(id));
             } else if id >= 6 {
-                ui_icons::draw(c.0, Icon::UpgradeKit, x - 7, y - 7, 2, !usable);
+                art::draw(
+                    c.0,
+                    Icon::UpgradeKit,
+                    Frame {
+                        y: inner.y + 5,
+                        h: inner.h - 5,
+                        ..inner
+                    },
+                    !usable,
+                );
                 c.label(
                     (rect.x + 2) as usize,
                     (rect.y + 2) as usize,
@@ -198,18 +272,29 @@ pub fn paint(
         ),
         _ => ("", ""),
     };
-    c.label(30, 157, name, 1, ICE);
-    c.label(30, 168, help, 1, PAPER);
-    if let Some(notice) = notice {
-        c.label(
-            30,
-            179,
-            &notice.chars().take(52).collect::<String>(),
-            1,
-            GOLD,
-        );
+    if selected < 6
+        && let Some(id) = weapon(selected)
+    {
+        let preview = Frame {
+            x: 279,
+            y: 165,
+            w: 72,
+            h: 27,
+        };
+        c.rect(279, 165, 72, 27, INK);
+        art::gun(c.0, id as usize, preview, relics(selected));
     }
-    c.label(30, 190, "WASD / СТРЕЛКИ: ВЫБОР   I / ESC: НАЗАД", 1, MUTE);
+    c.label(30, 167, name, 1, ICE);
+    c.label(30, 178, help, 1, PAPER);
+    c.label(
+        30,
+        190,
+        &notice
+            .map(|s| s.chars().take(52).collect::<String>())
+            .unwrap_or("СТРЕЛКИ: ВЫБОР / I ИЛИ ESC: НАЗАД".into()),
+        1,
+        MUTE,
+    );
 }
 
 #[cfg(test)]
@@ -231,11 +316,51 @@ mod bag_tests {
                 buf[index..index + 4].try_into().unwrap()
             };
             assert_ne!(sample(&normal, 34, 65), sample(&dragging, 34, 65));
-            assert_eq!(sample(&normal, 180, 138)[3], 255);
+            assert_eq!(sample(&normal, 225, 138)[3], 255);
             assert_eq!(sample(&normal, 0, 0), [0; 4]);
         }
         assert_eq!(run.spare_guns[0], Some(5));
         assert_eq!(run.upgrade_kits, 2);
+    }
+
+    #[test]
+    fn real_inventory_renders_full_models_and_separate_read_only_relic_stock() {
+        use sparkshaft::{delve::Run, delve_forge::Item, gun_catalog::GUNS};
+        let mut run = Run::new();
+        run.spare_guns = [Some(0), Some(11), Some((GUNS.len() - 1) as _), Some(20)];
+        run.upgrade_kits = 2;
+        run.spellbook = Some([Some(0), Some(33), None, None, Some(129)]);
+        run.melee_loadout = Some(sparkshaft::delve::melee::MeleeId::ALL[0]);
+        run.melee_secondary = Some(sparkshaft::delve::melee::MeleeId::ALL[7]);
+        assert!(run.fusion.award_relic(Item::RingEtching));
+        run.master_stock.relics = [0, 2, 3, 1];
+        for (w, h, scale) in [(384, 216, 1), (1536, 864, 4)] {
+            let mut stock = vec![0; w * h * 4];
+            let mut empty = stock.clone();
+            paint(&mut stock, &run, 2, None, None, None);
+            let old = run.master_stock.relics;
+            run.master_stock.relics = [0; 4];
+            paint(&mut empty, &run, 2, None, None, None);
+            run.master_stock.relics = old;
+            for y in 0..h {
+                for x in 0..w {
+                    let p = (y * w + x) * 4;
+                    if stock[p..p + 4] != empty[p..p + 4] {
+                        assert!((111 * scale..196 * scale).contains(&x));
+                        assert!((146 * scale..159 * scale).contains(&y));
+                    }
+                }
+            }
+            assert_ne!(stock, empty);
+            assert!(hit(140, 153).is_none());
+            if scale == 4
+                && let Some(path) = std::env::var_os("SPARK_INVENTORY_FRAME")
+            {
+                std::fs::write(path, stock).unwrap();
+            }
+        }
+        assert_eq!(run.master_stock.relics, [0, 2, 3, 1]);
+        assert_eq!(run.fusion.held_relics(), 1);
     }
 
     #[test]

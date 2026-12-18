@@ -356,19 +356,35 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
         }
         let id = P[s.cursor];
         let material = s.value.stock.materials();
-        label(
+        use crate::inventory_icons::{self as portraits, Frame};
+        portraits::draw(
             out,
-            &format!(
-                "МАРКИ {} / МАТЕРИАЛЫ {} {} {} {}",
-                s.value.balance(),
-                material[0],
-                material[1],
-                material[2],
-                material[3]
-            ),
-            36,
-            143,
+            crate::ui_icons::Icon::Coin,
+            Frame {
+                x: 35,
+                y: 138,
+                w: 14,
+                h: 14,
+            },
+            false,
         );
+        label(out, &format!("МАРКИ {}", s.value.balance()), 52, 143);
+        label(out, "МАТЕРИАЛЫ", 133, 143);
+        for (i, n) in material.into_iter().enumerate() {
+            let x = 198 + i as i32 * 29;
+            portraits::material(
+                out,
+                i,
+                Frame {
+                    x,
+                    y: 139,
+                    w: 14,
+                    h: 14,
+                },
+                n == 0,
+            );
+            label(out, &n.to_string(), x + 14, 143);
+        }
         label(out, id.spec().prompt, 36, 154);
         label(
             out,
