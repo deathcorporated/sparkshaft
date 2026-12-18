@@ -945,3 +945,114 @@ pub fn draw(out: &mut [u8], x: i32, y: i32, person: Recipient, expression: Expre
     font::bolt(out, x + 4, y + 39);
     font::bolt(out, x + 43, y + 39);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sparkshaft::story_act::Witness;
+
+    fn art(person: Recipient, expression: Expression, x: i32, y: i32) -> Vec<u8> {
+        let mut native = vec![0; 1536 * 864 * 4];
+        draw(&mut native, x, y, person, expression);
+        native
+    }
+
+    #[test]
+    fn expressions_come_from_only_the_named_speaker_and_known_story_states() {
+        assert_eq!(foma_act(Act::Unheard), Expression::Tense);
+        assert_eq!(foma_act(Act::HasMembrane), Expression::Working);
+        assert_eq!(
+            foma_act(Act::Resolved(Choice::SoundIt)),
+            Expression::Relieved
+        );
+        assert_eq!(foma_relay(Relay::Grounded), Expression::Working);
+        let done = Roster::Warned(Witness::Lamp, Recipient::Sonya);
+        assert_eq!(speaker(done, Recipient::Sonya), Expression::Relieved);
+        assert_eq!(speaker(done, Recipient::Foma), Expression::Working);
+        for who in [Recipient::Foma, Recipient::Sonya] {
+            let poses = [Expression::Tense, Expression::Working, Expression::Relieved]
+                .map(|e| art(who, e, 39, 32));
+            for i in 0..3 {
+                for j in i + 1..3 {
+                    let changed = poses[i]
+                        .chunks_exact(4)
+                        .zip(poses[j].chunks_exact(4))
+                        .filter(|(p, q)| p != q)
+                        .count();
+                    assert!(
+                        changed >= 150 && changed < 2100,
+                        "expressions change only the face: {changed}"
+                    );
+                }
+            }
+        }
+        let a = art(Recipient::Foma, Expression::Working, 39, 32);
+        let b = art(Recipient::Sonya, Expression::Working, 39, 32);
+        assert!(
+            a.chunks_exact(4)
+                .zip(b.chunks_exact(4))
+                .filter(|(p, q)| p != q)
+                .count()
+                > 12_000
+        );
+    }
+
+    #[test]
+    fn art_keeps_exact_width_height_and_gaps_at_two_and_three_times_resolution() {
+        for (x, y, right_limit, bottom_limit) in [(39, 32, 345, 82), (24, 69, 80, 163)] {
+            let native = art(Recipient::Sonya, Expression::Working, x, y);
+            for (w, h) in [(768_usize, 432_usize), (1152, 648)] {
+                let d = w / 384;
+                let mut actual = (w, h, 0, 0);
+                for py in 0..h {
+                    let sy = ((2 * py + 1) * 864) / (2 * h);
+                    for px in 0..w {
+                        let sx = ((2 * px + 1) * 1536) / (2 * w);
+                        if native[(sy * 1536 + sx) * 4 + 3] != 0 {
+                            actual = (
+                                actual.0.min(px),
+                                actual.1.min(py),
+                                actual.2.max(px),
+                                actual.3.max(py),
+                            );
+                        }
+                    }
+                }
+                let expected = (
+                    x as usize * d,
+                    y as usize * d,
+                    (x + PANEL_W) as usize * d - 1,
+                    (y + PANEL_H) as usize * d - 1,
+                );
+                assert_eq!(actual, expected, "native nearest at {w}x{h}");
+                assert!(actual.2 < right_limit * d && actual.3 < bottom_limit * d);
+            }
+            // Native 4x drawing is finer than the 384 canvas: hundreds of
+            // occupied logical cells contain multiple authored color samples.
+            let mut detailed = 0;
+            for dy in (y * 4 + 8)..((y + PANEL_H - 2) * 4) {
+                if dy % 4 != 0 {
+                    continue;
+                }
+                for dx in ((x + 2) * 4)..((x + PANEL_W - 2) * 4) {
+                    if dx % 4 != 0 {
+                        continue;
+                    }
+                    let first = ((dy * 1536 + dx) * 4) as usize;
+                    if (0..4).any(|v| {
+                        (0..4).any(|u| {
+                            let other = (((dy + v) * 1536 + dx + u) * 4) as usize;
+                            native[first..first + 4] != native[other..other + 4]
+                        })
+                    }) {
+                        detailed += 1;
+                    }
+                }
+            }
+            assert!(
+                detailed > 350,
+                "expected authored subpixels; got {detailed}"
+            );
+        }
+    }
+}

@@ -3432,7 +3432,11 @@ fn compose(
                 Panel::Town
             }
         } else if p.home {
-            town_paint::paint(out, &p.town);
+            if matches!(p.story_page, Some(StoryPage::Foma | StoryPage::RelayFoma | StoryPage::RosterTown(_))) {
+                town_paint::story_backdrop(out, &p.town);
+            } else {
+                town_paint::paint(out, &p.town);
+            }
             if !p.settings_open && p.difficulty_open.is_none() && p.field_guide.is_none() {
                 outpost_epilogue::paint(out, &p);
             }

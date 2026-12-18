@@ -1210,6 +1210,14 @@ fn whistle(c: &mut Canvas<'_>, h: &Town) {
     c.t("ESC НАЗАД", 29, 172, 1, GOLD);
 }
 
+/// Keep the physical town visible without drawing a second conversation
+/// window under the narrative overlay. The caller applies its story dimmer.
+pub fn story_backdrop(out: &mut [u8], h: &Town) {
+    if out.len() >= (W * H * 4) as usize {
+        station_screen(&mut Canvas(out), h);
+    }
+}
+
 pub fn paint(out: &mut [u8], h: &Town) {
     if out.len() < (W * H * 4) as usize {
         return;
