@@ -408,6 +408,16 @@ fn battle_controls(
     true
 }
 
+fn story_interaction(home: bool, mode: Mode) -> Bind {
+    if home {
+        Bind::TownTalk
+    } else if mode == Mode::Fork {
+        Bind::ForkInteract
+    } else {
+        Bind::Interact
+    }
+}
+
 fn story_controls(p: &mut ArenaPlay, keys: &ButtonInput<KeyCode>, enter: bool) -> bool {
     use KeyCode::*;
     if let Some(page) = p.story_page {
@@ -459,13 +469,7 @@ fn story_controls(p: &mut ArenaPlay, keys: &ButtonInput<KeyCode>, enter: bool) -
         }
         return true;
     }
-    let interact = if p.home {
-        Bind::TownTalk
-    } else if p.run.mode == Mode::Fork {
-        Bind::ForkInteract
-    } else {
-        Bind::Interact
-    };
+    let interact = story_interaction(p.home, p.run.mode);
     if !p.controls.just(keys, interact) {
         return false;
     }
@@ -3507,6 +3511,7 @@ fn compose(
             }
         }
         let story_key = |action| crate::controls::key_label(p.controls.binding(action).primary);
+        let story_interact = story_key(story_interaction(p.home, p.run.mode));
         decorate(
             out,
             panel,
@@ -3592,9 +3597,9 @@ fn compose(
                     story_act_paint::paint(out, page, p.story, p.story_save_error);
                 }
             } else if p.home && roster_npc(&p).is_some() {
-                story_act_paint::roster_prompt(out, story_key(Bind::TownTalk));
+                story_act_paint::roster_prompt(out, story_interact);
             } else if p.home && p.town.dialog == Some(0) && !p.town.whistle_page {
-                story_act_paint::prompt(out, p.story.ending().is_some(), story_key(Bind::TownTalk));
+                story_act_paint::prompt(out, p.story.ending().is_some(), story_interact);
             } else if !p.home
                 && !p.bag_open
                 && !p.run.bench_ui
@@ -3605,7 +3610,7 @@ fn compose(
                     out,
                     p.story.can_listen(&p.run),
                     p.run.mode == Mode::Reward,
-                    story_key(Bind::ForkInteract),
+                    story_interact,
                 );
             } else if !p.home
                 && !p.bag_open
@@ -3619,7 +3624,7 @@ fn compose(
                     choice,
                     p.relay,
                     p.relay.nearby(p.story, &p.run),
-                    story_key(Bind::ForkInteract),
+                    story_interact,
                 );
             } else if !p.home
                 && !p.bag_open
@@ -3633,7 +3638,7 @@ fn compose(
                     out,
                     case,
                     case.near_portal(&p.run),
-                    story_key(Bind::ForkInteract),
+                    story_interact,
                 );
             }
         }

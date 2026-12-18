@@ -305,3 +305,64 @@ fn story_continuity_uses_real_town_dialog_and_recorded_act_receipts() {
         }
     }
 }
+
+#[test]
+fn story_posts_show_and_accept_the_current_modes_remapped_key() {
+    use sparkshaft::story_act::{Device, STATION};
+    for (mode, wrong, right) in [(Mode::Reward, KeyT, KeyU), (Mode::Fork, KeyU, KeyT)] {
+        for relay_post in [false, true] {
+            let data = Data::new();
+            let mut game = app(&data.0);
+            let mut images = Assets::<Image>::default();
+            let mut image = Image::default();
+            image.data = Some(vec![0; 1536 * 864 * 4]);
+            let texture = images.add(image);
+            game.insert_resource(images).insert_resource(Display { texture: texture.clone(), target: None });
+            game.add_systems(Update, compose.after(update));
+            {
+                let mut p = game.world_mut().resource_mut::<ArenaPlay>();
+                p.home = false;
+                p.controls.set(Action::Interact, Some(KeyU), None).unwrap();
+                p.controls.set(Action::ForkInteract, Some(KeyT), None).unwrap();
+                p.run.resume_seeded(0, 0, 1, 0);
+                p.run.mode = mode;
+                p.run.special_room = 0;
+                p.run.side_event = u8::MAX;
+                let (x, y) = if relay_post {
+                    p.story = StoryAct::Resolved(StoryChoice::KeepIt);
+                    p.relay = Relay::Seeking;
+                    Relay::spot(StoryChoice::KeepIt, Device::Exciter)
+                } else {
+                    p.story = StoryAct::Searching;
+                    STATION
+                };
+                (p.run.px, p.run.py) = (x as f32, y as f32);
+            }
+            key(&mut game, wrong);
+            assert!(play(&game).story_page.is_none(), "unrelated {wrong:?} captured in {mode:?}");
+            let images = game.world().resource::<Assets<Image>>();
+            let pixels = images.get(&texture).unwrap().data.as_ref().unwrap();
+            let tint = [0xac, 0xc9, 0xcb, 255];
+            let key_mask = |pixels: &[u8]| (520..548).flat_map(|y| {
+                (208..232).map(move |x| {
+                    let i = (y * 1536 + x) * 4;
+                    pixels[i..i + 4] == tint
+                })
+            }).collect::<Vec<_>>();
+            let mut reference = vec![0; pixels.len()];
+            crate::font::label(&mut reference, crate::controls::key_label(right), 52, 130, 1, 0xacc9cb);
+            let expected = key_mask(&reference);
+            assert!(expected.iter().any(|b| *b));
+            assert_eq!(key_mask(pixels), expected, "{mode:?} relay={relay_post}");
+            if let Some(path) = std::env::var_os("SPARK_STORY_REMAP_FRAMES") {
+                fs::write(PathBuf::from(path).join(format!("story-remap-{mode:?}-{relay_post}.rgba")), pixels).unwrap();
+            }
+            key(&mut game, right);
+            assert_eq!(play(&game).story_page, Some(if relay_post {
+                StoryPage::RelayDevice(Device::Exciter)
+            } else {
+                StoryPage::Signal
+            }));
+        }
+    }
+}
