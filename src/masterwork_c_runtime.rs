@@ -430,9 +430,11 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
         }
         let d = Id::ALL[s.cursor].spec();
         text(out, d.hint, 37, 137, PAPER);
+        let guardian = sparkshaft::delve::guardian_wave_c::GuardianC::from_index(d.proof)
+            .map_or("СТРАЖ", |g| g.plan().title);
         text(
             out,
-            &format!("СТРАЖ {:02} / РУБЕЖ {} / 1 ЗАРЯД", d.proof + 1, d.depth),
+            &format!("{guardian}: РУБЕЖ {} / 1 ЗАРЯД", d.depth),
             37,
             151,
             TEAL,
@@ -553,4 +555,207 @@ pub(super) fn combat(out: &mut [u8], p: &ArenaPlay) {
     };
     font::rect(out, 9, 190, 154, 11, 0x202c34);
     font::label(out, &text, 14, 192, 1, 0xefd1a5);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::prelude::*;
+    use std::time::Duration;
+
+    fn tap(a: &mut App, key: KeyCode) {
+        press(a, &[key]);
+        press(a, &[]);
+    }
+    fn press(a: &mut App, keys: &[KeyCode]) {
+        let mut b = a.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        b.reset_all();
+        for &k in keys {
+            b.press(k);
+        }
+        a.update();
+    }
+    fn p(a: &App) -> &ArenaPlay {
+        a.world().resource::<ArenaPlay>()
+    }
+    fn forged(a: &App, id: Id) -> bool {
+        p(a).master_c.ledger.made & id.bit() != 0
+    }
+
+    #[test]
+    fn bevy_wins_all_four_proofs_then_pays_once_and_recovers_the_bench_debit() {
+        use KeyCode::*;
+        let root = std::env::temp_dir().join(format!("spark-workshop-c-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let mut state = super::super::load_play(&[], Some(root.clone())).unwrap();
+        state.town.hero.award_campaign(1, false, false);
+        super::super::save_town(&mut state);
+        state = super::super::load_play(&[], Some(root.clone())).unwrap();
+        state.home = true;
+        let wallet = state.town.profile.clone();
+        let desk_key = super::super::guardian_desk_runtime::town_toggle(&state.controls);
+        let workshop_key = key(&state.controls);
+        let mut a = App::new();
+        a.add_plugins(bevy::time::TimePlugin)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                Duration::from_nanos(16_666_667),
+            ))
+            .insert_resource(ButtonInput::<KeyCode>::default())
+            .insert_resource(state)
+            .add_message::<AppExit>()
+            .add_systems(Update, super::super::update);
+
+        for (row, id) in Id::ALL.into_iter().enumerate() {
+            tap(&mut a, desk_key);
+            if row == 0 {
+                tap(&mut a, ArrowLeft);
+                tap(&mut a, ArrowDown);
+            }
+            tap(&mut a, ArrowDown);
+            tap(&mut a, NumpadEnter);
+            {
+                let mut p = a.world_mut().resource_mut::<ArenaPlay>();
+                let r = p.guardian_desk.fixture_arena_mut();
+                let expected = r.guardian_wave_c_trial.unwrap().id as u8;
+                assert_eq!(expected, id.spec().proof);
+                r.invuln = 300;
+                r.enemies[0].hp = 1;
+                (r.enemies[0].x, r.enemies[0].y) = (192., 132.);
+            }
+            for _ in 0..180 {
+                press(&mut a, &[KeyJ, ArrowUp]);
+                if p(&a).guardian_desk.proof(id.spec().proof) {
+                    break;
+                }
+            }
+            assert!(p(&a).guardian_desk.proof(id.spec().proof));
+            tap(&mut a, NumpadEnter);
+            assert!(p(&a).guardian_desk.arena().is_none());
+        }
+        {
+            let mut p = a.world_mut().resource_mut::<ArenaPlay>();
+            (p.town.x, p.town.y) = (233., 85.);
+        }
+        tap(&mut a, workshop_key);
+        assert_eq!(p(&a).master_c.ledger.purse(), 80);
+        let before = p(&a).master_c.ledger.clone();
+        tap(&mut a, NumpadEnter);
+        tap(&mut a, Escape);
+        assert_eq!(p(&a).master_c.ledger, before);
+        tap(&mut a, workshop_key);
+        for n in 0..4 {
+            if n != 0 {
+                tap(&mut a, ArrowDown);
+            }
+            tap(&mut a, NumpadEnter);
+            tap(&mut a, NumpadEnter);
+        }
+        assert_eq!(p(&a).master_c.ledger.purse(), 10);
+        assert_eq!(p(&a).master_c.ledger.bought, 15);
+        assert!(p(&a).town.profile == wallet);
+        // A complete real menu frame after purchases, without old bench UI occlusion.
+        let mut frame = vec![0; crate::hi_canvas::WIDTH * crate::hi_canvas::HEIGHT * 4];
+        paint(&mut frame, p(&a));
+        assert!(
+            frame
+                .chunks_exact(4)
+                .any(|px| px == [0xf5, 0xdd, 0xb7, 255])
+        );
+        if let Some(dir) = std::env::var_os("SPARK_MASTERWORK_C_FRAME_DIR") {
+            std::fs::write(PathBuf::from(dir).join("masterwork-c-market.rgba"), frame).unwrap();
+        }
+        tap(&mut a, Escape);
+
+        let denied = root.join("cannot-replace-dir");
+        std::fs::create_dir(&denied).unwrap();
+        for (n, id) in Id::ALL.into_iter().enumerate() {
+            let depth = if n == 3 { 42 } else { 30 };
+            {
+                let mut p = a.world_mut().resource_mut::<ArenaPlay>();
+                p.home = false;
+                p.run.resume_seeded(depth - 1, 0, 1, 951);
+                p.run.mode = Mode::Fork;
+                p.run.bench_ui = true;
+                assert!(p.run.fusion.open(depth, false, false));
+                let r = &mut *p;
+                r.master_c.apply(&mut r.run);
+            }
+            let charge = p(&a).run.fusion.remaining();
+            tap(&mut a, workshop_key);
+            while p(&a).master_c.cursor != n {
+                tap(&mut a, ArrowDown);
+            }
+            if n == 0 {
+                a.world_mut().resource_mut::<ArenaPlay>().master_c.path = Some(denied.clone());
+                tap(&mut a, NumpadEnter);
+                tap(&mut a, NumpadEnter);
+                assert_eq!(p(&a).run.fusion.remaining(), charge);
+                assert!(!forged(&a, id));
+                a.world_mut().resource_mut::<ArenaPlay>().master_c.path = Some(root.join(FILE));
+            }
+            tap(&mut a, NumpadEnter);
+            tap(&mut a, NumpadEnter);
+            assert!(forged(&a, id));
+            assert_eq!(p(&a).run.fusion.remaining(), charge - 1);
+            assert_eq!(p(&a).run.workshop_c.selected, Some(id));
+            if p(&a).master_c.open() {
+                tap(&mut a, Escape);
+            }
+        }
+        let loaded = Session::load(Some(&root.join(crate::save_slots::ARENA)));
+        assert_eq!(loaded.ledger.made, 15);
+        assert_eq!(loaded.ledger.proofs, 15);
+        let current = p(&a).master_c.ledger.encode();
+        assert!(Ledger::decode(&current.replace(" 15 15 ", " 0 15 ")).is_none());
+        let mut resumed = Run::new();
+        resumed.resume_seeded(29, 0, 1, 951);
+        assert!(resumed.fusion.open(30, false, false));
+        loaded.apply(&mut resumed);
+        assert_eq!(resumed.fusion.remaining(), 0);
+        assert_eq!(resumed.workshop_c.selected, Some(Id::Rail));
+        let mut new = Run::new();
+        new.resume_seeded(29, 0, 1, 952);
+        assert!(new.fusion.open(30, false, false));
+        loaded.apply(&mut new);
+        assert_eq!(new.fusion.remaining(), 3);
+        {
+            let mut p = a.world_mut().resource_mut::<ArenaPlay>();
+            p.run.resume_seeded(0, 0, 1, 952);
+            p.run.layout.cover.clear();
+            p.run.props.clear();
+            (p.run.px, p.run.py) = (136., 119.);
+            let p = &mut *p;
+            p.master_c.apply(&mut p.run);
+        }
+        press(&mut a, &[KeyF, ArrowRight]);
+        assert!(matches!(
+            p(&a).run.workshop_c.trace,
+            Some(Trace::Rail { .. })
+        ));
+        let mut floor = vec![0; crate::hi_canvas::WIDTH * crate::hi_canvas::HEIGHT * 4];
+        super::super::delve_paint::paint_adjusted(&mut floor, &p(&a).run, false);
+        combat(&mut floor, p(&a));
+        assert!(
+            floor
+                .chunks_exact(4)
+                .any(|px| px == [0x88, 0xd7, 0xd4, 255])
+        );
+        if let Some(dir) = std::env::var_os("SPARK_MASTERWORK_C_FRAME_DIR") {
+            std::fs::write(
+                PathBuf::from(dir).join("masterwork-c-live-rail.rgba"),
+                floor,
+            )
+            .unwrap();
+        }
+        {
+            let mut p = a.world_mut().resource_mut::<ArenaPlay>();
+            super::super::start_full_game(&mut p).unwrap();
+            assert_eq!(p.master_c.ledger, Ledger::default());
+        }
+        assert!(
+            root.join(FILE).is_file(),
+            "the previous profile is untouched"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

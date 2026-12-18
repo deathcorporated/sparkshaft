@@ -318,8 +318,9 @@ impl Run {
                 if !self.rail_clear(point, add(point, reversed, 1.), 0.5) {
                     return;
                 }
-                p.x = point.0;
-                p.y = point.1;
+                let origin = add(point, reversed, -t);
+                p.x = origin.0;
+                p.y = origin.1;
                 (p.vx, p.vy) = reversed;
                 p.heading = unit(reversed.0, reversed.1);
                 self.workshop_c.clear();
@@ -346,4 +347,135 @@ impl Run {
 
 pub fn fabricate(fusion: &mut Fusion) -> Result<crate::delve_forge::FusionOutcome, FusionError> {
     fusion.fabricate()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn game(id: Id) -> Run {
+        let mut r = Run::new();
+        r.resume_seeded(0, 0, 1, 71);
+        r.layout.cover.clear();
+        r.hazards.clear();
+        r.props.clear();
+        r.enemies.truncate(1);
+        for e in &mut r.enemies {
+            e.recovery = 999;
+            (e.x, e.y) = (348., 75.);
+        }
+        r.auto_aim = false;
+        r.equip_workshop_c(Some(id));
+        r
+    }
+    #[test]
+    fn cable_only_reflects_a_live_hostile_crossing() {
+        let mut r = game(Id::Cable);
+        let use_it = Input {
+            forge: true,
+            ..Input::default()
+        };
+        (r.px, r.py) = (129., 131.);
+        r.step(use_it);
+        (r.px, r.py) = (242., 131.);
+        r.layout.cover.push(Rect {
+            x: 168,
+            y: 120,
+            w: 12,
+            h: 22,
+        });
+        r.step(use_it);
+        assert!(matches!(r.workshop_c.trace, Some(Trace::Anchor { .. })));
+        r.layout.cover.clear();
+        r.step(use_it);
+        assert!(matches!(r.workshop_c.trace, Some(Trace::Cable { .. })));
+        r.friendly(201., 129., (0., 1.), r.build.stats(), false, false, 0);
+        r.step(Input::default());
+        assert_eq!(r.workshop_c.activations, 0);
+        r.shots.clear();
+        r.friendly(176., 129., (0., 1.), r.build.stats(), false, false, 0);
+        r.shots.last_mut().unwrap().hostile = true;
+        r.step(Input::default());
+        let bolt = r.shots.iter().find(|p| p.hostile).unwrap();
+        assert!(bolt.vy < 0. && bolt.y <= 131.);
+        assert_eq!(bolt.damage, 1);
+        assert_eq!(r.workshop_c.activations, 1);
+    }
+    #[test]
+    fn hinge_changes_existing_dash_direction_without_time_or_armor() {
+        let mut r = game(Id::Differential);
+        (r.px, r.py) = (160., 119.);
+        r.step(Input {
+            dx: 1,
+            dodge: true,
+            ..Input::default()
+        });
+        let (x, y, ticks, armor) = (r.px, r.py, r.dodge, r.invuln);
+        r.step(Input {
+            forge: true,
+            dy: 1,
+            ..Input::default()
+        });
+        assert_eq!(r.dodge_dir, (0., 1.));
+        assert_eq!(r.px, x);
+        assert!(r.py > y + 3.);
+        assert_eq!(r.dodge, ticks - 1);
+        assert!(r.invuln <= armor);
+        assert_eq!(r.workshop_c.activations, 1);
+    }
+    #[test]
+    fn lens_turns_one_fired_shot_preserving_damage() {
+        let mut r = game(Id::Lens);
+        (r.px, r.py) = (132., 108.);
+        r.step(Input {
+            forge: true,
+            ax: 1,
+            ..Input::default()
+        });
+        let Some(Trace::Lens { at, .. }) = r.workshop_c.trace else {
+            panic!("missing lens");
+        };
+        (r.px, r.py) = (at.0, at.1 + 32.);
+        r.step(Input {
+            fire: true,
+            ay: -1,
+            ..Input::default()
+        });
+        assert_eq!(r.attack_count, 1);
+        for _ in 0..15 {
+            if r.workshop_c.activations > 0 {
+                break;
+            }
+            r.step(Input::default());
+        }
+        assert_eq!(r.workshop_c.activations, 1);
+        assert_eq!(r.shots.len(), 1);
+        assert!(r.shots[0].vx > 4. && r.shots[0].vy.abs() < 0.01);
+        assert_eq!(r.shots[0].damage, 1);
+    }
+    #[test]
+    fn rail_glides_after_release_and_yields_to_side_keys() {
+        let mut r = game(Id::Rail);
+        (r.px, r.py) = (149., 123.);
+        r.step(Input {
+            forge: true,
+            ax: 1,
+            ..Input::default()
+        });
+        r.step(Input {
+            dx: 1,
+            ..Input::default()
+        });
+        assert_eq!(r.workshop_c.activations, 1);
+        let x = r.px;
+        r.step(Input::default());
+        assert!(r.px > x + 2.);
+        assert_eq!(r.invuln, 0);
+        let x = r.px;
+        r.step(Input {
+            dy: 1,
+            ..Input::default()
+        });
+        assert_eq!(r.px, x);
+        assert!(r.workshop_c.trace.is_none());
+    }
 }
