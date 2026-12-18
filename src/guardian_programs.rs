@@ -1440,4 +1440,130 @@ mod protocol_acceptance {
             assert!(!restored.has(key - 1));
         }
     }
+
+    #[test]
+    fn live_breach_tool_melee_and_ranged_pair_cannot_skip_seals_but_pair_lands_after() {
+        use crate::delve::expedition_tools::Tool;
+        use crate::delve::melee::MeleeId;
+        use crate::delve::weapon_profiles::WeaponUnit::Ranged;
+        use crate::synergy::Effect;
+        use crate::delve_build::{Effect as Mod,RANKS};
+
+        let fire = |r:&mut Run| { r.step(Input{ay:-1,fire:true,..Input::default()}); };
+        let wait = |r:&mut Run,n:usize| {for _ in 0..n {r.step(Input::default());}};
+        let switch = |r:&mut Run| {r.step(Input{weapon_shift:1,..Input::default()});};
+        let mut ids = Vec::new();
+        for key in [34,59,199] {
+            let spec=protocol(key).unwrap();
+            let mut r=Run::from_guardian_program(key).unwrap();
+            r.auto_aim=false;
+            r.enemies[0].hp=100;
+            r.enemies[0].max_hp=100;
+            let original=r.enemies[0].hp;
+            r.gun_ids[0]=82;            // G Breach Key special projectile
+            fire(&mut r); wait(&mut r,19);
+            assert!(r.attack_count>0,"weapon actually fired at {key}");
+            assert_eq!(r.positional_breach(),None,"guardian cannot receive a normal-mob Breach key");
+            assert_eq!(r.enemies[0].hp,original);
+            assert_eq!(r.kills,0);
+            assert!(r.guardian_program.unwrap().sealed);
+            assert_eq!(Desk::default().claim(&r),None);
+
+            // Same physical pair, genuinely emitted Mark/Pierce and volley rays.
+            r.gun_ids=[2,1,2];
+            r.build.owned[Mod::Mark as usize*RANKS]=true;
+            r.set_pair_unlocked(true);
+            r.select_weapon_pair([Ranged(1),Ranged(2)]).unwrap();
+            wait(&mut r,20);
+            switch(&mut r);
+            fire(&mut r); wait(&mut r,26);
+            switch(&mut r);
+            fire(&mut r); wait(&mut r,26);
+            assert!(r.attack_count>=3,"real party attempts are not discarded at dispatch");
+            assert_eq!(r.enemies[0].hp,original);
+            assert_eq!(r.weapon_pair_pending(),None);
+            assert_eq!(r.weapon_pair_receipt(),None);
+
+            // Seal guard is also downstream of the tool and live melee hit callbacks.
+            wait(&mut r,28);
+            let (bx,by)=(r.enemies[0].x,r.enemies[0].y);
+            (r.px,r.py)=(bx,by+24.);
+            let mastery_spell=crate::magic_catalog::SPELLS.iter().position(|m|
+                m.primary == crate::magic_catalog::Effect::Burst).unwrap() as u16;
+            r.set_spellbook([Some(mastery_spell),None,None,None,None]);
+            r.magic_mastery=3;
+            r.step(Input{ay:-1,spell:Some(0),..Input::default()});
+            assert!(r.spell_cooldown[0]>0,"mastered spell actually cast");
+            assert_eq!(r.enemies[0].hp,original);
+            r.equip_expedition_tool(Some(Tool::Front));
+            r.melee_loadout=Some(MeleeId::RushDrill);
+            r.step(Input{ay:-1,tool:true,..Input::default()});
+            assert!(r.tool_used(),"real equipment activation");
+            r.step(Input{melee_toggle:true,..Input::default()});
+            assert_eq!(r.selected_melee(),Some(MeleeId::RushDrill));
+            fire(&mut r); wait(&mut r,14);
+            assert_eq!(r.enemies[0].hp,original);
+            assert_eq!(r.kills,0);
+            assert!(r.guardian_program.unwrap().sealed);
+            // Do not use a test shortcut to open the shield. Restart the same
+            // scenario for author geometry, then play the real counters.
+            let mut r=Run::from_guardian_program(key).unwrap();
+            r.enemies[0].hp=100;
+            let hp=r.enemies[0].hp;
+            try_unlock(&mut r,spec);
+            assert!(!r.guardian_program.unwrap().sealed);
+            // Isolate genuine impacts after the lawful unlock, at a fixed
+            // near range on the same boss; never manually toggle armor.
+            r.auto_aim=false;
+            wait(&mut r,28);
+            let (bx,by)=(r.enemies[0].x,r.enemies[0].y);
+            (r.px,r.py)=(bx,by+25.);
+            r.gun_ids=[0,1,2];
+            r.weapon=0;
+            r.set_pair_unlocked(true);
+            r.select_weapon_pair([Ranged(1),Ranged(0)]).unwrap();
+            switch(&mut r); fire(&mut r); wait(&mut r,7);
+            assert!(r.enemies[0].hp<hp);
+            assert!(r.weapon_pair_pending().is_some(),"actual volley hit eligible after unlock");
+            switch(&mut r); wait(&mut r,12);
+            fire(&mut r); wait(&mut r,9);
+            assert_eq!(r.weapon_pair_receipt().unwrap().proc.effect,Effect::Echo{damage:2});
+            let after_pair=r.enemies[0].hp;
+            r.set_spellbook([Some(mastery_spell),None,None,None,None]);
+            r.magic_mastery=3;
+            r.step(Input{ay:-1,spell:Some(0),..Input::default()});
+            assert!(r.spell_cooldown[0]>0 && r.enemies[0].hp<after_pair,
+                "real mastery damage lands only with the seal open");
+            ids.push(key);
+        }
+        eprintln!("full damage-gate/control path passed at archived IDs {ids:?}");
+    }
+
+    #[test]
+    fn pending_case_and_bronze_receipt_never_cross_real_room_transition() {
+        let mut r=Run::new();
+        let seed=(1..1000).find(|&seed|{
+            r.resume_seeded(7,0,1,seed);
+            r.has_case() && r.mode==Mode::Fork
+        }).unwrap();
+        r.resume_seeded(7,0,1,seed);
+        (r.px,r.py)=r.crate_spot();
+        r.step(Input{forge:true,..Input::default()});
+        assert!(r.field_crate_taken);
+        assert!(r.spare_guns.iter().any(Option::is_some),"actual bronze reserve entered bag");
+        r.pending_case=Some(CaseReward::Gun(9)); // fixed loot fixture, not a new roll
+        assert!(r.has_case());
+        let door=r.room_doors()[0];
+        (r.px,r.py)=(door.x,door.y);
+        r.step(Input{confirm:true,..Input::default()});
+        assert_eq!(r.mode,Mode::Transit);
+        for _ in 0..80 {
+            r.step(Input::default());
+            if r.room==8 {break;}
+        }
+        assert_eq!(r.room,8);
+        assert_eq!(r.pending_case,None);
+        assert!(!r.field_crate_taken);
+        assert!(r.spare_guns.iter().any(Option::is_some),"collected physical item is carried");
+    }
 }
