@@ -1292,3 +1292,7 @@ mod acceptance_d;
 #[cfg(test)]
 #[path = "masterwork_e_acceptance.rs"]
 mod acceptance_e;
+
+#[cfg(test)]
+#[path = "masterwork_f_acceptance.rs"]
+mod acceptance_f;
