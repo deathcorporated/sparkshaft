@@ -97,6 +97,8 @@ pub mod ranged_wave_j;
 pub mod ranged_wave_k;
 #[path = "ranged_signal.rs"]
 pub mod ranged_signal;
+#[path = "ranged_threadwork.rs"]
+pub mod ranged_threadwork;
 #[path = "ranged_wave_l.rs"]
 pub mod ranged_wave_l;
 #[path = "ranged_wave_m.rs"]
@@ -202,6 +204,7 @@ fn physical_ballistics(m: Motion) -> bool {
         || ranged_stormwork::controlled(m)
         || crate::ranged_spell_conduit::motion(m)
         || ranged_signal::controlled(m)
+        || ranged_threadwork::controlled(m)
         || crate::ranged_conduit_next::physical(m)
         || crate::ranged_tech_rack::native_motion(m)
 }
@@ -329,6 +332,7 @@ pub struct Run {
     ranged_j: ranged_wave_j::Kit,
     ranged_k: ranged_wave_k::Kit,
     ranged_signal: ranged_signal::Kit,
+    threadwork: ranged_threadwork::Kit,
     ranged_l: ranged_wave_l::Kit,
     ranged_m: ranged_wave_m::Kit,
     ranged_n: ranged_wave_n::Kit,
@@ -473,6 +477,7 @@ impl Run {
             ranged_j: Default::default(),
             ranged_k: Default::default(),
             ranged_signal: Default::default(),
+            threadwork: Default::default(),
             ranged_l: Default::default(),
             ranged_m: Default::default(),
             ranged_n: Default::default(),
@@ -718,6 +723,7 @@ impl Run {
         self.ranged_j = Default::default();
         self.ranged_k = Default::default();
         self.ranged_signal = Default::default();
+        self.threadwork = Default::default();
         self.ranged_l = Default::default();
         self.ranged_m = Default::default();
         self.ranged_n = Default::default();
@@ -1674,7 +1680,9 @@ impl Run {
             }
             let from = self.weapon;
             let donor = self.active_gun();
+            let prior_profile = self.active_gun_id();
             self.shift_weapon();
+            self.threadwork_swapped(prior_profile);
             if self.weapon != from {
                 self.wave_i_draw(from);
                 self.wave_k_draw(donor);
@@ -2459,6 +2467,7 @@ impl Run {
                 || crate::ranged_spell_conduit::motion(motion)
                 || ranged_stormwork::controlled(motion)
                 || ranged_signal::controlled(motion)
+                || ranged_threadwork::controlled(motion)
                 || crate::ranged_conduit_next::physical(motion))
         {
             Motion::Normal
@@ -2812,6 +2821,7 @@ impl Run {
             return true;
         }
         p.elapsed = p.elapsed.saturating_add(1);
+        if let Some(moved) = self.threadwork_motion(p) { return moved; }
         self.wave_b_guide(p);
         if let Some(v) = ranged_wave_c::velocity(p).or_else(|| ranged_wave_a::velocity(p)) {
             (p.vx, p.vy) = v;
@@ -2907,6 +2917,7 @@ impl Run {
         self.aux_gear_cross(&mut existing);
         self.aux_iv_sample(&existing);
         self.tech_slowed_collisions(&mut existing);
+        self.threadwork_before_shots(&mut existing);
         let mut tech_receipt = 0.;
         let mut kept = Vec::with_capacity(existing.len());
         for mut p in existing.drain(..) {
@@ -2925,6 +2936,13 @@ impl Run {
             self.wave_l_catch(&mut p);
             self.wave_l_divert(&mut p);
             self.signal_guide(&mut p);
+            if p.motion == Motion::ThreadHeld {
+                kept.push(p);
+                continue;
+            }
+            if self.threadwork_projectile(&p, s) {
+                continue;
+            }
             self.wave_k_trace(&mut p);
             self.wave_k_sibling(&mut p);
             self.wave_m_dry(&mut p);
@@ -3021,6 +3039,10 @@ impl Run {
                 }
                 if !p.hostile && !wall_x && !wall_y && (cx || cy || corner) {
                     self.workshop_h_wall(&p, (px, py));
+                    if self.threadwork_wall(&mut p) {
+                        kept.push(p);
+                        continue;
+                    }
                     if self.aux_next_wall(&mut p, (px, py), cx, cy) {
                         kept.push(p);
                         continue;
@@ -3157,7 +3179,8 @@ impl Run {
                 let hit = self.enemies.iter().enumerate().find_map(|(n, e)| {
                     (e.hp > 0
                         && p.hit_mask & hit_bit(n) == 0
-                        && ranged_wave_m::contact_shape(&self.layout.cover, &p, e).unwrap_or_else(
+                        && self.threadwork_contact_shape(&p, (e.x,e.y), e.radius())
+                            .or_else(|| ranged_wave_m::contact_shape(&self.layout.cover, &p, e)).unwrap_or_else(
                             || dist2(p.x - e.x, p.y - e.y) <= (e.radius() + 1.).powi(2),
                         ))
                     .then_some(n)

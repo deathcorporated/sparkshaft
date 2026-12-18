@@ -4,7 +4,15 @@ use sparkshaft::delve::ranged_signal::{FIRST, LAST};
 
 #[test]
 fn actual_f_case_and_keyboard_workbench_expose_each_signal_model() {
-    for id in FIRST..=LAST {
+    assert_actual_f_routes(FIRST, LAST);
+}
+#[test]
+fn actual_f_routes_expose_each_threadwork_model_and_keep_existing_checkpoints() {
+    use sparkshaft::delve::ranged_threadwork::{FIRST, LAST};
+    assert_actual_f_routes(FIRST, LAST);
+}
+fn assert_actual_f_routes(first: usize, last: usize) {
+    for id in first..=last {
         let home = Profile::new();
         let mut a = app(&home.0);
         {

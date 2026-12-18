@@ -423,6 +423,8 @@ mod ranged_aux_art_next;
 mod ranged_spell_conduit_art;
 #[path = "ranged_signal_art.rs"]
 mod ranged_signal_art;
+#[path = "ranged_threadwork_art.rs"]
+mod ranged_threadwork_art;
 #[path = "ranged_conduit_next_art.rs"]
 mod ranged_conduit_next_art;
 #[path = "ranged_tech_rack_art.rs"]
@@ -1666,6 +1668,8 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
             .is_some_and(|i| ranged_spell_conduit_art::stamp(&mut s, i))
         && !id.checked_sub(sparkshaft::gun_catalog::SIGNAL_FIRST)
             .is_some_and(|i| ranged_signal_art::stamp(&mut s,i))
+        && !id.checked_sub(sparkshaft::gun_catalog::THREADWORK_FIRST)
+            .is_some_and(|i| ranged_threadwork_art::stamp(&mut s,i))
         && !sparkshaft::ranged_conduit_next::relative(id)
             .is_some_and(|i| ranged_conduit_next_art::stamp(&mut s, i))
         && !sparkshaft::ranged_tech_rack::relative(id)

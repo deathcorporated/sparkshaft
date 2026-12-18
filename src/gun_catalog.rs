@@ -242,6 +242,19 @@ pub enum Motion {
     SignalReappear,
     SignalCross,
     SignalLesson,
+    ThreadPort,
+    ThreadStar,
+    ThreadSpool,
+    ThreadShear,
+    ThreadSquare,
+    ThreadReel,
+    ThreadRetracted,
+    ThreadWingL,
+    ThreadWingR,
+    ThreadAnchor,
+    ThreadHeld,
+    ThreadComb,
+
 
     StormLamp,
     StormDrip,
@@ -315,7 +328,7 @@ pub fn encode_slot(id: Option<GunId>) -> String {
     id.map_or_else(|| "-".into(), |id| id.to_string())
 }
 
-pub const GUNS: [GunSpec; 150 + crate::ranged_aux_catalog::COUNT + crate::ranged_spell_conduit::COUNT + crate::ranged_signal_catalog::COUNT + crate::delve::ranged_stormwork::COUNT + crate::ranged_conduit_next::COUNT + crate::ranged_tech_rack::COUNT] = [
+pub const GUNS: [GunSpec; 150 + crate::ranged_aux_catalog::COUNT + crate::ranged_spell_conduit::COUNT + crate::ranged_signal_catalog::COUNT + crate::delve::ranged_stormwork::COUNT + crate::ranged_conduit_next::COUNT + crate::ranged_tech_rack::COUNT + crate::ranged_threadwork_catalog::COUNT] = [
     gun!("ИМПУЛЬС","Быстрый прямой одиночный выстрел.",0,0,13;
         ray(0.,0,Normal,1.0)),
     gun!("ВЕЕР","Прямой заряд и два боковых луча.",0,1,18;
@@ -704,8 +717,17 @@ pub const GUNS: [GunSpec; 150 + crate::ranged_aux_catalog::COUNT + crate::ranged
     crate::ranged_tech_rack::CATALOG[5],
     crate::ranged_tech_rack::CATALOG[6],
     crate::ranged_tech_rack::CATALOG[7],
+    crate::ranged_threadwork_catalog::CATALOG[0],
+    crate::ranged_threadwork_catalog::CATALOG[1],
+    crate::ranged_threadwork_catalog::CATALOG[2],
+    crate::ranged_threadwork_catalog::CATALOG[3],
+    crate::ranged_threadwork_catalog::CATALOG[4],
+    crate::ranged_threadwork_catalog::CATALOG[5],
+    crate::ranged_threadwork_catalog::CATALOG[6],
+    crate::ranged_threadwork_catalog::CATALOG[7],
 ];
 pub const SIGNAL_FIRST: usize = crate::ranged_signal_catalog::first(&GUNS);
+pub const THREADWORK_FIRST: usize = crate::ranged_threadwork_catalog::first(&GUNS);
 
 #[cfg(test)]
 mod tests {
@@ -759,6 +781,7 @@ mod tests {
                 && i != crate::ranged_aux_catalog::FIRST_THIRD
                 && i != crate::ranged_spell_conduit::FIRST
                 && i != SIGNAL_FIRST
+                && i != THREADWORK_FIRST
                 && i != crate::delve::ranged_stormwork::FIRST
                 && i != crate::ranged_conduit_next::FIRST
                 && i != crate::ranged_tech_rack::FIRST
