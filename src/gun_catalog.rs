@@ -371,7 +371,14 @@ mod tests {
             if i < 3 {
                 assert_eq!(spec.unlock, 0);
                 assert_eq!(spec.chassis, i);
-            } else if i != LEGACY_GUN_COUNT && i != 38 && i != 46 && i != 54 && i != 62 && i != 70 {
+            } else if i != LEGACY_GUN_COUNT
+                && i != 38
+                && i != 46
+                && i != 54
+                && i != 62
+                && i != 70
+                && i != 78
+            {
                 assert!(spec.unlock > GUNS[i - 1].unlock);
             }
         }

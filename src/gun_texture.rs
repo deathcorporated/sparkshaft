@@ -177,11 +177,19 @@ enum Form {
     ChannelScoop,
     LaneGauge,
     TriggerSpring,
+    SpokedHub,
+    OfferingCup,
+    Harmonica,
+    FuseTongs,
+    RatchetPick,
+    ScreenRail,
+    LeashHook,
+    LateralJack,
 }
 
 #[derive(Clone, Copy)]
 struct Spec(Form, u32, u32, u32);
-const SPECS: [Spec; 78] = [
+const SPECS: [Spec; 86] = [
     Spec(Form::Relay, 0xae663a, 0xf2bb72, 0xf9df9e),
     Spec(Form::Fan, 0x885795, 0xd899ce, 0xfcb8dc),
     Spec(Form::Drill, 0x8e744e, 0xe0b778, 0xa9d9cf),
@@ -260,6 +268,14 @@ const SPECS: [Spec; 78] = [
     Spec(Form::ChannelScoop, 0x3e6d6d, 0x76b8b2, 0xa9e6d7),
     Spec(Form::LaneGauge, 0x78534a, 0xc48e79, 0xe5b69d),
     Spec(Form::TriggerSpring, 0x654e7b, 0x9a83b1, 0xd6c3ef),
+    Spec(Form::SpokedHub, 0x5d6b79, 0x9fb4c2, 0xe5d4ab),
+    Spec(Form::OfferingCup, 0x695166, 0xb58cae, 0xedbbd5),
+    Spec(Form::Harmonica, 0x3b6369, 0x78abb3, 0xbce8e2),
+    Spec(Form::FuseTongs, 0x865447, 0xc29171, 0xfae1a3),
+    Spec(Form::RatchetPick, 0x575165, 0x9e91bb, 0xffd7a8),
+    Spec(Form::ScreenRail, 0x677d4e, 0xa6bc82, 0xe0f0ae),
+    Spec(Form::LeashHook, 0x4b666e, 0x81adb5, 0xbedde3),
+    Spec(Form::LateralJack, 0x815d48, 0xcd9d79, 0xffbc9f),
 ];
 
 fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
@@ -918,6 +934,69 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
             s.box_at(27, -4, 3, 1, lamp);
             s.box_at(27, 4, 3, 1, lamp);
             s.line(9, 4, 17, 8, 2, INK);
+        }
+        SpokedHub => {
+            s.spindle(11, -1, 7, base, hi);
+            for (x, y) in [(9, -8), (12, 5), (5, 1), (16, -5)] {
+                s.plate(x, y, 3, 3, STEEL, glow);
+            }
+            s.plate(18, -2, 10, 5, base, hi);
+        }
+        OfferingCup => {
+            s.plate(7, -4, 10, 9, base, hi);
+            s.line(14, -4, 25, -8, 2, hi);
+            s.line(14, 4, 25, 8, 2, hi);
+            s.plate(24, -8, 4, 4, base, glow);
+            s.plate(24, 5, 4, 4, base, glow);
+            s.box_at(19, -1, 4, 3, glow);
+        }
+        Harmonica => {
+            s.plate(4, -5, 22, 10, base, hi);
+            for x in [8, 12, 16, 20] {
+                s.plate(x, -8, 3, 11, STEEL, EDGE);
+                s.box_at(x + 1, -6, 1, 7, glow);
+            }
+            s.plate(25, -4, 4, 7, base, hi);
+        }
+        FuseTongs => {
+            s.spindle(10, 4, 5, base, hi);
+            s.line(12, 0, 22, -6, 3, INK);
+            s.line(12, 0, 22, 5, 3, INK);
+            s.line(13, 0, 22, -6, 1, hi);
+            s.line(13, 1, 22, 5, 1, hi);
+            s.plate(22, -6, 5, 3, base, glow);
+            s.plate(22, 5, 5, 3, base, glow);
+        }
+        RatchetPick => {
+            s.plate(4, -6, 8, 11, base, hi);
+            s.plate(12, -3, 9, 7, STEEL, EDGE);
+            for k in 0..3 {
+                s.plate(18 + k * 3, -2 - k, 3, 6, base, hi);
+            }
+            s.box_at(27, -2, 2, 2, glow);
+        }
+        ScreenRail => {
+            s.plate(7, -2, 12, 6, base, hi);
+            s.plate(18, -8, 4, 18, STEEL, EDGE);
+            s.plate(23, -7, 4, 16, base, hi);
+            for y in [-5, -1, 3] {
+                s.box_at(19, y, 6, 1, glow);
+            }
+        }
+        LeashHook => {
+            s.spindle(11, -3, 5, base, glow);
+            s.line(14, -1, 24, 6, 2, hi);
+            s.line(24, 6, 28, 3, 2, base);
+            s.line(28, 3, 26, 0, 2, glow);
+            s.plate(5, 4, 7, 3, STEEL, EDGE);
+        }
+        LateralJack => {
+            s.plate(5, -3, 13, 8, base, hi);
+            s.plate(17, -8, 6, 12, STEEL, EDGE);
+            s.plate(21, -8, 8, 4, base, hi);
+            s.plate(14, 3, 9, 5, base, hi);
+            s.box_at(25, -7, 3, 2, glow);
+            s.box_at(19, 4, 3, 2, glow);
         }
         TriggerSpring => {
             s.plate(8, -2, 20, 7, base, hi);

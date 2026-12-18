@@ -1030,6 +1030,43 @@ fn hazard_tiles(c: &mut Canvas<'_>, r: &Run) {
 }
 
 fn arena_props(c: &mut Canvas<'_>, r: &Run) {
+    if let Some(m) = r.positional_curtain() {
+        let (x, y) = (m.at.0.round() as i32, m.at.1.round() as i32);
+        let d = ((m.dir.0 * 5.).round() as i32, (m.dir.1 * 5.).round() as i32);
+        let n = (
+            (-m.dir.1 * 11.).round() as i32,
+            (m.dir.0 * 11.).round() as i32,
+        );
+        c.line((x + n.0, y + n.1), (x - n.0, y - n.1), 0xdfeda9, false);
+        for t in [-1, 0, 1] {
+            let u = (x + n.0 * t * 2 / 3, y + n.1 * t * 2 / 3);
+            c.line(u, (u.0 + d.0, u.1 + d.1), 0xdfeda9, false);
+        }
+    }
+    if let Some(dir) = r.positional_hub() {
+        let at = (r.px.round() as i32, r.py.round() as i32);
+        let h = ((dir.0 * 14.).round() as i32, (dir.1 * 14.).round() as i32);
+        let tip = (at.0 + h.0, at.1 + h.1);
+        c.circle(tip.0, tip.1, 4, 0xe5d4ab, false);
+        c.line((at.0 + h.0 / 2, at.1 + h.1 / 2), tip, 0xe5d4ab, false);
+    }
+    if let Some((_, m)) = r.positional_lure() {
+        let (x, y) = (m.at.0.round() as i32, m.at.1.round() as i32);
+        c.circle(x, y, 7, 0xbedde3, true);
+        c.r(x - 3, y - 1, 7, 3, 0xbedde3);
+        c.r(x - 1, y - 3, 3, 7, 0xbedde3);
+    }
+    for (i, color) in [
+        (r.positional_offer(), 0xedbbd5),
+        (r.positional_breach(), 0xffd7a8),
+    ] {
+        if let Some(e) = i.and_then(|n| r.enemies.get(n)).filter(|e| e.hp > 0) {
+            let (x, y) = (e.x.round() as i32, e.y.round() as i32);
+            c.line((x - 9, y + 10), (x, y + 14), color, false);
+            c.line((x, y + 14), (x + 9, y + 10), color, false);
+        }
+    }
+
     if let Some(screen) = r.counterplay_screen() {
         let (x, y) = (screen.at.0.round() as i32, screen.at.1.round() as i32);
         c.circle(x, y, 13, INK, false);

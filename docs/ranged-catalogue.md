@@ -3,8 +3,8 @@
 Baseline: Sparkshaft source commit `f2a9ed8`. This is not a public release or a claim that the full expansion is complete.
 
 - 30 original models (IDs 0–29) and eight Wave A models (30–37) were already in the baseline.
-- This change adds 40 playable ranged models (38–77), with one behavioral fixture for each model.
-- The [TSV](ranged-catalogue.tsv) records the exact depth and source. An available seeded case is *not* a guaranteed reward in a random run. Each new ID was observed as actual deterministic loot under an ordinary valid seed, then acquired through the F interaction. The eight specified Wave C field refills plus two Wave E and two Wave F refills are guaranteed in the named cleared rooms when the physical refill is eligible and a compatible slot is vacant.
-- Every new model is also available via the physical seeded workshop after its associated depth gate; the QA fixture makes all 40 by entering the catalogue through the normal controls, and round-trips the resulting ID through the production save codec.
+- This change adds 48 playable ranged models (38–85), with one behavioral fixture for each model.
+- The [TSV](ranged-catalogue.tsv) records the exact depth and source. An available seeded case is *not* a guaranteed reward in a random run. Each new ID was observed as actual deterministic loot under an ordinary valid seed, then acquired through the F interaction. The eight specified Wave C field refills plus two refills each from Waves E, F and G are guaranteed in the named cleared rooms when the physical refill is eligible and a compatible slot is vacant.
+- Every new model is also available via the physical seeded workshop after its associated depth gate; the QA fixture makes all 48 by entering the catalogue through the normal controls, and round-trips the resulting ID through the production save codec.
 - Phase and other generic modules still work for existing models. Specific new positional conditions remain bounded by cover, and module perks cannot silently bypass the line-of-sight conditions that define them.
-- Wave E adds eight reflected-signal tools and Wave F adds eight event-bound counterplay tools. This stage is separate from the closed B–D checkpoint, and neither stage is a public release.
+- Wave E adds eight reflected-signal tools , Wave F adds eight event-bound counterplay tools, and Wave G adds eight positional/resource-trade tools. This stage is separate from the closed B–D checkpoint, and neither stage is a public release.

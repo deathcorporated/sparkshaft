@@ -78,6 +78,14 @@ fn motion_name(motion: Motion) -> &'static str {
         Motion::FanLane => "ПОТОК",
         Motion::SkipLead => "ПРОПУСК ЦЕЛИ",
         Motion::ReleaseShot => "ПО ОТПУСКАНИЮ",
+        Motion::Hub => "КОНЕЦ РЫВКА",
+        Motion::GuardOffer => "ОТДАТЬ ЩИТ",
+        Motion::PairNode => "СЛЕД СВЯЗКИ",
+        Motion::FuseLoan => "ПЕРЕНОС ПРОГРЕВА",
+        Motion::BreachKey => "ОТМЫЧКА БРОНИ",
+        Motion::Curtain => "ОДНОСТОРОННИЙ ЭКРАН",
+        Motion::Lure => "ПО СТАРОМУ СЛЕДУ",
+        Motion::SideNotch => "УСТУП НА СТЕНЕ",
     }
 }
 

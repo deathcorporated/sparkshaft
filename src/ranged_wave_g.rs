@@ -3,7 +3,7 @@
 //! All state is local to one room: no resources, damage bonuses or duplicate
 //! roots are manufactured by routing, and every branch respects cover.
 use super::arena_props::{BARREL, VALVE};
-use super::{Motion, Run, Shot, dist2, guardian, inside_cover, line_clear, move_body, unit};
+use super::{Motion, Run, Shot, dist2, guardian, inside_cover, move_body, unit};
 type Pos = (f32, f32);
 pub const FIRST: usize = 78;
 pub const LAST: usize = 85;
@@ -42,6 +42,33 @@ pub(super) struct Kit {
     offer: Option<(usize, u8)>,
     curtain: Option<Marker>,
     lure: Option<(usize, Marker)>,
+}
+// One-unit cover also blocks all special relay paths: the older sampled
+// visibility helper can miss slivers. This local slab test doesn't change
+// gun, spell or targeting behavior outside this catalogue wave.
+fn line_clear(cover: &[super::Rect], a: Pos, b: Pos) -> bool {
+    !cover.iter().any(|r| {
+        let mut near: f32 = 0.;
+        let mut far: f32 = 1.;
+        for (p, v, l, h) in [
+            (a.0, b.0 - a.0, r.x as f32, (r.x + r.w) as f32),
+            (a.1, b.1 - a.1, r.y as f32, (r.y + r.h) as f32),
+        ] {
+            if v.abs() < 0.0001 {
+                if p < l || p > h {
+                    return false;
+                }
+            } else {
+                let (u, w) = ((l - p) / v, (h - p) / v);
+                near = near.max(u.min(w));
+                far = far.min(u.max(w));
+                if near > far {
+                    return false;
+                }
+            }
+        }
+        true
+    })
 }
 fn gap(a: Pos, b: Pos, at: Pos) -> Option<f32> {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
@@ -158,7 +185,6 @@ impl Run {
             .filter_map(|(n, v)| {
                 (matches!(v.kind, BARREL | VALVE)
                     && !v.spent
-                    && v.fuse > 0
                     && line_clear(&self.layout.cover, (p.x, p.y), (v.x, v.y)))
                 .then(|| gap((p.x, p.y), next, (v.x, v.y)))
                 .flatten()
@@ -169,6 +195,9 @@ impl Run {
             return false;
         };
         let a = self.props[n];
+        if a.fuse == 0 {
+            return true;
+        }
         let Some((m, _)) = self
             .props
             .iter()
@@ -357,6 +386,8 @@ impl Run {
             self.ranged_g.lure = None;
             return false;
         }
+        e.cooldown = e.cooldown.saturating_sub(1);
+        e.marked = e.marked.saturating_sub(1);
         let (dx, dy) = unit(delta.0, delta.1);
         let r = e.radius();
         move_body(
@@ -368,5 +399,278 @@ impl Run {
             r,
         );
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::delve::{Enemy, Input, Mode, Prop, Rect, weapon_profiles::WeaponUnit};
+    fn enemy(x: f32, y: f32) -> Enemy {
+        Enemy {
+            x,
+            y,
+            kind: 0,
+            hp: 80,
+            max_hp: 80,
+            windup: 400,
+            recovery: 0,
+            attack_dir: (0., 0.),
+            marked: 0,
+            cooldown: 0,
+            lunge: 0,
+        }
+    }
+    fn duel(id: u16) -> Run {
+        let mut r = Run::new();
+        r.mode = Mode::Fight;
+        r.px = 170.;
+        r.py = 100.;
+        r.auto_aim = false;
+        r.layout.cover.clear();
+        r.props.clear();
+        r.enemies = vec![enemy(328., 166.)];
+        r.gun_ids[0] = id;
+        r
+    }
+    fn fire(r: &mut Run) {
+        r.step(Input {
+            fire: true,
+            ax: 1,
+            ..Default::default()
+        });
+    }
+    fn run(r: &mut Run, n: usize) {
+        for _ in 0..n {
+            r.step(Input::default());
+        }
+    }
+    fn swap(r: &mut Run) {
+        r.step(Input {
+            weapon_shift: 1,
+            ..Default::default()
+        });
+    }
+    fn bullet(r: &mut Run, x: f32, y: f32, dir: Pos, hostile: bool) {
+        r.friendly(x, y, dir, r.build.stats(), false, false, 0);
+        r.shots.last_mut().unwrap().hostile = hostile;
+    }
+    fn rect(x: i32, y: i32, w: i32, h: i32) -> Rect {
+        Rect { x, y, w, h }
+    }
+    #[test]
+    fn hub_remembers_only_a_fresh_press_during_a_real_dodge() {
+        let mut r = duel(78);
+        r.step(Input {
+            dx: 1,
+            ax: 1,
+            fire: true,
+            dodge: true,
+            ..Default::default()
+        });
+        assert!(r.dodge > 0 && r.attack_count == 0 && r.positional_hub().is_some());
+        r.step(Input {
+            ax: -1,
+            ..Default::default()
+        });
+        run(&mut r, 24);
+        assert_eq!(r.attack_count, 1);
+        assert!(r.shots.iter().any(|p| p.motion == Motion::Hub && p.vx > 0.));
+        assert!(r.positional_hub().is_none());
+        let mut r = duel(78);
+        r.step(Input {
+            dx: 1,
+            ax: 1,
+            fire: true,
+            dodge: true,
+            ..Default::default()
+        });
+        r.cancel_counterplay_charge(false);
+        run(&mut r, 24);
+        assert_eq!(r.attack_count, 0);
+    }
+    #[test]
+    fn guard_is_spent_only_by_one_actual_enemy_projectile_at_marked_body() {
+        let mut r = duel(79);
+        r.enemies[0] = enemy(205., 100.);
+        r.hero_guard_ready = true;
+        fire(&mut r);
+        run(&mut r, 7);
+        assert_eq!(r.positional_offer(), Some(0));
+        assert!(r.hero_guard_ready, "mark does not spend the only guard");
+        bullet(&mut r, 206., 128., (0., -1.), false);
+        run(&mut r, 5);
+        assert!(r.hero_guard_ready, "friendly round doesn't spend it");
+        bullet(&mut r, 206., 110., (0., -1.), true);
+        run(&mut r, 2);
+        assert!(r.positional_offer().is_none());
+        assert!(!r.hero_guard_ready);
+        assert!(!r.shots.iter().any(|p| p.hostile));
+        bullet(&mut r, 206., 110., (0., -1.), true);
+        run(&mut r, 2);
+        assert!(r.shots.iter().any(|p| p.hostile));
+    }
+    #[test]
+    fn pair_node_uses_real_receipt_once_and_never_through_cover() {
+        let mut r = duel(80);
+        r.enemies[0] = enemy(195., 100.);
+        r.gun_ids[1] = 1;
+        r.set_pair_unlocked(true);
+        r.select_weapon_pair([WeaponUnit::Ranged(1), WeaponUnit::Ranged(80)])
+            .unwrap();
+        swap(&mut r);
+        fire(&mut r);
+        run(&mut r, 7);
+        assert!(r.weapon_pair_pending().is_some());
+        swap(&mut r);
+        run(&mut r, 19);
+        fire(&mut r);
+        run(&mut r, 7);
+        let receipt = r.weapon_pair_receipt().unwrap();
+        run(&mut r, 30);
+        r.layout.cover.push(rect(178, 85, 3, 30));
+        fire(&mut r);
+        assert_eq!(r.ranged_g.pair_seen, None);
+        r.layout.cover.clear();
+        r.shot_cd = 0;
+        fire(&mut r);
+        let ray = r
+            .shots
+            .iter()
+            .find(|p| p.origin.0 > 195. && p.motion == Motion::PairNode)
+            .unwrap();
+        assert!(ray.pair.is_none());
+        assert_eq!(r.ranged_g.pair_seen, Some(receipt.tick));
+        r.shot_cd = 0;
+        fire(&mut r);
+        assert!(
+            r.shots
+                .iter()
+                .any(|p| p.motion == Motion::PairNode && p.origin.0 == r.px)
+        );
+    }
+    #[test]
+    fn fuse_loan_relocates_exact_countdown_without_starting_an_extra_fixture() {
+        let setup = || {
+            let mut r = duel(81);
+            r.props = vec![
+                Prop {
+                    x: 189.,
+                    y: 100.,
+                    kind: BARREL,
+                    fuse: 22,
+                    spent: false,
+                },
+                Prop {
+                    x: 221.,
+                    y: 100.,
+                    kind: BARREL,
+                    fuse: 0,
+                    spent: false,
+                },
+                Prop {
+                    x: 205.,
+                    y: 126.,
+                    kind: VALVE,
+                    fuse: 0,
+                    spent: false,
+                },
+            ];
+            r
+        };
+        let mut r = setup();
+        fire(&mut r);
+        run(&mut r, 4);
+        assert_eq!(
+            r.props.iter().map(|p| p.fuse).collect::<Vec<_>>(),
+            [0, 17, 0]
+        );
+        let mut r = setup();
+        r.layout.cover.push(rect(206, 89, 3, 23));
+        fire(&mut r);
+        run(&mut r, 4);
+        assert_eq!(
+            r.props.iter().map(|p| p.fuse).collect::<Vec<_>>(),
+            [17, 0, 0]
+        );
+    }
+    #[test]
+    fn breach_key_is_not_damage_and_is_spent_only_when_armor_would_block() {
+        let mut r = duel(82);
+        r.enemies[0] = enemy(202., 100.);
+        r.enemies[0].kind = crate::bestiary::FIRST_MOB + 2;
+        r.gun_ids[1] = 1;
+        fire(&mut r);
+        run(&mut r, 7);
+        assert_eq!(r.positional_breach(), Some(0));
+        assert_eq!(r.enemies[0].hp, 80);
+        swap(&mut r);
+        r.shot_cd = 0;
+        let mut next_tick = r.tick + 1;
+        if next_tick % 2 != 0 {
+            run(&mut r, 1);
+            next_tick += 1;
+        }
+        assert_eq!(next_tick % 2, 0);
+        let (x, y) = (r.enemies[0].x, r.enemies[0].y);
+        bullet(&mut r, x - 10., y, (1., 0.), false);
+        run(&mut r, 1);
+        assert_eq!(r.positional_breach(), None);
+        assert_eq!(r.enemies[0].hp, 79, "no damage bonus");
+    }
+    #[test]
+    fn curtain_has_one_front_hit_for_either_team_and_passes_from_back() {
+        let mut r = duel(83);
+        fire(&mut r);
+        run(&mut r, 9);
+        let m = r.positional_curtain().unwrap();
+        bullet(&mut r, m.at.0 - 3., m.at.1, (1., 0.), true);
+        run(&mut r, 1);
+        assert!(r.positional_curtain().is_some() && r.shots.iter().any(|p| p.hostile));
+        bullet(&mut r, m.at.0 + 3., m.at.1, (-1., 0.), false);
+        run(&mut r, 1);
+        assert!(r.positional_curtain().is_none());
+        assert!(!r.shots.iter().any(|p| !p.hostile));
+    }
+    #[test]
+    fn lure_never_steals_a_live_windup_and_draws_to_old_muzzle_not_current_hero() {
+        let mut r = duel(84);
+        r.enemies[0] = enemy(203., 100.);
+        fire(&mut r);
+        run(&mut r, 7);
+        assert!(r.positional_lure().is_none());
+        let mut r = duel(84);
+        r.enemies[0] = enemy(205., 100.);
+        r.enemies[0].windup = 0;
+        r.enemies[0].cooldown = 100;
+        fire(&mut r);
+        run(&mut r, 7);
+        assert_eq!(r.positional_lure().unwrap().1.at, (170., 100.));
+        r.px = 264.;
+        let x = r.enemies[0].x;
+        run(&mut r, 5);
+        assert!(r.enemies[0].x < x - 4.);
+        assert_eq!(r.enemies[0].hp, 80);
+    }
+    #[test]
+    fn notch_needs_a_real_wall_and_lateral_player_displacement() {
+        let make = || {
+            let mut r = duel(85);
+            r.layout.cover.push(rect(216, 80, 5, 55));
+            r
+        };
+        let mut r = make();
+        fire(&mut r);
+        run(&mut r, 12);
+        assert!(r.shots.is_empty());
+        let mut r = make();
+        fire(&mut r);
+        r.py += 18.;
+        run(&mut r, 12);
+        assert!(
+            r.shots
+                .iter()
+                .any(|p| p.motion == Motion::Normal && p.vx == 0. && p.vy > 0.)
+        );
     }
 }
