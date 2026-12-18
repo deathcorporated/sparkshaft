@@ -1554,6 +1554,98 @@ fn miniature_sample(id: usize) -> [u8; 7] {
         .fold(0u8, |a, b| a | b)
     })
 }
+struct Badge {
+    pixels: Stamp,
+    left: i32,
+    top: i32,
+    width: i32,
+    height: i32,
+}
+impl Badge {
+    fn new(id: usize) -> Self {
+        let pixels = shape(id, 0, 0);
+        let (mut left, mut top, mut right, mut bottom) = (SW, SH, 0, 0);
+        for (i, &color) in pixels.0.iter().enumerate() {
+            if color == 0 {
+                continue;
+            }
+            let (x, y) = (i as i32 % SW, i as i32 / SW);
+            left = left.min(x);
+            top = top.min(y);
+            right = right.max(x + 1);
+            bottom = bottom.max(y + 1);
+        }
+        Self {
+            pixels,
+            left,
+            top,
+            width: (right - left).max(0),
+            height: (bottom - top).max(0),
+        }
+    }
+
+    fn sample(&self, x: i32, y: i32, w: i32, h: i32) -> u32 {
+        // Prefer the center, but let fine mechanical edges survive shrinking.
+        for (fx, fy) in [(2, 2), (1, 1), (3, 1), (1, 3), (3, 3)] {
+            let sx = self.left + (4 * x + fx) * self.width / (4 * w);
+            let sy = self.top + (4 * y + fy) * self.height / (4 * h);
+            let color = self.pixels.0[(sy * SW + sx) as usize];
+            if color != 0 {
+                return color;
+            }
+        }
+        0
+    }
+}
+
+/// Native icon crop from the same authored shape as the held weapon. Muted
+/// slots retain the entire silhouette and shaded materials, not a tiny logo.
+pub(super) fn native_badge(out: &mut [u8], id: usize, x: i32, y: i32, size: i32, muted: bool) {
+    const COUNT: usize = sparkshaft::gun_catalog::GUNS.len();
+    const FW: i32 = 1536;
+    const FH: i32 = 864;
+    use std::sync::OnceLock;
+    static CACHE: OnceLock<Vec<OnceLock<Badge>>> = OnceLock::new();
+    if id >= COUNT || out.len() < (FW * FH * 4) as usize || !(4..=112).contains(&size) {
+        return;
+    }
+    let badge = CACHE
+        .get_or_init(|| (0..COUNT).map(|_| OnceLock::new()).collect())[id]
+        .get_or_init(|| Badge::new(id));
+    if badge.width == 0 || badge.height == 0 {
+        return;
+    }
+    let edge = (size / 16).max(1);
+    let usable = size - 2 * edge;
+    let (w, h) = if badge.width >= badge.height {
+        (usable, (usable * badge.height / badge.width).max(1))
+    } else {
+        ((usable * badge.width / badge.height).max(1), usable)
+    };
+    let (left, top) = (x + (size - w) / 2, y + (size - h) / 2);
+    for py in top.max(0)..(top + h).min(FH) {
+        for px in left.max(0)..(left + w).min(FW) {
+            let color = badge.sample(px - left, py - top, w, h);
+            if color == 0 {
+                continue;
+            }
+            let (r, g, b) = ((color >> 16) as u8, (color >> 8) as u8, color as u8);
+            let (r, g, b) = if muted {
+                let value = (u16::from(r) * 3 + u16::from(g) * 6 + u16::from(b)) / 10;
+                (
+                    ((2 * value + 38) / 3) as u8,
+                    ((2 * value + 54) / 3) as u8,
+                    ((2 * value + 67) / 3) as u8,
+                )
+            } else {
+                (r, g, b)
+            };
+            let i = ((py * FW + px) * 4) as usize;
+            out[i..i + 4].copy_from_slice(&[r, g, b, 255]);
+        }
+    }
+}
+
 /// Blit one original fantasy mechanism at logical coordinates into a 1× or 4× framebuffer.
 /// Each bit of `relic` mounts the same independent applique regardless of weapon ID.
 pub fn draw(

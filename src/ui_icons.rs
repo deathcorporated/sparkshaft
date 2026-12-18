@@ -594,6 +594,13 @@ pub fn draw(out: &mut [u8], icon: Icon, x: i32, y: i32, scale: i32, muted: bool)
     }
     if let Icon::Gun(id) = icon
         && id < sparkshaft::gun_catalog::GUNS.len()
+        && out.len() >= 1536 * 864 * 4
+    {
+        crate::gun_texture::native_badge(out, id, x * 4, y * 4, SIZE * scale * 4, muted);
+        return;
+    }
+    if let Icon::Gun(id) = icon
+        && id < sparkshaft::gun_catalog::GUNS.len()
         && scale == 4
         && !muted
     {
@@ -709,7 +716,7 @@ mod tests {
     fn icons_have_distinct_monochrome_glyphs() {
         let all: Vec<_> = (0..5)
             .map(Icon::Spell)
-            .chain((0..GUNS.len()).map(Icon::Gun))
+            .chain((0..sparkshaft::gun_catalog::GUNS.len()).map(Icon::Gun))
             .chain((0..7).map(Icon::Relic))
             .chain((0..6).map(Icon::Artifact))
             .chain([
@@ -805,13 +812,43 @@ mod color_tests {
     }
 
     #[test]
+    fn smallest_native_weapon_badges_use_all_catalog_art_even_when_muted() {
+        const FW: usize = 1536;
+        const CARD: usize = 28;
+        let mut lit = vec![0; FW * 864 * 4];
+        let mut muted = lit.clone();
+        let strip = |out: &[u8]| {
+            (0..CARD).flat_map(|y| out[y * FW * 4..(y * FW + CARD) * 4].iter().copied())
+               .collect::<Vec<_>>()
+        };
+        let mut seen = BTreeSet::new();
+        for id in 0..sparkshaft::gun_catalog::GUNS.len() {
+            lit.fill(0);
+            muted.fill(0);
+            draw(&mut lit, Icon::Gun(id), 0, 0, 1, false);
+            draw(&mut muted, Icon::Gun(id), 0, 0, 1, true);
+            let rgb = strip(&lit);
+            let dim = strip(&muted);
+            let p = rgb.chunks_exact(4).filter(|p| p[3] != 0).count();
+            let colors = rgb.chunks_exact(4).filter(|p| p[3] != 0)
+                .map(|p| [p[0], p[1], p[2]]).collect::<BTreeSet<_>>();
+            assert!(p >= 70 && colors.len() >= 6, "native icon {id} ({p} pixels)");
+            assert!(seen.insert(rgb.clone()), "duplicate compact drawing {id}");
+            assert_ne!(rgb, dim, "muted color {id}");
+            assert_eq!(rgb.iter().skip(3).step_by(4).collect::<Vec<_>>(),
+                       dim.iter().skip(3).step_by(4).collect::<Vec<_>>());
+            assert_eq!(lit.chunks_exact(4).filter(|p| p[3] != 0).count(), p);
+        }
+    }
+
+    #[test]
     fn loot_plates_are_separate_and_guns_fit_their_full_card() {
         let w = 1536usize;
         let mut out = vec![0; w * 864 * 4];
         let mut seen = BTreeSet::new();
         for icon in [Icon::Blueprint, Icon::UpgradeKit, Icon::Supplies]
             .into_iter()
-            .chain((0..GUNS.len()).map(Icon::Gun))
+            .chain((0..sparkshaft::gun_catalog::GUNS.len()).map(Icon::Gun))
         {
             out.fill(0);
             draw(&mut out, icon, 10, 10, 4, false);
