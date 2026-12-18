@@ -955,3 +955,202 @@ fn native_broad_plate_draws_the_actual_offset_hit_footprint() {
 
 #[path = "ranged_signal_qa.rs"]
 mod ranged_signal_qa;
+
+#[test]
+fn stormwork_all_eight_really_forge_and_drop_from_seeded_caches() {
+    use sparkshaft::delve::ranged_stormwork::FIRST;
+    assert!(matches!(
+        GUNS[FIRST].pattern[0].motion,
+        sparkshaft::gun_catalog::Motion::StormLamp
+    ));
+    for id in FIRST..FIRST + 8 {
+        let home = Profile::new();
+        let mut a = app(&home.0);
+        {
+            let mut p = a.world_mut().resource_mut::<ArenaPlay>();
+            p.home = false;
+            let depth = GUNS[id].unlock.max(42);
+            let found = (depth..48).any(|slot| {
+                (1..255).any(|seed| {
+                    p.run.resume_seeded(slot - 1, 0, 1, seed);
+                    p.run.forge_available() && p.run.mode == Mode::Fork
+                })
+            });
+            assert!(found, "Stormwork #{id}: no physically available bench");
+            (p.run.px, p.run.py) = p.run.bench_spot();
+        }
+        key(&mut a, KeyF);
+        assert!(p(&a).run.bench_ui);
+        key(&mut a, Digit6);
+        key(&mut a, Enter);
+        assert!(p(&a).run.atelier);
+        for _ in 0..GUNS.len() {
+            if p(&a).run.atelier_sel == id {
+                break;
+            }
+            key(&mut a, ArrowDown);
+        }
+        assert_eq!(p(&a).run.atelier_sel, id);
+        key(&mut a, Enter);
+        assert_eq!(p(&a).run.active_gun_id(), id);
+        assert_eq!(p(&a).run.fusion.remaining(), 2);
+        let forged = decode_checkpoint(&checkpoint(&p(&a).run)).unwrap();
+        assert_eq!(forged.active_gun_id(), id);
+
+        let case = Profile::new();
+        let mut b = app(&case.0);
+        {
+            let mut p = b.world_mut().resource_mut::<ArenaPlay>();
+            p.home = false;
+            let seed = (1..40_000)
+                .find(|&seed| {
+                    p.run.resume_seeded(44, 0, 1, seed);
+                    p.run.has_case() && choose_cache_reward(&p) == CaseReward::Gun(id as _)
+                })
+                .expect("real stormwork cache seed");
+            p.run.resume_seeded(44, 0, 1, seed);
+            assert_eq!(p.run.mode, Mode::Fork);
+            (p.run.px, p.run.py) = p.run.case_spot();
+        }
+        key(&mut b, KeyF);
+        assert!(p(&b).run.case_taken);
+        assert!(p(&b).run.spare_guns.contains(&Some(id as u16)));
+        assert_eq!(
+            p(&b).loot_toast.unwrap().item,
+            crate::case_toast::Item::Gun(id as u16)
+        );
+        let cached = decode_checkpoint(&checkpoint(&p(&b).run)).unwrap();
+        assert!(cached.spare_guns.contains(&Some(id as u16)));
+    }
+}
+
+#[test]
+fn stormwork_native_silhouettes_are_distinct_and_export_a_catalogue_frame() {
+    use sparkshaft::delve::ranged_stormwork::FIRST;
+    let w = crate::hi_canvas::WIDTH;
+    let mut frame = vec![0; w * crate::hi_canvas::HEIGHT * 4];
+    let mut silhouettes = std::collections::HashSet::new();
+    let mut scratch = frame.clone();
+    let offset = (115., 80.);
+    for n in 0..8 {
+        let id = FIRST + n;
+        scratch.fill(0);
+        crate::gun_texture::draw(&mut scratch, id, offset, (1., 0.), 2.4, 0, 0);
+        let stamp: Vec<_> = scratch.chunks_exact(4).map(|p| p[3] != 0).collect();
+        assert!(stamp.iter().filter(|&&bit| bit).count() > 1000);
+        assert!(
+            silhouettes.insert(stamp),
+            "Stormwork silhouette duplicated {id}"
+        );
+    }
+    crate::font::rect(&mut frame, 0, 0, 384, 216, 0x141c28);
+    crate::font::label(
+        &mut frame,
+        "ШТОРМОВАЯ МАСТЕРСКАЯ",
+        18,
+        12,
+        2,
+        0xe8bd90,
+    );
+    crate::font::label(&mut frame, "ИСКРОШАХТА / ВОСЕМЬ ШТРЕКОВЫХ ОРУДИЙ", 19, 33, 1, 0xaee1d7);
+    for n in 0..8 {
+        let id = FIRST + n;
+        let x = 18 + (n % 4) as i32 * 89;
+        let y = 50 + (n / 4) as i32 * 76;
+        crate::font::rect(&mut frame, x, y, 83, 67, 0x263444);
+        crate::font::seam(&mut frame, x, y, 83, 67, 0xc69b70, 0x715a49);
+        crate::gun_texture::draw(
+            &mut frame,
+            id,
+            ((x + 12) as f32, (y + 25) as f32),
+            (1., 0.),
+            1.9,
+            0,
+            0,
+        );
+        let label = GUNS[id].name;
+        assert!(label.chars().count()<=10);
+        crate::font::label(&mut frame, label, x + 4, y + 50, 1, 0xe8bd90);
+        crate::font::label(
+            &mut frame,
+            &format!("РУБЕЖ {}", GUNS[id].unlock),
+            x + 4,
+            y + 59,
+            1,
+            0xaee1d7,
+        );
+    }
+    if let Some(dir) = std::env::var_os("SPARK_STORMWORK_FRAME_DIR") {
+        fs::write(
+            PathBuf::from(dir).join("stormwork-native-armory.rgba"),
+            frame,
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn stormwork_keyboard_forges_the_gate_and_shows_its_physical_turn() {
+    let id = sparkshaft::delve::ranged_stormwork::FIRST + 7;
+    let home = Profile::new();
+    let mut a = app(&home.0);
+    {
+        let mut p = a.world_mut().resource_mut::<ArenaPlay>();
+        p.home = false;
+        let found = (GUNS[id].unlock.max(42)..48).any(|depth| {
+            (1..255).any(|seed| {
+                p.run.resume_seeded(depth - 1, 0, 1, seed);
+                p.run.forge_available() && p.run.mode == Mode::Fork
+            })
+        });
+        assert!(found);
+        (p.run.px, p.run.py) = p.run.bench_spot();
+    }
+    key(&mut a, KeyF);
+    key(&mut a, Digit6);
+    key(&mut a, Enter);
+    for _ in 0..GUNS.len() {
+        if p(&a).run.atelier_sel == id {
+            break;
+        }
+        key(&mut a, ArrowDown);
+    }
+    key(&mut a, Enter);
+    assert_eq!(p(&a).run.active_gun_id(), id);
+    let paid = checkpoint(&p(&a).run);
+    {
+        let mut state = a.world_mut().resource_mut::<ArenaPlay>();
+        state.run = decode_checkpoint(&paid).unwrap();
+        state.run.resume_seeded(0, 0, 1, 467);
+        assert_eq!(state.run.active_gun_id(), id);
+        // Fixed recording position in a fresh arena, with the genuinely
+        // forged model and normal keyboard ownership, not a spawned shot.
+        state.run.layout.cover.clear();
+        state.run.props.clear();
+        (state.run.px, state.run.py) = (193., 100.);
+    }
+    for _ in 0..25 {
+        if p(&a).run.storm_traces().count() > 0 {
+            break;
+        }
+        let mut keys = ButtonInput::default();
+        keys.press(KeyJ);
+        keys.press(ArrowUp);
+        a.world_mut().insert_resource(keys);
+        a.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_micros(16667));
+        a.update();
+    }
+    assert!(
+        p(&a)
+            .run
+            .storm_traces()
+            .any(|t| t.kind == sparkshaft::gun_catalog::Motion::StormGate)
+    );
+    let mut frame = vec![0; crate::hi_canvas::WIDTH * crate::hi_canvas::HEIGHT * 4];
+    crate::delve_paint::paint_adjusted(&mut frame, &p(&a).run, false);
+    if let Some(dir) = std::env::var_os("SPARK_STORMWORK_FRAME_DIR") {
+        fs::write(PathBuf::from(dir).join("stormwork-live-lintel.rgba"), frame).unwrap();
+    }
+}

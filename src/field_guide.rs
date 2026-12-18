@@ -171,6 +171,14 @@ fn motion_name(motion: Motion) -> &'static str {
         Motion::AuxQueuedShift | Motion::AuxQueueMoved => "ПЕРЕНОС ТОЧКИ ВЫСТРЕЛА",
         Motion::AuxRelayPickup | Motion::AuxPickupPark | Motion::AuxPickupOut => "ПОДХВАТ С ПОЛА",
         Motion::AuxReceiptPath | Motion::AuxReceiptOut => "КУРС НА ПАРНУЮ ЦЕЛЬ",
+        Motion::StormLamp => "КРОМКА СВЕТА",
+        Motion::StormDrip => "ЛУЖА КОНДЕНСАТА",
+        Motion::StormRail => "КРАЙ ЭЛЕКТРОПОЛОСЫ",
+        Motion::StormSteam => "КРАЙ ОБЛАКА",
+        Motion::StormOrbit => "ДУГА ТЯГИ",
+        Motion::StormSpan => "ДВЕ СТЕНКИ",
+        Motion::StormWait => "ПЕРЕЖДАТЬ КАМНЕПАД",
+        Motion::StormGate => "РАЗВОРОТ У КАРНИЗА",
     }
 }
 

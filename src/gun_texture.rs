@@ -9,6 +9,8 @@ const STEEL: u32 = 0x5d596f;
 const EDGE: u32 = 0x9392a3;
 const BOLT: u32 = 0xe9c9a1;
 
+#[path = "stormwork_art.rs"]
+mod stormwork_art;
 const Q: i32 = 4;
 const SW: i32 = W * Q;
 const SH: i32 = H * Q;
@@ -99,6 +101,7 @@ fn tint(a: u32, b: u32) -> u32 {
 
 #[derive(Clone, Copy)]
 enum Form {
+    Storm(usize),
     Relay,
     Fan,
     Drill,
@@ -387,7 +390,8 @@ mod ranged_spell_conduit_art;
 #[path = "ranged_signal_art.rs"]
 mod ranged_signal_art;
 fn legacy_stamp(mut s: &mut Stamp, id: usize, tick: u32) {
-    let Spec(form, base, hi, glow) = SPECS[id.min(SPECS.len() - 1)];
+    let Spec(form,base,hi,glow)=sparkshaft::delve::ranged_stormwork::index(id)
+        .map(stormwork_art::spec).unwrap_or(SPECS[id.min(SPECS.len()-1)]);
     s.plate(-2, 1, 6, 6, STEEL, EDGE);
     s.box_at(7, 0, 15, 3, 0x4a4155);
     s.plate(0, -3, 13, 7, base, hi);
@@ -401,6 +405,7 @@ fn legacy_stamp(mut s: &mut Stamp, id: usize, tick: u32) {
     let barrel = |s: &mut Stamp, x, y, w, h| s.plate(x, y, w, h, STEEL, EDGE);
     use Form::*;
     match form {
+        Storm(i) => stormwork_art::carve(&mut s, i, base, hi, glow),
         Relay => {
             s.plate(8, -5, 9, 10, base, hi);
             barrel(&mut s, 16, -2, 9, 5);
@@ -1489,7 +1494,9 @@ fn legacy_stamp(mut s: &mut Stamp, id: usize, tick: u32) {
 
 fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
     let mut s = Stamp([0; (SW * SH) as usize]);
-    if !ranged_profile_refinement::stamp(&mut s, id)
+    if sparkshaft::delve::ranged_stormwork::index(id).is_some(){
+        legacy_stamp(&mut s,id,tick);
+    } else if !ranged_profile_refinement::stamp(&mut s, id)
         && !sparkshaft::ranged_aux_catalog::relative(id).is_some_and(|i| {
             if i < 8 {
                 ranged_aux_art::stamp(&mut s, i)

@@ -200,6 +200,14 @@ pub enum Motion {
     SignalCross,
     SignalLesson,
 
+    StormLamp,
+    StormDrip,
+    StormRail,
+    StormSteam,
+    StormOrbit,
+    StormSpan,
+    StormWait,
+    StormGate,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -264,7 +272,7 @@ pub fn encode_slot(id: Option<GunId>) -> String {
     id.map_or_else(|| "-".into(), |id| id.to_string())
 }
 
-pub const GUNS: [GunSpec; 134 + crate::ranged_aux_catalog::COUNT + crate::ranged_spell_conduit::COUNT + crate::ranged_signal_catalog::COUNT] = [
+pub const GUNS: [GunSpec; 134 + crate::ranged_aux_catalog::COUNT + crate::ranged_spell_conduit::COUNT + crate::ranged_signal_catalog::COUNT + crate::delve::ranged_stormwork::COUNT] = [
     gun!("ИМПУЛЬС","Быстрый прямой одиночный выстрел.",0,0,13;
         ray(0.,0,Normal,1.0)),
     gun!("ВЕЕР","Прямой заряд и два боковых луча.",0,1,18;
@@ -581,6 +589,22 @@ pub const GUNS: [GunSpec; 134 + crate::ranged_aux_catalog::COUNT + crate::ranged
     crate::ranged_signal_catalog::CATALOG[5],
     crate::ranged_signal_catalog::CATALOG[6],
     crate::ranged_signal_catalog::CATALOG[7],
+    gun!("АБАЖУР","В свете уже стоящего фонаря заряд отражается от кромки света; без фонаря летит прямо.",16,2,24;
+        ray(0.,0,StormLamp,0.95)),
+    gun!("КАПЕЛЬ","После выпуска пара у использованного вентиля остаётся лужа. Заряд проходит её змейкой.",19,0,21;
+        ray(0.,0,StormDrip,1.02)),
+    gun!("ШИНА","Живая электрополоса на миг ведёт заряд вдоль кромки и отпускает в прежнюю сторону.",23,1,27;
+        ray(0.,0,StormRail,1.04)),
+    gun!("ПАРОРЕЗ","Край настоящего облака пара срезает траекторию вбок, не расходуя пар.",27,0,28;
+        ray(0.,0,StormSteam,0.96)),
+    gun!("ВОДОВОРОТ","Край действующей тяги втягивает заряд в короткую дугу вокруг центра.",31,2,31;
+        ray(0.,0,StormOrbit,1.10)),
+    gun!("КРЕЙЦЕР","Две реальные стенки короткого просвета выравнивают полёт вдоль коридора без пробоя.",35,0,22;
+        ray(0.,0,StormSpan,1.13)),
+    gun!("ОСЫПЬ","У самого края предупреждения заряд ждёт, когда осыпь стихнет, и летит дальше.",39,1,34;
+        ray(0.,0,StormWait,0.94)),
+    gun!("КАРНИЗ","У закрытых верхних ворот заряд описывает дугу обратно в открытую камеру.",43,2,30;
+        ray(0.,0,StormGate,0.94)),
 ];
 pub const SIGNAL_FIRST: usize = crate::ranged_signal_catalog::first(&GUNS);
 
@@ -633,6 +657,7 @@ mod tests {
                 && i != crate::ranged_aux_catalog::FIRST_NEXT
                 && i != crate::ranged_aux_catalog::FIRST_THIRD
                 && i != SIGNAL_FIRST
+                && i != crate::delve::ranged_stormwork::FIRST
             {
                 assert!(spec.unlock > GUNS[i - 1].unlock);
             }

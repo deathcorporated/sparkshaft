@@ -318,6 +318,7 @@ mod tests {
             pair: None,
             wave_b_slot: None,
             master_e: Default::default(),
+            storm: Default::default(),
         }
     }
 

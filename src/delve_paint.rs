@@ -943,6 +943,9 @@ fn draft(c: &mut Canvas<'_>, r: &Run) {
         progress_marks(c, r);
     }
 }
+#[path = "stormwork_cues.rs"]
+mod stormwork_cues;
+
 fn hazard_tiles(c: &mut Canvas<'_>, r: &Run) {
     for h in &r.hazards {
         if h.warn == 0 && h.active == 0 {
@@ -2485,6 +2488,7 @@ pub fn paint_adjusted_bound(
             }
         }
     }
+    stormwork_cues::render(c.0, r);
     for b in &r.shots {
         if b.conduit_held() {
             let (x,y)=(b.x.round() as i32,b.y.round() as i32);

@@ -63,6 +63,8 @@ mod feedback_flow;
 pub mod inventory_arena;
 #[path = "mech.rs"]
 pub mod mech;
+#[path = "ranged_stormwork.rs"]
+pub mod ranged_stormwork;
 #[path = "ranged_wave_a.rs"]
 mod ranged_wave_a;
 #[path = "ranged_wave_b.rs"]
@@ -204,6 +206,7 @@ pub struct Shot {
     pair: Option<weapon_profiles::Stamp>,
     wave_b_slot: Option<(u8, u16)>,
     master_e: masterwork_e::ShotState,
+    storm: ranged_stormwork::RayState,
 }
 
 #[derive(Clone, Copy)]
@@ -295,6 +298,7 @@ pub struct Run {
     ranged_signal: ranged_signal::Kit,
     ranged_l: ranged_wave_l::Kit,
     ranged_m: ranged_wave_m::Kit,
+    ranged_storm: ranged_stormwork::Kit,
     pub room: usize,
     pub route: u8,
     pub layout: Layout,
@@ -436,6 +440,7 @@ impl Run {
             ranged_signal: Default::default(),
             ranged_l: Default::default(),
             ranged_m: Default::default(),
+            ranged_storm: Default::default(),
             contour: Default::default(),
             mech: Default::default(),
             mech_wave_cd: 0,
@@ -678,6 +683,7 @@ impl Run {
         self.ranged_signal = Default::default();
         self.ranged_l = Default::default();
         self.ranged_m = Default::default();
+        self.storm_enter();
         self.aim_target = None;
         self.spell_lock = None;
         self.dodge = 0;
@@ -1689,6 +1695,7 @@ impl Run {
         self.wave_h_tick(pointing);
         self.wave_j_tick(pointing);
         self.wave_l_tick(pointing);
+        self.storm_tick();
 
         self.invuln = self.invuln.saturating_sub(1);
         let was_dodging = self.dodge > 0;
@@ -1933,6 +1940,7 @@ impl Run {
                             || ranged_wave_l::controlled(ray.motion)
                             || ranged_wave_m::controlled(ray.motion)
                             || crate::ranged_aux_catalog::browser_tag(ray.motion).is_some()
+                            || ranged_stormwork::controlled(ray.motion)
                             || crate::ranged_spell_conduit::motion(ray.motion)
                             || ranged_signal::controlled(ray.motion)
                         {
@@ -2321,6 +2329,7 @@ impl Run {
                 || ranged_wave_m::controlled(motion)
                 || crate::ranged_aux_catalog::browser_tag(motion).is_some()
                 || crate::ranged_spell_conduit::motion(motion)
+                || ranged_stormwork::controlled(motion)
                 || ranged_signal::controlled(motion))
         {
             Motion::Normal
@@ -2404,6 +2413,7 @@ impl Run {
                 && crate::ranged_aux_catalog::browser_tag(motion).is_none()
                 && !crate::ranged_spell_conduit::motion(motion)
                 && !ranged_signal::controlled(motion)
+                && !ranged_stormwork::controlled(motion)
                 && (echo
                     || matches!(motion, Motion::Ghost)
                     || (s.phase
@@ -2417,6 +2427,7 @@ impl Run {
             pair,
             wave_b_slot: None,
             master_e: Default::default(),
+            storm: Default::default(),
         });
     }
 
@@ -2672,6 +2683,7 @@ impl Run {
                 pair: None,
                 wave_b_slot: None,
                 master_e: Default::default(),
+                storm: Default::default(),
             });
         }
     }
@@ -2826,6 +2838,10 @@ impl Run {
             self.workshop_c_projectile(&mut p);
             self.workshop_e_projectile(&mut p);
             self.workshop_g_chute(&mut p);
+            if self.storm_path(&mut p) {
+                kept.push(p);
+                continue;
+            }
             let px = p.x + p.vx;
             let py = p.y + p.vy;
             if self.wave_b_projectile(&p, (px, py)) || self.workshop_d_capture(&p, (px, py)) {
