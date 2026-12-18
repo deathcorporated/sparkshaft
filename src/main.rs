@@ -23,6 +23,8 @@ mod gun_texture;
 mod hi_actors;
 mod hi_canvas;
 mod hi_environment;
+#[cfg(test)]
+mod inventory_art_audit;
 mod inventory_icons;
 mod melee_paint;
 mod options_paint;

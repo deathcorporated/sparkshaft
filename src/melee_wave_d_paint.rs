@@ -188,6 +188,9 @@ pub(super) fn draw(m: &mut Model<'_, '_>, id: MeleeId) {
             );
             for y in [-9, -3, 3, 9] {
                 m.line((42, y), (63, y), PATINA);
+                // A louver is two native pixels tall so its material does not
+                // vanish at 2× integer review/thumbnail sampling.
+                m.line((43, y + 1), (62, y + 1), PATINA);
             }
             m.ring((39, 0), 7, COPPER);
         }
