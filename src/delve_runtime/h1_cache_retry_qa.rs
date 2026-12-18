@@ -237,3 +237,88 @@ fn id_280_cache_with_remapped_controls_and_relic_keeps_pending_on_write_failure(
         "PASS V9 blocked rename: no false Received, no cue/item/closed case, same pending 280; immediate retry through remapped U commits exactly once and Continue restores"
     );
 }
+
+#[test]
+fn coupler_write_failure_keeps_kits_gear_and_fixed_item_then_remapped_retry_commits_once() {
+    let root = std::env::temp_dir().join(format!("spark-coupler-retry-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    struct Cleanup(PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let _cleanup = Cleanup(root.clone());
+    let mut controls = Controls::default();
+    controls
+        .set(crate::controls::Action::ForkInteract, Some(KeyU), None)
+        .unwrap();
+    fs::write(root.join("controls-v1.txt"), controls.encode()).unwrap();
+    let options = sparkshaft::options::Options {
+        reduced: true,
+        ..Default::default()
+    };
+    fs::write(root.join("options-v1.txt"), options.encode()).unwrap();
+
+    let mut r = Run::new();
+    r.resume_seeded(7, 0, 1, 11);
+    assert_eq!(r.mode, Mode::Fork);
+    assert!(r.has_case());
+    r.field_crate_taken = true;
+    r.spare_guns[1] = Some(280);
+    r.upgrade_kits = 2;
+    r.pending_case = Some(CaseReward::Coupler);
+    let original = checkpoint(&r);
+    assert!(original.starts_with("sparkshaft-arena-9 "));
+    let case_file = root.join(crate::save_slots::ARENA);
+    fs::write(&case_file, &original).unwrap();
+
+    let mut a = app(&root);
+    tap(&mut a, Enter);
+    near(&mut a);
+    let gear = |run: &Run| (run.fusion.slots, run.spare_guns, run.spare_gun_meta);
+    let before = gear(&p(&a).run);
+    assert_eq!(before.1[1], Some(280));
+    assert_eq!(p(&a).run.upgrade_kits, 2);
+    let occupied_temp = case_file.with_extension(format!("tmp-{}", std::process::id()));
+    fs::write(&occupied_temp, "simulate create_new failure").unwrap();
+
+    tap(&mut a, KeyU);
+    let failed = p(&a);
+    let toast = failed.loot_toast.unwrap();
+    assert_eq!(toast.item, crate::case_toast::Item::Coupler);
+    assert_eq!(toast.outcome, crate::case_toast::Outcome::WriteFailed);
+    assert_eq!(failed.run.upgrade_kits, 2);
+    assert_eq!(gear(&failed.run), before);
+    assert_eq!(failed.run.pending_case, Some(CaseReward::Coupler));
+    assert!(!failed.run.case_taken && !failed.cues.contains(&"upgrade"));
+    assert_eq!(fs::read_to_string(&case_file).unwrap(), original);
+    assert_eq!(
+        fs::read_to_string(&occupied_temp).unwrap(),
+        "simulate create_new failure"
+    );
+
+    fs::remove_file(&occupied_temp).unwrap();
+    tap(&mut a, KeyU);
+    assert_eq!(
+        p(&a).loot_toast.unwrap().outcome,
+        crate::case_toast::Outcome::Received
+    );
+    assert!(p(&a).run.case_taken && p(&a).run.pending_case.is_none());
+    assert_eq!(p(&a).run.upgrade_kits, 3);
+    assert_eq!(gear(&p(&a).run), before);
+    let committed = fs::read(&case_file).unwrap();
+    tap(&mut a, KeyU);
+    tap(&mut a, KeyU);
+    assert_eq!(p(&a).run.upgrade_kits, 3);
+    assert_eq!(fs::read(&case_file).unwrap(), committed);
+
+    let mut reloaded = app(&root);
+    tap(&mut reloaded, Enter);
+    near(&mut reloaded);
+    tap(&mut reloaded, KeyU);
+    assert_eq!(p(&reloaded).run.upgrade_kits, 3);
+    assert!(p(&reloaded).run.case_taken && p(&reloaded).run.pending_case.is_none());
+    assert_eq!(gear(&p(&reloaded).run), before);
+    assert_eq!(fs::read(&case_file).unwrap(), committed);
+}
