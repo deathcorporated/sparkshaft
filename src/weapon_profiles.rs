@@ -321,6 +321,10 @@ impl Run {
         self.selected_weapon_pair()?;
         self.battle_pairs.receipt
     }
+    pub(super) fn recent_weapon_pair(&self, within: u64) -> Option<PairReceipt> {
+        self.weapon_pair_receipt()
+            .filter(|r| self.battle_pairs.tick.saturating_sub(r.tick) <= within)
+    }
     pub fn weapon_pair_cooldown(&self) -> u64 {
         self.battle_pairs
             .state

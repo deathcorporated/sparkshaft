@@ -59,6 +59,8 @@ pub mod ranged_wave_d;
 pub mod ranged_wave_e;
 #[path = "ranged_wave_f.rs"]
 pub mod ranged_wave_f;
+#[path = "ranged_wave_g.rs"]
+pub mod ranged_wave_g;
 #[path = "side_contour.rs"]
 pub mod side_contour;
 #[path = "weapon_profiles.rs"]
@@ -238,6 +240,7 @@ pub struct Run {
     ranged_d: ranged_wave_d::Kit,
     ranged_e: ranged_wave_e::Kit,
     ranged_f: ranged_wave_f::Kit,
+    ranged_g: ranged_wave_g::Kit,
     pub room: usize,
     pub route: u8,
     pub layout: Layout,
@@ -364,6 +367,7 @@ impl Run {
             ranged_d: Default::default(),
             ranged_e: Default::default(),
             ranged_f: Default::default(),
+            ranged_g: Default::default(),
             contour: Default::default(),
             workshop_c: Default::default(),
             wave_a: Default::default(),
@@ -577,6 +581,7 @@ impl Run {
         self.ranged_d = Default::default();
         self.ranged_e = Default::default();
         self.ranged_f = Default::default();
+        self.ranged_g = Default::default();
         self.aim_target = None;
         self.spell_lock = None;
         self.dodge = 0;
@@ -1549,6 +1554,7 @@ impl Run {
         self.wave_d_tick();
         self.wave_e_tick(i);
         self.wave_f_tick();
+        self.wave_g_tick();
         let mut pointing = unit(i.ax.signum() as f32, i.ay.signum() as f32);
         if pointing == (0., 0.)
             && let Some((x, y)) = i.pointer_aim
@@ -1699,7 +1705,8 @@ impl Run {
         let melee = self.melee_frame(self.active_melee_tool(), i);
         self.wave_b_tick(i, melee);
         let gun_id = self.active_gun_id();
-        let fire = self.wave_f_fire(gun_id, i.fire, melee);
+        let queued_dodge = self.wave_g_fire(gun_id, i.fire, melee);
+        let fire = self.wave_f_fire(gun_id, i.fire, melee) || queued_dodge.is_some();
         if !melee
             && fire
             && self.shot_cd == 0
@@ -1710,7 +1717,9 @@ impl Run {
         {
             self.attack_count = self.attack_count.saturating_add(1);
             if !self.wave_b_signal(gun_id) {
-                let aim = self.wave_f_release_aim(gun_id).unwrap_or(self.aim);
+                let aim = queued_dodge
+                    .or_else(|| self.wave_f_release_aim(gun_id))
+                    .unwrap_or(self.aim);
                 self.shoot(aim, s, false, gun_id);
                 self.wave_c_counterweight(gun_id);
             }
@@ -1756,6 +1765,7 @@ impl Run {
                             || ranged_wave_d::controlled(ray.motion)
                             || ranged_wave_e::controlled(ray.motion)
                             || ranged_wave_f::controlled(ray.motion)
+                            || ranged_wave_g::controlled(ray.motion)
                         {
                             Motion::Normal
                         } else {
@@ -1865,9 +1875,6 @@ impl Run {
     }
 
     fn damage(&mut self, n: usize, dmg: i16) {
-        if self.guardian_program_immune(n) {
-            return;
-        }
         self.damage_raw(n, dmg.saturating_add(i16::from(self.magic.exposed(n))));
     }
 
@@ -1880,6 +1887,18 @@ impl Run {
             && crate::bestiary::mob(e.kind).is_some_and(|m| m.trick == 2)
             && self.tick % 2 == 0
         {
+            return;
+        }
+        self.damage_commit(n, dmg);
+    }
+    fn damage_commit(&mut self, n: usize, dmg: i16) {
+        // An encounter lock is not ordinary armour. Alternate weapon profiles,
+        // raw pair damage and projectile echoes must all respect its seal.
+        if self.guardian_program_immune(n) {
+            return;
+        }
+        let e = &mut self.enemies[n];
+        if e.hp <= 0 {
             return;
         }
         e.hp = (e.hp - dmg).max(0);
@@ -1898,7 +1917,9 @@ impl Run {
 
     fn shoot(&mut self, aim: (f32, f32), s: Stats, echo: bool, gun: usize) {
         let ((x, y), aim) = self.wave_e_launch(gun, echo, aim);
-        let pair = if echo {
+        let cross = self.wave_g_pair_origin(gun, echo, aim);
+        let (x, y) = cross.unwrap_or((x, y));
+        let pair = if echo || cross.is_some() {
             None
         } else {
             self.pair_stamp(weapon_profiles::WeaponUnit::Ranged(
@@ -2014,12 +2035,15 @@ impl Run {
         } else {
             motion
         };
-        let motion =
-            if echo && (ranged_wave_e::controlled(motion) || ranged_wave_f::controlled(motion)) {
-                Motion::Normal
-            } else {
-                motion
-            };
+        let motion = if echo
+            && (ranged_wave_e::controlled(motion)
+                || ranged_wave_f::controlled(motion)
+                || ranged_wave_g::controlled(motion))
+        {
+            Motion::Normal
+        } else {
+            motion
+        };
         let age = match motion {
             Motion::Return => 104,
             Motion::Stall => 85,
@@ -2038,6 +2062,11 @@ impl Run {
             0
         } else {
             s.bounce
+        };
+        let bounce_mod = if motion == Motion::SideNotch {
+            0
+        } else {
+            bounce_mod
         };
         let bounce = bounce_mod.saturating_add(if matches!(motion, Motion::Reflect) {
             2
@@ -2075,6 +2104,7 @@ impl Run {
                 && !ranged_wave_d::controlled(motion)
                 && !ranged_wave_e::controlled(motion)
                 && !ranged_wave_f::controlled(motion)
+                && !ranged_wave_g::controlled(motion)
                 && (echo
                     || matches!(motion, Motion::Ghost)
                     || (s.phase
@@ -2127,8 +2157,14 @@ impl Run {
     }
 
     fn think(&mut self) {
+        let lured = self
+            .positional_lure()
+            .filter(|&(n, _)| !self.extra_guardian_slot(n)
+                && !self.magic.enemy_waits(n, self.tick) && self.wave_g_lure_step(n))
+            .map(|(n, _)| n);
         for n in 0..self.enemies.len() {
-            if !self.extra_guardian_slot(n)
+            if Some(n) != lured
+                && !self.extra_guardian_slot(n)
                 && self.enemies[n].kind >= 5
                 && self.enemies[n].hp > 0
                 && !self.magic.enemy_waits(n, self.tick)
@@ -2142,7 +2178,7 @@ impl Run {
         let mut hurt = false;
         let custom = self.extra_guardian_slot(0);
         for (n, e) in self.enemies.iter_mut().enumerate() {
-            if n == 0 && custom || e.hp <= 0 || e.kind >= 5 || self.magic.enemy_waits(n, self.tick)
+            if Some(n) == lured || n == 0 && custom || e.hp <= 0 || e.kind >= 5 || self.magic.enemy_waits(n, self.tick)
             {
                 continue;
             }
@@ -2391,7 +2427,11 @@ impl Run {
                 self.area(p.x, p.y, 18., 2, None);
                 continue;
             }
-            if self.wave_f_plant(&p) || self.wave_c_plant(&p) || self.wave_b_plant(&p) {
+            if self.wave_g_plant(&p)
+                || self.wave_f_plant(&p)
+                || self.wave_c_plant(&p)
+                || self.wave_b_plant(&p)
+            {
                 continue;
             }
             if self.expedition_projectile(&mut p) {
@@ -2422,6 +2462,10 @@ impl Run {
                             self.effect(p.x, p.y, 5., 9, 0);
                             kept.push(p);
                         }
+                        continue;
+                    }
+                    if self.wave_g_notch(&mut p, cx, cy, corner) {
+                        kept.push(p);
                         continue;
                     }
                     if self.wave_b_cover(&p) {
@@ -2492,7 +2536,10 @@ impl Run {
                     }
                     ranged_wave_d::PropHit::None => {}
                 }
-                if self.wave_f_insulate(&p, (px, py))
+                if self.wave_g_curtain(&p, (px, py))
+                    || self.wave_g_guard(&p, (px, py))
+                    || self.wave_g_prop(&p, (px, py))
+                    || self.wave_f_insulate(&p, (px, py))
                     || self.wave_d_warning(&p, (px, py))
                     || self.wave_e_prop(&p, (px, py))
                     || self.hit_prop(&p, px, py)
@@ -2525,7 +2572,10 @@ impl Run {
                         kept.push(p);
                         continue;
                     }
-                    if self.wave_f_body_hit(&p, n) || self.wave_d_body_hit(&p, n) {
+                    if self.wave_g_body(&p, n)
+                        || self.wave_f_body_hit(&p, n)
+                        || self.wave_d_body_hit(&p, n)
+                    {
                         continue;
                     }
                     let before = self.enemies[n].hp;
@@ -2562,7 +2612,11 @@ impl Run {
         let previous_mark = self.enemies[n].marked;
         let marked = previous_mark > 0;
         let before = self.enemies[n].hp;
-        self.damage(n, p.damage);
+        if !self.guardian_program_immune(n) && self.wave_g_breach(p, n) {
+            self.damage_commit(n, p.damage.saturating_add(i16::from(self.magic.exposed(n))));
+        } else {
+            self.damage(n, p.damage);
+        }
         let landed = self.enemies[n].hp < before;
         if !p.subshot && landed {
             if marked && p.pierce > 0 {
