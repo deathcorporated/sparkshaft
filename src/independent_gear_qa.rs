@@ -183,13 +183,17 @@ fn bronze_ready_taken_and_in_bag_are_typed_and_survive_save_without_duplication(
         .unwrap();
     let mut a = setup(p);
     camp(&mut a, 17);
-    assert_eq!(play(&a).run.field_crate_offer(), FieldCrate::Ready(2));
+    // New routes may promote a physical chest to an authored reward; the
+    // migrated Drill frame must still carry the actual offered model.
+    let reward = sparkshaft::delve::ranged_wave_c::crate_reward(18).unwrap_or(2);
+    assert_eq!(play(&a).run.field_crate_offer(), FieldCrate::Ready(reward));
     tap(&mut a, KeyF);
     assert!(!play(&a).run.field_crate_taken);
     tap(&mut a, KeyU);
     assert_eq!(play(&a).run.field_crate_offer(), FieldCrate::Taken);
     assert_eq!(play(&a).run.fusion.slots[1].unwrap().weapon, Weapon::Drill);
     let r = &play(&a).run;
+    assert_eq!(r.equipped_models(1).unwrap()[Weapon::Drill.index()], reward);
     let v9 = checkpoint(r);
     let resumed = decode_checkpoint(&v9).unwrap();
     assert_eq!(complete_weapon_state(r), complete_weapon_state(&resumed));
