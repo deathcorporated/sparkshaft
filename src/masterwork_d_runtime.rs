@@ -1,250 +1,35 @@
 // SPDX-License-Identifier: GPL-3.0-only
-use super::{Debit, Run};
+use super::{
+    Run,
+    shelf_kernel::{Catalog, Shelf as Kernel},
+};
 use sparkshaft::delve::masterwork_d::{Cue, Id};
-use std::path::{Path, PathBuf};
 pub(super) const FILE: &str = "master-wave-d-v1.txt";
-const CREDIT: u16 = 30;
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct Ledger {
-    proof: u8,
-    schematic: u8,
-    built: u8,
-    selected: Option<Id>,
-    debts: [Option<Debit>; 4],
-}
-impl Ledger {
-    fn purse(&self) -> u16 {
-        self.proof.count_ones() as u16 * CREDIT
-            - Id::ALL
-                .into_iter()
-                .filter(|id| self.schematic & id.bit() != 0)
-                .map(|id| id.spec().price)
-                .sum::<u16>()
+pub(super) type Shelf = Kernel<Id>;
+impl Catalog for Id {
+    const ALL: [Self; 4] = Self::ALL;
+    const FILE: &'static str = FILE;
+    const HEADER: &'static str = "sparkshaft-master-wave-d-v1";
+    const CREDIT: u16 = 30;
+    const DISABLED: &'static str = "ЖУРНАЛ D НЕ ЧИТАЕТСЯ";
+    fn code(self) -> u8 {
+        self as u8
     }
-    fn encode(&self) -> String {
-        let mut out = format!(
-            "sparkshaft-master-wave-d-v1\n{} {} {} {}\n",
-            self.proof,
-            self.schematic,
-            self.built,
-            self.selected.map_or(255, |id| id as u8)
-        );
-        for d in self.debts {
-            if let Some(d) = d {
-                out.push_str(&format!("{},{},{}\n", d.seed, d.depth, d.used));
-            } else {
-                out.push_str("-\n");
-            }
-        }
-        out
+    fn from_code(n: u8) -> Option<Self> {
+        Self::from_code(n)
     }
-    fn decode(raw: &str) -> Option<Self> {
-        let mut lines = raw.lines();
-        if lines.next()? != "sparkshaft-master-wave-d-v1" {
-            return None;
-        }
-        let [proof, schematic, built, slot]: [u8; 4] = lines
-            .next()?
-            .split_ascii_whitespace()
-            .map(str::parse)
-            .collect::<Result<Vec<_>, _>>()
-            .ok()?
-            .try_into()
-            .ok()?;
-        let selected = if slot == 255 {
-            None
-        } else {
-            Some(Id::from_code(slot)?)
-        };
-        if proof > 15
-            || schematic & !proof != 0
-            || built & !schematic != 0
-            || selected.is_some_and(|id| built & id.bit() == 0)
-        {
-            return None;
-        }
-        let mut s = Self {
-            proof,
-            schematic,
-            built,
-            selected,
-            debts: [None; 4],
-        };
-        for id in Id::ALL {
-            let row = lines.next()?;
-            if row == "-" {
-                if built & id.bit() != 0 {
-                    return None;
-                }
-            } else {
-                if built & id.bit() == 0 {
-                    return None;
-                }
-                let [seed, depth, used]: [&str; 3] =
-                    row.split(',').collect::<Vec<_>>().try_into().ok()?;
-                let d = Debit {
-                    seed: seed.parse().ok()?,
-                    depth: depth.parse().ok()?,
-                    used: used.parse().ok()?,
-                };
-                if d.seed == 0
-                    || d.depth < id.spec().depth
-                    || d.depth > sparkshaft::delve_layout::ROOM_COUNT
-                    || !(1..=3).contains(&d.used)
-                {
-                    return None;
-                }
-                s.debts[id as usize] = Some(d);
-            }
-        }
-        (lines.next().is_none() && s.encode() == raw).then_some(s)
+    fn price(self) -> u16 {
+        self.spec().price
     }
-}
-#[derive(Default)]
-pub(super) struct Shelf {
-    pub(super) path: Option<PathBuf>,
-    blocked: bool,
-    ledger: Ledger,
-}
-impl Shelf {
-    pub(super) fn load(anchor: Option<&Path>) -> Self {
-        let path = anchor.map(|p| p.with_file_name(FILE));
-        let ledger = match path.as_ref().map(std::fs::read_to_string).transpose() {
-            Ok(Some(raw)) => Ledger::decode(&raw),
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => None,
-            _ => Some(Ledger::default()),
-        };
-        Self {
-            path,
-            blocked: ledger.is_none(),
-            ledger: ledger.unwrap_or_default(),
-        }
+    fn depth(self) -> usize {
+        self.spec().depth
     }
-    fn commit(&mut self, next: Ledger) -> Result<(), &'static str> {
-        if self.blocked {
-            return Err("ЖУРНАЛ D НЕ ЧИТАЕТСЯ");
-        }
-        if self
-            .path
-            .as_ref()
-            .is_some_and(|p| crate::save_to(p, &next.encode()).is_err())
-        {
-            return Err("ЗАПИСЬ НЕ УДАЛАСЬ / НИЧЕГО НЕ СПИСАНО");
-        }
-        self.ledger = next;
-        Ok(())
-    }
-    pub(super) fn observe(&mut self, proof: u8) -> Result<(), &'static str> {
-        if self.blocked {
-            return Err("ЖУРНАЛ D НЕ ЧИТАЕТСЯ");
-        }
-        if proof & !self.ledger.proof == 0 {
-            return Ok(());
-        }
-        let mut next = self.ledger.clone();
-        next.proof |= proof & 15;
-        self.commit(next)
-    }
-    pub(super) fn purse(&self) -> u16 {
-        self.ledger.purse()
-    }
-    pub(super) fn equipped(&self) -> bool {
-        !self.blocked && self.ledger.selected.is_some()
-    }
-    pub(super) fn status(&self, id: Id) -> &'static str {
-        let bit = id.bit();
-        if self.ledger.selected == Some(id) {
-            "В КОМПЛЕКТЕ"
-        } else if self.ledger.built & bit != 0 {
-            "СОБРАНО"
-        } else if self.ledger.schematic & bit != 0 {
-            "ЧЕРТЁЖ"
-        } else if self.ledger.proof & bit != 0 {
-            "К ПОКУПКЕ"
-        } else {
-            "НЕТ ПЕЧАТИ"
-        }
-    }
-    pub(super) fn apply(&self, r: &mut Run) {
-        if !r.is_campaign() || self.blocked {
-            r.equip_workshop_d(None);
-            return;
-        }
-        for d in self
-            .ledger
-            .debts
-            .iter()
-            .flatten()
-            .filter(|d| d.seed == r.run_seed)
-        {
-            r.fusion.restore_wave_a_debit(d.depth, d.used);
-        }
-        r.equip_workshop_d(self.ledger.selected);
-        if self.ledger.selected.is_some() {
+    fn equipment(r: &mut Run, id: Option<Self>) {
+        r.equip_workshop_d(id);
+        if id.is_some() {
             r.equip_workshop_c(None);
-            // Deactivate B without editing its independent equipped preference.
             r.equip_wave_b(None, &Default::default());
         }
-    }
-    pub(super) fn transact(
-        &mut self,
-        r: &mut Run,
-        id: Id,
-        town: bool,
-    ) -> Result<(&'static str, bool), &'static str> {
-        if self.blocked {
-            return Err("ЖУРНАЛ D НЕ ЧИТАЕТСЯ");
-        }
-        let mut next = self.ledger.clone();
-        let bit = id.bit();
-        let spec = id.spec();
-        if town {
-            let msg = if next.built & bit != 0 {
-                next.selected = (next.selected != Some(id)).then_some(id);
-                "КОМПЛЕКТ ОБНОВЛЁН"
-            } else if next.schematic & bit != 0 {
-                return Err("ЧЕРТЁЖ ЖДЁТ ЗАРЯД ВЕРСТАКА");
-            } else if next.proof & bit == 0 {
-                return Err("НУЖНА ИМЕННАЯ КВИТАНЦИЯ СТРАЖА");
-            } else if next.purse() < spec.price {
-                return Err("НЕ ХВАТАЕТ МАРОК");
-            } else {
-                next.schematic |= bit;
-                "ЧЕРТЁЖ КУПЛЕН"
-            };
-            self.commit(next)?;
-            return Ok((msg, false));
-        }
-        if next.schematic & bit == 0 {
-            return Err("НЕТ ЧЕРТЕЖА");
-        }
-        if next.built & bit != 0 {
-            return Err("УЖЕ СОБРАНО");
-        }
-        if r.earned_depth() < spec.depth {
-            return Err("ВЕРСТАК СЛИШКОМ ВЫСОКО");
-        }
-        if !super::bench(r) {
-            return Err("НУЖЕН СВОБОДНЫЙ ВЕРСТАК");
-        }
-        let mut fusion = r.fusion.clone();
-        let paid =
-            sparkshaft::delve::masterwork_c::fabricate(&mut fusion).map_err(|_| "ЗАРЯДОВ НЕТ")?;
-        next.built |= bit;
-        next.selected = Some(id);
-        next.debts[id as usize] = Some(Debit {
-            seed: r.run_seed,
-            depth: r.earned_depth(),
-            used: 3 - paid.remaining,
-        });
-        self.commit(next)?;
-        r.fusion = fusion;
-        r.craft_count = r.craft_count.saturating_add(1);
-        self.apply(r);
-        if paid.blue_burst {
-            r.bench_burst = 60;
-        }
-        Ok(("СОБРАНО / ОДИН ЗАРЯД ВЕРСТАКА", paid.blue_burst))
     }
 }
 

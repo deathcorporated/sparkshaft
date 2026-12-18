@@ -12,7 +12,12 @@ const CREDIT: u16 = 20;
 mod sheet_b;
 #[path = "masterwork_d_runtime.rs"]
 mod sheet_d;
+#[path = "masterwork_e_runtime.rs"]
+mod sheet_e;
+#[path = "masterwork_shelf.rs"]
+mod shelf_kernel;
 use sparkshaft::delve::masterwork_d::Id as IdD;
+use sparkshaft::delve::masterwork_e::Id as IdE;
 use sparkshaft::delve::supercraft_wave_b::Id as IdB;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -139,16 +144,18 @@ enum Sheet {
     C,
     B,
     D,
+    E,
 }
 impl Sheet {
     fn step(self, delta: i32) -> Self {
-        [Self::C, Self::B, Self::D][(self as i32 + delta).rem_euclid(3) as usize]
+        [Self::C, Self::B, Self::D, Self::E][(self as i32 + delta).rem_euclid(4) as usize]
     }
     fn title(self) -> &'static str {
         match self {
-            Self::C => "СХЕМЫ МАСТЕРСКОЙ B [C] D",
-            Self::B => "СХЕМЫ МАСТЕРСКОЙ [B] C D",
-            Self::D => "СХЕМЫ МАСТЕРСКОЙ B C [D]",
+            Self::C => "СХЕМЫ  [C] B D E",
+            Self::B => "СХЕМЫ  C [B] D E",
+            Self::D => "СХЕМЫ  C B [D] E",
+            Self::E => "СХЕМЫ  C B D [E]",
         }
     }
 }
@@ -160,6 +167,7 @@ pub(super) struct Session {
     blocked: bool,
     sheet_b: sheet_b::Shelf,
     sheet_d: sheet_d::Shelf,
+    sheet_e: sheet_e::Shelf,
     sheet: Sheet,
     page: Option<Page>,
     cursor: usize,
@@ -182,6 +190,7 @@ impl Session {
             ledger: data.unwrap_or_default(),
             sheet_b: sheet_b::Shelf::load(anchor),
             sheet_d: sheet_d::Shelf::load(anchor),
+            sheet_e: sheet_e::Shelf::load(anchor),
             ..Self::default()
         }
     }
@@ -213,6 +222,7 @@ impl Session {
         if !r.is_campaign() || self.blocked {
             self.sheet_b.apply(r);
             self.sheet_d.apply(r);
+            self.sheet_e.apply(r);
             return;
         }
         for d in self
@@ -227,6 +237,7 @@ impl Session {
         r.equip_workshop_c(self.ledger.selected);
         self.sheet_b.apply(r);
         self.sheet_d.apply(r);
+        self.sheet_e.apply(r);
     }
 
     pub fn close(&mut self) {
@@ -250,25 +261,44 @@ impl Session {
         });
     }
     fn action(&mut self, r: &mut Run) {
-        if self.sheet == Sheet::D {
+        if self.sheet == Sheet::E {
             let result =
-                self.sheet_d
-                    .transact(r, IdD::ALL[self.cursor], self.page == Some(Page::Town));
+                self.sheet_e
+                    .transact(r, IdE::ALL[self.cursor], self.page == Some(Page::Town));
             self.finish_action(result);
+            return;
+        }
+        if self.sheet == Sheet::D {
+            let id = IdD::ALL[self.cursor];
+            if self.page == Some(Page::Town)
+                && self.sheet_e.equipped()
+                && matches!(self.sheet_d.status(id), "СОБРАНО" | "В КОМПЛЕКТЕ")
+            {
+                self.notice = Some("СНАЧАЛА СНИМИ КОМПЛЕКТ E");
+                return;
+            }
+            let result = self.sheet_d.transact(r, id, self.page == Some(Page::Town));
+            self.finish_action(result);
+            self.sheet_e.apply(r);
             return;
         }
         if self.sheet == Sheet::B {
             let id = IdB::ALL[self.cursor];
             if self.page == Some(Page::Town)
-                && self.sheet_d.equipped()
+                && (self.sheet_d.equipped() || self.sheet_e.equipped())
                 && matches!(self.sheet_b.status(id), "СОБРАНО" | "В КОМПЛЕКТЕ")
             {
-                self.notice = Some("СНАЧАЛА СНИМИ КОМПЛЕКТ D");
+                self.notice = Some(if self.sheet_e.equipped() {
+                    "СНАЧАЛА СНИМИ КОМПЛЕКТ E"
+                } else {
+                    "СНАЧАЛА СНИМИ КОМПЛЕКТ D"
+                });
                 return;
             }
             let attempt = self.sheet_b.transact(r, id, self.page == Some(Page::Town));
             self.finish_action(attempt);
             self.sheet_d.apply(r);
+            self.sheet_e.apply(r);
             return;
         }
         let id = Id::ALL[self.cursor];
@@ -280,6 +310,10 @@ impl Session {
         }
         if self.page == Some(Page::Town) {
             if next.made & bit != 0 {
+                if self.sheet_e.equipped() {
+                    self.notice = Some("СНАЧАЛА СНИМИ КОМПЛЕКТ E");
+                    return;
+                }
                 if self.sheet_d.equipped() {
                     self.notice = Some("СНАЧАЛА СНИМИ КОМПЛЕКТ D");
                     return;
@@ -477,6 +511,15 @@ pub(super) fn route(p: &mut ArenaPlay, keys: &ButtonInput<KeyCode>, enter: bool)
     {
         s.notice = Some(e);
     }
+    let e = IdE::ALL
+        .into_iter()
+        .filter(|id| p.guardian_desk.proof(id.spec().proof))
+        .fold(0, |bits, id| bits | id.bit());
+    if let Err(msg) = s.sheet_e.observe(e)
+        && s.sheet == Sheet::E
+    {
+        s.notice = Some(msg);
+    }
     p.lag = 0.;
     p.pulse = Input::default();
     p.home_pulse = TownKeys::default();
@@ -505,41 +548,55 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
             Sheet::C => s.ledger.purse(),
             Sheet::B => s.sheet_b.purse(),
             Sheet::D => s.sheet_d.purse(),
+            Sheet::E => s.sheet_e.purse(),
         };
         text(out, &format!("МАРКИ {marks}"), 263, 52, TEAL);
-        if s.sheet == Sheet::D {
-            for (i, id) in IdD::ALL.into_iter().enumerate() {
-                let y = 66 + i as i32 * 17;
+        if matches!(s.sheet, Sheet::D | Sheet::E) {
+            let mut rows = [("", "", 0); 4];
+            let mut spec = ("", 0, 0);
+            if s.sheet == Sheet::D {
+                for (n, id) in IdD::ALL.into_iter().enumerate() {
+                    rows[n] = (id.spec().name, s.sheet_d.status(id), id.spec().price);
+                }
+                let d = IdD::ALL[s.cursor].spec();
+                spec = (d.desc, d.depth, d.proof);
+            } else {
+                for (n, id) in IdE::ALL.into_iter().enumerate() {
+                    rows[n] = (id.spec().name, s.sheet_e.status(id), id.spec().price);
+                }
+                let e = IdE::ALL[s.cursor].spec();
+                spec = (e.desc, e.depth, e.proof);
+            }
+            for (n, (name, status, price)) in rows.into_iter().enumerate() {
+                let y = 66 + n as i32 * 17;
                 r(
                     out,
                     35,
                     y,
                     312,
                     15,
-                    if s.cursor == i { 0x4c4946 } else { 0x303743 },
+                    if n == s.cursor { 0x4c4946 } else { 0x303743 },
                 );
-                sheet_d::sigil(out, id, 40, y + 2);
+                if s.sheet == Sheet::D {
+                    sheet_d::sigil(out, IdD::ALL[n], 40, y + 2);
+                } else {
+                    sheet_e::sigil(out, IdE::ALL[n], 40, y + 2);
+                }
                 text(
                     out,
-                    id.spec().name,
+                    name,
                     56,
                     y + 4,
-                    if s.cursor == i { PAPER } else { BRASS },
+                    if n == s.cursor { PAPER } else { BRASS },
                 );
-                text(out, s.sheet_d.status(id), 223, y + 4, TEAL);
-                text(out, &format!("{:02}", id.spec().price), 325, y + 4, BRASS);
+                text(out, status, 223, y + 4, TEAL);
+                text(out, &format!("{price:02}"), 325, y + 4, BRASS);
             }
-            let spec = IdD::ALL[s.cursor].spec();
-            let guard = sparkshaft::delve::guardian_programs::program(u16::from(spec.proof))
+            let (desc, depth, proof) = spec;
+            let guard = sparkshaft::delve::guardian_programs::program(u16::from(proof))
                 .map_or("СТРАЖ АРХИВА", |g| g.title);
-            text(
-                out,
-                &format!("{guard} / РУБЕЖ {}", spec.depth),
-                37,
-                136,
-                TEAL,
-            );
-            text(out, spec.desc, 37, 152, PAPER);
+            text(out, &format!("{guard} / РУБЕЖ {depth}"), 37, 136, TEAL);
+            text(out, desc, 37, 152, PAPER);
             text(
                 out,
                 s.notice.unwrap_or(if page == Page::Town {
@@ -673,7 +730,7 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
     } else if town(p) || bench(&p.run) && !p.home {
         text(
             out,
-            &format!("{}: МАСТЕРСКАЯ B/C/D", name(key(&p.controls))),
+            &format!("{}: МАСТЕРСКАЯ B/C/D/E", name(key(&p.controls))),
             241,
             41,
             PAPER,
@@ -714,6 +771,11 @@ fn sigil(out: &mut [u8], id: Id, x: i32, y: i32) {
 
 pub(super) fn combat(out: &mut [u8], p: &ArenaPlay) {
     if p.home || p.run.mode != Mode::Fight || p.story_battle.is_some() || p.master_c.open() {
+        return;
+    }
+    if p.run.workshop_e.selected().is_some() {
+        let bind = crate::controls::key_label(p.controls.binding(Bind::Interact).primary);
+        sheet_e::combat(out, &p.run, bind);
         return;
     }
     if p.run.workshop_d.selected().is_some() {
