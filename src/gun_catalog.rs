@@ -163,6 +163,8 @@ pub enum Motion {
     ConduitFlare, ConduitIce, ConduitLatched, ConduitCounter, ConduitCrook, ConduitReleased,
     ConNextWard, ConNextScreen, ConNextBlink, ConNextPush, ConNextPull, ConNextMend,
     ConNextHaste, ConNextDrain, ConNextEcho, ConNextReleased,
+    TechRackDecoy, TechRackCover, TechRackBackflow, TechRackBrake, TechRackClamp,
+    TechRackMine, TechRackFront, TechRackMech, TechRackSpent,
     CurtainSalvage,
     TetherAnchor,
     Listen,
@@ -302,7 +304,7 @@ pub fn encode_slot(id: Option<GunId>) -> String {
     id.map_or_else(|| "-".into(), |id| id.to_string())
 }
 
-pub const GUNS: [GunSpec; 142 + crate::ranged_aux_catalog::COUNT + crate::ranged_spell_conduit::COUNT + crate::ranged_signal_catalog::COUNT + crate::delve::ranged_stormwork::COUNT + crate::ranged_conduit_next::COUNT] = [
+pub const GUNS: [GunSpec; 142 + crate::ranged_aux_catalog::COUNT + crate::ranged_spell_conduit::COUNT + crate::ranged_signal_catalog::COUNT + crate::delve::ranged_stormwork::COUNT + crate::ranged_conduit_next::COUNT + crate::ranged_tech_rack::COUNT] = [
     gun!("ИМПУЛЬС","Быстрый прямой одиночный выстрел.",0,0,13;
         ray(0.,0,Normal,1.0)),
     gun!("ВЕЕР","Прямой заряд и два боковых луча.",0,1,18;
@@ -667,6 +669,14 @@ pub const GUNS: [GunSpec; 142 + crate::ranged_aux_catalog::COUNT + crate::ranged
     crate::ranged_aux_catalog::AUX[29],
     crate::ranged_aux_catalog::AUX[30],
     crate::ranged_aux_catalog::AUX[31],
+    crate::ranged_tech_rack::CATALOG[0],
+    crate::ranged_tech_rack::CATALOG[1],
+    crate::ranged_tech_rack::CATALOG[2],
+    crate::ranged_tech_rack::CATALOG[3],
+    crate::ranged_tech_rack::CATALOG[4],
+    crate::ranged_tech_rack::CATALOG[5],
+    crate::ranged_tech_rack::CATALOG[6],
+    crate::ranged_tech_rack::CATALOG[7],
 ];
 pub const SIGNAL_FIRST: usize = crate::ranged_signal_catalog::first(&GUNS);
 
@@ -723,6 +733,7 @@ mod tests {
                 && i != SIGNAL_FIRST
                 && i != crate::delve::ranged_stormwork::FIRST
                 && i != crate::ranged_conduit_next::FIRST
+                && i != crate::ranged_tech_rack::FIRST
                 && i != crate::ranged_aux_catalog::FIRST_FOURTH
             {
                 assert!(spec.unlock > GUNS[i - 1].unlock);

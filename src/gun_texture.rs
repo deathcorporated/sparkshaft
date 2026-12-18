@@ -409,6 +409,8 @@ mod ranged_spell_conduit_art;
 mod ranged_signal_art;
 #[path = "ranged_conduit_next_art.rs"]
 mod ranged_conduit_next_art;
+#[path = "ranged_tech_rack_art.rs"]
+mod ranged_tech_rack_art;
 fn legacy_stamp(mut s: &mut Stamp, id: usize, tick: u32) {
     let Spec(form,base,hi,glow)=sparkshaft::delve::ranged_stormwork::index(id)
         .map(stormwork_art::spec).unwrap_or(SPECS[id.min(SPECS.len()-1)]);
@@ -1591,6 +1593,8 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
             .is_some_and(|i| ranged_signal_art::stamp(&mut s,i))
         && !sparkshaft::ranged_conduit_next::relative(id)
             .is_some_and(|i| ranged_conduit_next_art::stamp(&mut s, i))
+        && !sparkshaft::ranged_tech_rack::relative(id)
+            .is_some_and(|i| ranged_tech_rack_art::stamp(&mut s, i))
     {
         legacy_stamp(&mut s, id, tick);
     }

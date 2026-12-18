@@ -181,11 +181,13 @@ impl Run {
                         p.vx *= 0.40;
                         p.vy *= 0.40;
                         p.speed *= 0.40;
+                        p.tech_brake_slowed=true;
                     }
                 }
                 (here.0, here.1, 85., 24, 0)
             }
             Tool::Clamp => {
+                let tech_before = self.tech_clamp_before();
                 for e in &mut self.enemies {
                     if e.hp <= 0
                         || guardian(e.kind)
@@ -211,11 +213,13 @@ impl Run {
                         );
                     }
                 }
+                self.tech_clamp_actual(&tech_before);
                 (focus.0, focus.1, 55., 24, 0)
             }
             Tool::Mine => (focus.0, focus.1, 24., 240, 1),
             Tool::Front => {
                 let aim = self.aim;
+                let mut relayed = false;
                 for i in 0..self.enemies.len() {
                     let e = &self.enemies[i];
                     let dx = e.x - here.0;
@@ -226,7 +230,9 @@ impl Run {
                         && (u.0 * aim.0 + u.1 * aim.1 >= 0.74 || dist2(dx, dy) < 36.)
                         && line_clear(&self.layout.cover, here, (e.x, e.y))
                     {
+                        let hp_before = e.hp;
                         self.damage(i, 4);
+                        if !relayed { relayed = self.tech_front_after_hit(i,hp_before); }
                     }
                 }
                 (focus.0, focus.1, 38., 20, 0)
@@ -297,7 +303,14 @@ impl Run {
         let Some(mut f) = self.expedition_tools.active else {
             return false;
         };
-        if !p.hostile || f.charges == 0 {
+        if !p.hostile {
+            if self.tech_projectile_field(p,&mut f) {
+                self.expedition_tools.active=Some(f);
+                return true;
+            }
+            return false;
+        }
+        if f.charges == 0 {
             return false;
         }
         if !matches!(f.tool, Tool::Cover | Tool::Backflow | Tool::Decoy) {

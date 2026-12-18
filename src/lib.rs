@@ -20,6 +20,7 @@ pub mod gun_catalog;
 pub mod ranged_aux_catalog;
 pub mod ranged_spell_conduit;
 pub mod ranged_conduit_next;
+pub mod ranged_tech_rack;
 
 pub mod supercraft;
 

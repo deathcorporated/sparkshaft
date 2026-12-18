@@ -327,6 +327,7 @@ mod tests {
             heading: (1., 0.),
             pair: None,
             wave_b_slot: None,
+            tech_brake_slowed: false,
             master_e: Default::default(),
             storm: Default::default(),
             donor_impression: None,

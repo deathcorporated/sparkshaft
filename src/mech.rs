@@ -164,6 +164,7 @@ impl Run {
         self.stamina -= 32.;
         self.stamina_delay = self.stamina_delay.max(38);
         self.area(origin.0, origin.1, 43., 2, None);
+        self.tech_mech_wave_paid();
         let before = self.shots.len();
         self.shots.retain(|s| {
             !s.hostile

@@ -83,6 +83,8 @@ mod ranged_aux_runtime;
 mod delve_conduit;
 #[path = "delve_conduit_next.rs"]
 mod delve_conduit_next;
+#[path = "delve_tech_rack.rs"]
+mod delve_tech_rack;
 #[path = "ranged_wave_g.rs"]
 pub mod ranged_wave_g;
 #[path = "ranged_wave_h.rs"]
@@ -198,6 +200,7 @@ fn physical_ballistics(m: Motion) -> bool {
         || crate::ranged_spell_conduit::motion(m)
         || ranged_signal::controlled(m)
         || crate::ranged_conduit_next::physical(m)
+        || crate::ranged_tech_rack::native_motion(m)
 }
 
 impl Enemy {
@@ -230,6 +233,7 @@ pub struct Shot {
     heading: (f32, f32),
     pair: Option<weapon_profiles::Stamp>,
     wave_b_slot: Option<(u8, u16)>,
+    tech_brake_slowed: bool,
     master_e: masterwork_e::ShotState,
     storm: ranged_stormwork::RayState,
     donor_impression: Option<(usize, GunId)>,
@@ -2502,6 +2506,7 @@ impl Run {
             heading: (dx, dy),
             pair,
             wave_b_slot: None,
+            tech_brake_slowed: false,
             master_e: Default::default(),
             storm: Default::default(),
             donor_impression: None,
@@ -2759,6 +2764,7 @@ impl Run {
                 heading: (ax, ay),
                 pair: None,
                 wave_b_slot: None,
+                tech_brake_slowed: false,
                 master_e: Default::default(),
                 storm: Default::default(),
                 donor_impression: None,
@@ -2864,6 +2870,8 @@ impl Run {
         self.aux_next_cross(&mut existing);
         self.aux_gear_cross(&mut existing);
         self.aux_iv_sample(&existing);
+        self.tech_slowed_collisions(&mut existing);
+        let mut tech_receipt = 0.;
         let mut kept = Vec::with_capacity(existing.len());
         for mut p in existing.drain(..) {
             if p.age == 0 {
@@ -2920,7 +2928,11 @@ impl Run {
             {
                 continue;
             }
+            let before_receipt = self.stamina;
             if self.expedition_projectile(&mut p) {
+                if p.hostile && self.equipped_expedition_tool() == Some(expedition_tools::Tool::Backflow) {
+                    tech_receipt += (self.stamina-before_receipt).max(0.);
+                }
                 continue;
             }
             self.workshop_c_projectile(&mut p);
@@ -3194,6 +3206,7 @@ impl Run {
         // Keep generated fragments but never process them in the same tick.
         kept.append(&mut self.shots);
         kept.truncate(self.wave_e_shot_limit());
+        self.tech_backflow_relay(&mut kept, tech_receipt);
         self.shots = kept;
     }
 

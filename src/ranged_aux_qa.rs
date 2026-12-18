@@ -28,10 +28,11 @@ fn key(app: &mut App, k: KeyCode) {
 #[test]
 fn independent_ranges_real_crafts_and_blue_cache_rewards_use_stable_relative_ids() {
     use KeyCode::*;
-    use sparkshaft::{ranged_spell_conduit as conduit,ranged_conduit_next as next};
+    use sparkshaft::{ranged_spell_conduit as conduit,ranged_conduit_next as next,ranged_tech_rack as tech};
     for id in (0..COUNT).map(|offset| aux_id(offset).unwrap())
         .chain(conduit::FIRST..conduit::FIRST + conduit::COUNT)
-        .chain(next::FIRST..next::FIRST + next::COUNT) {
+        .chain(next::FIRST..next::FIRST + next::COUNT)
+        .chain(tech::FIRST..tech::FIRST + tech::COUNT) {
         let mut a = app();
         {
             let mut p = a.world_mut().resource_mut::<ArenaPlay>();
@@ -131,4 +132,56 @@ fn independent_ranges_real_crafts_and_blue_cache_rewards_use_stable_relative_ids
             std::fs::write(path.join("ranged-aux-armory.rgba"), atlas).unwrap();
         }
     }
+}
+
+#[test]
+fn tech_rack_uses_real_remappable_gadget_and_dodge_inputs() {
+    use KeyCode::*;
+    use sparkshaft::{expedition_tools::Tool,ranged_tech_rack as tech};
+    let mut a=app();
+    {
+        let mut p=a.world_mut().resource_mut::<ArenaPlay>();
+        p.home=false;
+        p.options.auto_aim=false;
+        p.run.resume_seeded(1,0,1,116);
+        for (i,e) in p.run.enemies.iter_mut().enumerate(){
+            (e.x,e.y)=(319.+i as f32,183.);
+            e.recovery=400;
+            e.windup=0;
+        }
+        p.run.layout.cover.clear();
+        p.run.props.clear();
+        p.run.equip_expedition_tool(Some(Tool::Decoy));
+        p.run.gun_ids[0]=tech::FIRST as u16;
+        (p.run.px,p.run.py)=(180.,125.);
+        p.controls.set(crate::controls::Action::Tool,Some(KeyU),None).unwrap();
+    }
+    key(&mut a,ArrowRight);
+    key(&mut a,KeyG);
+    assert!(game(&a).run.expedition_field().is_none());
+    key(&mut a,KeyU);
+    let before=game(&a).run.expedition_field().unwrap();
+    key(&mut a,KeyJ);
+    for _ in 0..16 {key(&mut a,ArrowRight);}
+    assert!(game(&a).run.expedition_field().unwrap().x>before.x+10.);
+
+    let mut b=app();
+    {
+        let mut p=b.world_mut().resource_mut::<ArenaPlay>();
+        p.home=false;
+        p.options.auto_aim=false;
+        p.run.resume_seeded(1,0,1,116);
+        for (i,e) in p.run.enemies.iter_mut().enumerate(){
+            (e.x,e.y)=(319.+i as f32,183.);
+            e.recovery=400;
+            e.windup=0;
+        }
+        p.run.layout.cover.clear();p.run.props.clear();
+        p.run.gun_ids[0]=(tech::FIRST+7) as u16;
+        (p.run.px,p.run.py)=(180.,125.);
+        assert!(p.run.restore_mech_checkpoint("m,3"));
+    }
+    key(&mut b,ArrowRight);key(&mut b,KeyJ);key(&mut b,Space);
+    assert_eq!(game(&b).run.mech_checkpoint(),"m,2");
+    assert!(game(&b).run.mech_wave_cd>0);
 }
