@@ -28,11 +28,12 @@ fn key(app: &mut App, k: KeyCode) {
 #[test]
 fn independent_ranges_real_crafts_and_blue_cache_rewards_use_stable_relative_ids() {
     use KeyCode::*;
-    use sparkshaft::{ranged_spell_conduit as conduit,ranged_conduit_next as next,ranged_tech_rack as tech};
+    use sparkshaft::{ranged_spell_conduit as conduit,ranged_conduit_next as next,ranged_tech_rack as tech,ranged_guardrails as guard};
     for id in (0..COUNT).map(|offset| aux_id(offset).unwrap())
         .chain(conduit::FIRST..conduit::FIRST + conduit::COUNT)
         .chain(next::FIRST..next::FIRST + next::COUNT)
-        .chain(tech::FIRST..tech::FIRST + tech::COUNT) {
+        .chain(tech::FIRST..tech::FIRST + tech::COUNT)
+        .chain(guard::FIRST..guard::FIRST + guard::COUNT) {
         let mut a = app();
         {
             let mut p = a.world_mut().resource_mut::<ArenaPlay>();
@@ -184,4 +185,47 @@ fn tech_rack_uses_real_remappable_gadget_and_dodge_inputs() {
     key(&mut b,ArrowRight);key(&mut b,KeyJ);key(&mut b,Space);
     assert_eq!(game(&b).run.mech_checkpoint(),"m,2");
     assert!(game(&b).run.mech_wave_cd>0);
+}
+
+#[test]
+fn trigger_buffer_accepts_real_keys_but_inventory_revokes_ownership() {
+    use KeyCode::*;
+    use sparkshaft::ranged_guardrails::FIRST as BUFFER;
+    fn primed() -> App {
+        let mut a=app();
+        {
+            let mut p=a.world_mut().resource_mut::<ArenaPlay>();
+            p.home=false;
+            p.options.auto_aim=false;
+            p.run.resume_seeded(1,0,1,116);
+            p.run.layout.cover.clear();
+            p.run.props.clear();
+            for (i,e) in p.run.enemies.iter_mut().enumerate(){
+                (e.x,e.y)=(325.+i as f32,189.);
+                e.recovery=400;e.windup=0;
+            }
+            (p.run.px,p.run.py)=(165.,125.);
+            p.run.gun_ids[0]=BUFFER as u16;
+            p.controls.set(crate::controls::Action::Fire,Some(KeyU),None).unwrap();
+        }
+        key(&mut a,ArrowRight);key(&mut a,KeyU);
+        assert_eq!(game(&a).run.attack_count,1);
+        for _ in 0..GUNS[BUFFER].cooldown-4 {key(&mut a,ArrowRight);}
+        key(&mut a,KeyU);
+        assert_eq!(game(&a).run.guardrail_hint(),Some(1));
+        a
+    }
+    let mut accepted=primed();
+    key(&mut accepted,ArrowUp);
+    assert_eq!(game(&accepted).run.guardrail_hint(),Some(2));
+    for _ in 0..8 {key(&mut accepted,ArrowUp);}
+    assert_eq!(game(&accepted).run.attack_count,2);
+
+    let mut revoked=primed();
+    key(&mut revoked,KeyI);assert!(game(&revoked).bag_open);
+    key(&mut revoked,KeyU);
+    key(&mut revoked,Escape);assert!(!game(&revoked).bag_open);
+    for _ in 0..12 {key(&mut revoked,ArrowRight);}
+    assert_eq!(game(&revoked).run.attack_count,1);
+    assert!(game(&revoked).run.guardrail_hint().is_none());
 }

@@ -88,7 +88,7 @@ impl Run {
                 self.invuln=18;
             }
             ConNextHaste => {
-                if self.shot_cd<=10 || self.shots[i].frame!=self.weapon
+                if self.shot_cd<=10 || self.shots[i].primary_trigger_owner!=Some((self.weapon,self.active_gun_id() as GunId))
                     || crate::ranged_conduit_next::relative(self.active_gun_id())!=Some(5)
                 { return false; }
                 self.shot_cd=(self.shot_cd/2).max(8);
@@ -248,6 +248,32 @@ mod tests {
         let mut ready=run(5,Magic::Haste);shoot(&mut ready);ready.shot_cd=4;
         cast(&mut ready,1,0);
         assert!(ready.shots.iter().any(|s|s.motion==Motion::ConNextHaste));
+    }
+    #[test]
+    fn next_haste_follows_real_physical_hand_not_authored_chassis() {
+        use crate::delve_forge::{FusedGun,Weapon};
+        let mut r=run(5,Magic::Haste);
+        r.fusion.slots=[Some(FusedGun::plain(Weapon::Impulse)),Some(FusedGun::plain(Weapon::Fan))];
+        r.gun_ids[1]=(FIRST+5) as u16;
+        r.weapon=1;
+        shoot(&mut r);
+        assert_eq!(r.shots[0].frame,0,"authored chassis does not follow the hand");
+        assert_eq!(r.shots[0].primary_trigger_owner,Some((1,(FIRST+5) as u16)));
+        let before=r.shot_cd;
+        cast(&mut r,1,0);
+        assert!(r.shot_cd<before-8);
+        assert!(!r.shots.iter().any(|p|p.motion==Motion::ConNextHaste));
+
+        let mut swapped=run(5,Magic::Haste);
+        swapped.fusion.slots=r.fusion.slots;
+        swapped.gun_ids[1]=(FIRST+5) as u16;
+        shoot(&mut swapped);
+        swapped.step(Input{weapon_shift:1,..Default::default()});
+        assert_eq!(swapped.weapon,1);
+        let before=swapped.shot_cd;
+        cast(&mut swapped,1,0);
+        assert_eq!(swapped.shot_cd+1,before);
+        assert!(swapped.shots.iter().any(|p|p.motion==Motion::ConNextHaste));
     }
     #[test]
     fn next_drain_pays_only_on_real_harm_and_live_nonboss_displacement() {

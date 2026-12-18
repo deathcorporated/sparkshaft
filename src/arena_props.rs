@@ -155,6 +155,7 @@ impl Run {
         if p.hostile {
             return self.blocks_hostile(p, nx, ny);
         }
+        let safety = self.guardrail_safety(p);
         let dx = nx - p.x;
         let dy = ny - p.y;
         let length2 = dist2(dx, dy);
@@ -174,6 +175,11 @@ impl Run {
             })
             .min_by(|(a, _), (b, _)| a.total_cmp(b));
         if let Some((_, prop)) = hit {
+            if safety && prop.kind == BARREL {
+                let (x,y)=(prop.x,prop.y);
+                self.effect(x,y,8.,10,5);
+                return true;
+            }
             prop.fuse = if prop.kind == BARREL {
                 BARREL_FUSE
             } else {
@@ -332,6 +338,7 @@ mod tests {
             storm: Default::default(),
             rescue_hook: false,
             donor_impression: None,
+            primary_trigger_owner: None,
         }
     }
 

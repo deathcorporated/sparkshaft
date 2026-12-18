@@ -87,6 +87,8 @@ mod delve_conduit;
 mod delve_conduit_next;
 #[path = "delve_tech_rack.rs"]
 mod delve_tech_rack;
+#[path = "delve_guardrails.rs"]
+mod delve_guardrails;
 #[path = "ranged_wave_g.rs"]
 pub mod ranged_wave_g;
 #[path = "ranged_wave_h.rs"]
@@ -213,6 +215,7 @@ fn physical_ballistics(m: Motion) -> bool {
         || ranged_threadwork::controlled(m)
         || crate::ranged_conduit_next::physical(m)
         || crate::ranged_tech_rack::native_motion(m)
+        || crate::ranged_guardrails::physical(m)
 }
 
 impl Enemy {
@@ -250,6 +253,7 @@ pub struct Shot {
     storm: ranged_stormwork::RayState,
     rescue_hook: bool,
     donor_impression: Option<(usize, GunId)>,
+    primary_trigger_owner: Option<(usize, GunId)>,
 }
 
 #[derive(Clone, Copy)]
@@ -343,6 +347,7 @@ pub struct Run {
     ranged_l: ranged_wave_l::Kit,
     ranged_m: ranged_wave_m::Kit,
     ranged_n: ranged_wave_n::Kit,
+    guardrails: delve_guardrails::State,
     ranged_o: ranged_wave_o::Kit,
     ranged_p: ranged_wave_p::Kit,
     ranged_storm: ranged_stormwork::Kit,
@@ -490,6 +495,7 @@ impl Run {
             ranged_l: Default::default(),
             ranged_m: Default::default(),
             ranged_n: Default::default(),
+            guardrails: Default::default(),
             ranged_o: Default::default(),
             ranged_p: Default::default(),
             ranged_storm: Default::default(),
@@ -683,6 +689,7 @@ impl Run {
     }
 
     fn enter_layout(&mut self, n: usize, route: u8, layout: Layout) {
+        self.guardrail_clear(false);
         self.room = n;
         if let mech::Mech::Parked { depth, .. } = self.mech
             && depth != self.earned_depth()
@@ -1663,7 +1670,8 @@ impl Run {
         reach
     }
 
-    fn fight(&mut self, i: Input) {
+    fn fight(&mut self, mut i: Input) {
+        self.guardrail_transfer_input(&mut i);
         let used_fixture_tool = self.workshop_f_interact(i);
         let used_h = self.workshop_h_step(i);
         if i.forge && !used_fixture_tool && !used_h && !self.wave_k_ride(i) {
@@ -1931,7 +1939,9 @@ impl Run {
         self.rescue_model_track(gun_id);
         let tether = self.wave_i_anchor_press(gun_id, i, melee);
         let queued_dodge = self.wave_g_fire(gun_id, i.fire, melee);
-        let fire = self.wave_f_fire(gun_id, i.fire, melee) || queued_dodge.is_some();
+        let ordinary_fire = self.wave_f_fire(gun_id, i.fire, melee) || queued_dodge.is_some();
+        let guardrail = self.guardrail_request(gun_id, i, melee);
+        let fire = guardrail.map_or(ordinary_fire, |g| g.0);
         let rescue_ready = self.rescue_can_fire(gun_id, i.fire && !melee && self.dodge == 0, self.aim);
         if !melee
             && !tether
@@ -1952,7 +1962,7 @@ impl Run {
             self.attack_count = self.attack_count.saturating_add(1);
             let first_shot = self.shots.len();
             if !self.wave_b_signal(gun_id) {
-                let aim = queued_dodge
+                let aim = guardrail.and_then(|g|g.1).or(queued_dodge)
                     .or_else(|| self.wave_f_release_aim(gun_id))
                     .or_else(|| self.wave_j_parry_aim(gun_id))
                     .or_else(|| self.wave_m_guard_aim(gun_id))
@@ -1960,6 +1970,14 @@ impl Run {
                 let old_shots = self.shots.len();
                 self.shoot(aim, s, false, gun_id);
                 if self.shots.len() > old_shots {
+                    for ray in &mut self.shots[old_shots..] {
+                        if !ray.hostile && !ray.subshot
+                            && (crate::ranged_guardrails::physical(ray.motion)
+                                || ray.motion == Motion::ConNextHaste)
+                        {
+                            ray.primary_trigger_owner = Some((self.weapon, gun_id as GunId));
+                        }
+                    }
                     self.aux_gear_after_shot(gun_id);
                     self.rescue_released(gun_id);
                 }
@@ -2494,7 +2512,9 @@ impl Run {
                 || ranged_rescue::controlled(motion)
                 || ranged_signal::controlled(motion)
                 || ranged_threadwork::controlled(motion)
-                || crate::ranged_conduit_next::physical(motion))
+                || crate::ranged_conduit_next::physical(motion)
+                || crate::ranged_tech_rack::native_motion(motion)
+                || crate::ranged_guardrails::physical(motion))
         {
             Motion::Normal
         } else {
@@ -2584,6 +2604,7 @@ impl Run {
             storm: Default::default(),
             rescue_hook: false,
             donor_impression: None,
+            primary_trigger_owner: None,
         });
     }
 
@@ -2843,6 +2864,7 @@ impl Run {
                 storm: Default::default(),
                 rescue_hook: false,
                 donor_impression: None,
+                primary_trigger_owner: None,
             });
         }
     }
@@ -3318,6 +3340,7 @@ impl Run {
                         continue;
                     }
                     if before > self.enemies[n].hp {
+                        self.guardrail_landed(&p);
                         self.wave_l_after_hit(&p, n);
                         self.wave_n_opposite(&p, n);
                         self.wave_n_recipe_hit(&mut p, n);

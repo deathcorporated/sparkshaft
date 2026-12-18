@@ -1385,6 +1385,18 @@ fn arena_props(c: &mut Canvas<'_>, r: &Run) {
         c.circle(x, y, 11, 0xbfe9a6, true);
         c.r(x - 2, y - 12, 5, 3, 0xbfe9a6);
     }
+    if r.ui_hints && let Some(hint) = r.guardrail_hint() {
+        let (label, hue) = match hint {
+            1 => ("ОТПУСТИ: ОДИН ВЫСТРЕЛ", GOLD),
+            2 => ("ВЫСТРЕЛ В ОЧЕРЕДИ", GOLD),
+            3 => ("БОЧКИ ЗАЩИЩЕНЫ", ICE),
+            _ => ("ОТПУСТИ: ДРУГАЯ РУКА", VIOLET),
+        };
+        let x=(r.px.round() as i32-49).clamp(9,244);
+        let y=(r.py.round() as i32+16).clamp(69,164);
+        c.r(x-2,y-2,138,11,INK);
+        c.t(label,x,y,1,hue);
+    }
     if let Some((dir, ticks)) = r.counterplay_release() {
         let (x, y) = (r.px.round() as i32, r.py.round() as i32);
         let ready = ticks >= 8;

@@ -262,6 +262,7 @@ impl Run {
     /// Called by the runtime when a modal or focus change takes input
     /// ownership. A key already held on return is not a fresh trigger.
     pub fn cancel_counterplay_charge(&mut self, held: bool) {
+        self.guardrail_clear(held);
         self.wave_g_cancel_fire(held);
         self.wave_i_cancel_fire(held);
         self.wave_j_cancel_pending();
