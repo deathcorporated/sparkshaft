@@ -61,6 +61,12 @@ impl ActiveMagic {
         self.ailments[target].burn = duration;
         self.ailments[target].next_burn = next;
     }
+    pub(super) fn aux_chill(&mut self,n:usize,ticks:u16) {
+        if let Some(a)=self.ailments.get_mut(n) {a.chill=a.chill.max(ticks);}
+    }
+    pub(super) fn aux_close_exposure(&mut self,n:usize) {
+        if let Some(a)=self.ailments.get_mut(n) {a.exposed=0;}
+    }
     pub(super) fn exposed(&self, n: usize) -> bool {
         self.ailments.get(n).is_some_and(|a| a.exposed > 0)
     }

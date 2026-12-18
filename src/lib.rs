@@ -17,6 +17,7 @@ pub mod town_contracts;
 pub mod blueprint_browser;
 mod delve_atelier;
 pub mod gun_catalog;
+pub mod ranged_aux_catalog;
 
 pub mod supercraft;
 

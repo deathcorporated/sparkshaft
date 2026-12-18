@@ -520,7 +520,7 @@ fn spec(icon: Icon) -> Option<(Glyph, [u8; 3])> {
     let paint = match icon {
         Icon::SpellId(_) => return None,
         Icon::Spell(i) => (*SPELLS.get(i)?, [120, 214, 248]),
-        Icon::Gun(i) => (*GUNS.get(i)?, [244, 202, 132]),
+        Icon::Gun(i) => (GUNS.get(i).copied().or_else(||crate::gun_texture::aux_miniature(i))?, [244, 202, 132]),
         Icon::Relic(i) => (
             *RELICS.get(i)?,
             [
@@ -569,7 +569,7 @@ pub fn draw(out: &mut [u8], icon: Icon, x: i32, y: i32, scale: i32, muted: bool)
         return;
     }
     if let Icon::Gun(id) = icon
-        && id < GUNS.len()
+        && id < sparkshaft::gun_catalog::GUNS.len()
         && scale == 4
         && !muted
     {

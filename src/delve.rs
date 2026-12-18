@@ -75,6 +75,8 @@ pub mod ranged_wave_d;
 pub mod ranged_wave_e;
 #[path = "ranged_wave_f.rs"]
 pub mod ranged_wave_f;
+#[path = "ranged_aux_runtime.rs"]
+mod ranged_aux_runtime;
 #[path = "ranged_wave_g.rs"]
 pub mod ranged_wave_g;
 #[path = "ranged_wave_h.rs"]
@@ -1906,6 +1908,7 @@ impl Run {
                             || ranged_wave_j::controlled(ray.motion)
                             || ranged_wave_k::controlled(ray.motion)
                             || ranged_wave_l::controlled(ray.motion)
+                            || crate::ranged_aux_catalog::browser_tag(ray.motion).is_some()
                         {
                             Motion::Normal
                         } else {
@@ -2281,7 +2284,8 @@ impl Run {
                 || ranged_wave_i::controlled(motion)
                 || ranged_wave_j::controlled(motion)
                 || ranged_wave_k::controlled(motion)
-                || ranged_wave_l::controlled(motion))
+                || ranged_wave_l::controlled(motion)
+                || crate::ranged_aux_catalog::browser_tag(motion).is_some())
         {
             Motion::Normal
         } else {
@@ -2358,6 +2362,7 @@ impl Run {
                 && !ranged_wave_j::controlled(motion)
                 && !ranged_wave_k::controlled(motion)
                 && !ranged_wave_l::controlled(motion)
+                && crate::ranged_aux_catalog::browser_tag(motion).is_none()
                 && (echo
                     || matches!(motion, Motion::Ghost)
                     || (s.phase
@@ -2697,6 +2702,7 @@ impl Run {
         self.wave_j_intercept(&mut existing);
         self.wave_k_cross(&mut existing);
         self.wave_l_join(&mut existing);
+        self.aux_cross(&mut existing);
         let mut kept = Vec::with_capacity(existing.len());
         for mut p in existing.drain(..) {
             if p.age == 0 {
@@ -2719,6 +2725,10 @@ impl Run {
                 if waiting {
                     kept.push(p);
                 }
+                continue;
+            }
+            if self.aux_wait(&mut p) {
+                kept.push(p);
                 continue;
             }
             if p.motion == Motion::TurnCock {
@@ -2850,6 +2860,7 @@ impl Run {
                     self.effect(p.x, p.y, 5., 9, 0);
                 }
             } else {
+                self.aux_brush(&mut p, (px, py));
                 if self.wave_f_fan_lane(&mut p, (px, py)) {
                     kept.push(p);
                     continue;
@@ -2940,9 +2951,17 @@ impl Run {
                     {
                         continue;
                     }
+                    if let Some(retain) = self.aux_pre_contact(&mut p, n) {
+                        if retain { kept.push(p); }
+                        continue;
+                    }
+                    let original_damage=p.damage;
+                    let exposed=self.aux_bonus(&mut p,n);
                     let before = self.enemies[n].hp;
                     let mark_before = self.enemies[n].marked;
                     self.impact(&p, n, s);
+                    self.aux_after_contact(&p, n, before, exposed);
+                    p.damage = original_damage;
                     if before > self.enemies[n].hp {
                         self.wave_l_after_hit(&p, n);
                         self.wave_e_landed(&p, n, mark_before);

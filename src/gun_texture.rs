@@ -358,9 +358,12 @@ const SPECS: [Spec; 126] = [
     Spec(Form::SteamGauge, 0x775842, 0xbb8f70, 0xffcb9d),
 ];
 
+#[path = "ranged_aux_art.rs"]
+mod ranged_aux_art;
 fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
-    let Spec(form, base, hi, glow) = SPECS[id];
     let mut s = Stamp([0; (SW * SH) as usize]);
+    if !sparkshaft::ranged_aux_catalog::relative(id).is_some_and(|i|ranged_aux_art::stamp(&mut s,i)) {
+    let Spec(form, base, hi, glow) = SPECS[id.min(SPECS.len()-1)];
     s.plate(-2, 1, 6, 6, STEEL, EDGE);
     s.box_at(7, 0, 15, 3, 0x4a4155);
     s.plate(0, -3, 13, 7, base, hi);
@@ -1400,6 +1403,7 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
     let steel_trim = [0x6a8292, 0x577688, 0x92a6ac][id % 3];
     s.micro(-7, 11, 12, 1, steel_trim);
     s.micro(-7, 15, 9 + (id % 4) as i32, 1, tint(steel_trim, INK));
+    }
     // Same physical parts and positions on every weapon. These don't define weapon identity.
     if relic & 1 != 0 {
         s.plate(2, -8, 5, 5, 0x2e727f, 0xa4f4f9);
@@ -1416,6 +1420,17 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
     s
 }
 
+pub(super) fn aux_miniature(id:usize)->Option<[u8;7]> {
+    sparkshaft::ranged_aux_catalog::relative(id)?;
+    let src=shape(id,0,0);
+    Some(std::array::from_fn(|y| std::array::from_fn::<_,7,_>(|x| {
+        let (x0,x1)=(x*SW as usize/7,(x+1)*SW as usize/7);
+        let (y0,y1)=(y*SH as usize/7,(y+1)*SH as usize/7);
+        let filled=(y0..y1).flat_map(|v|(x0..x1).map(move |u|(u,v)))
+            .filter(|&(u,v)|src.0[v*SW as usize+u]!=0).count();
+        if filled*5>(x1-x0)*(y1-y0) {1u8<<(6-x)}else{0}
+    }).into_iter().fold(0u8,|a,b|a|b)))
+}
 /// Blit one original fantasy mechanism at logical coordinates into a 1× or 4× framebuffer.
 /// Each bit of `relic` mounts the same independent applique regardless of weapon ID.
 pub fn draw(
@@ -1436,7 +1451,7 @@ pub fn draw(
         return;
     }
     let zoom = zoom.min(5.);
-    let s = shape(id.min(SPECS.len() - 1), tick, relic);
+    let s = shape(id.min(sparkshaft::gun_catalog::GUNS.len() - 1), tick, relic);
     let len = dir.0.hypot(dir.1);
     let (u, v) = if len > 0.001 && len.is_finite() {
         (dir.0 / len, dir.1 / len)

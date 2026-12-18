@@ -96,6 +96,18 @@ pub enum Motion {
     RecoilStep,
     LungeHarness,
     CarryBack,
+    AuxTwoCount,
+    AuxExposeSiphon,
+    AuxEdgeBrush,
+    AuxShiftSeats,
+    AuxStillBore,
+    AuxFalseReload,
+    AuxCrossedRails,
+    AuxLastEcho,
+    /// Derived flight states for the auxiliary weapons (never catalog entries).
+    AuxWaitLatched,
+    AuxWaitReleased,
+    AuxChargedRail,
     CurtainSalvage,
     TetherAnchor,
     Listen,
@@ -198,7 +210,7 @@ pub fn encode_slot(id: Option<GunId>) -> String {
     id.map_or_else(|| "-".into(), |id| id.to_string())
 }
 
-pub const GUNS: [GunSpec; 126] = [
+pub const GUNS: [GunSpec; 126 + crate::ranged_aux_catalog::COUNT] = [
     gun!("ИМПУЛЬС","Быстрый прямой одиночный выстрел.",0,0,13;
         ray(0.,0,Normal,1.0)),
     gun!("ВЕЕР","Прямой заряд и два боковых луча.",0,1,18;
@@ -463,6 +475,14 @@ pub const GUNS: [GunSpec; 126] = [
         ray(0.,0,CatchFlight,0.69)),
     gun!("МЕТЕОЗОНД","В действующем паре (сложность 7+) крадёт часть его времени и выпускает два боковых луча.",43,0,35;
         ray(0.,0,SteamSample,0.96)),
+    crate::ranged_aux_catalog::AUX[0],
+    crate::ranged_aux_catalog::AUX[1],
+    crate::ranged_aux_catalog::AUX[2],
+    crate::ranged_aux_catalog::AUX[3],
+    crate::ranged_aux_catalog::AUX[4],
+    crate::ranged_aux_catalog::AUX[5],
+    crate::ranged_aux_catalog::AUX[6],
+    crate::ranged_aux_catalog::AUX[7],
 ];
 
 #[cfg(test)]
@@ -508,6 +528,7 @@ mod tests {
                 && i != 102
                 && i != 110
                 && i != 118
+                && i != crate::ranged_aux_catalog::FIRST
             {
                 assert!(spec.unlock > GUNS[i - 1].unlock);
             }

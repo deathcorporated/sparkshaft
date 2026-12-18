@@ -48,9 +48,9 @@ fn key(a: &mut App, k: KeyCode) {
     a.update();
 }
 #[test]
-fn eighty_eight_added_models_fabricate_via_real_seeded_workbench_keyboard() {
-    assert_eq!(GUNS.len(), 126);
-    for id in 38..126 {
+fn added_models_fabricate_via_real_seeded_workbench_keyboard() {
+    assert!(GUNS.len() >= 126);
+    for id in 38..GUNS.len() {
         let home = Profile::new();
         let mut a = app(&home.0);
         {
@@ -78,10 +78,25 @@ fn eighty_eight_added_models_fabricate_via_real_seeded_workbench_keyboard() {
             "ID {id}, cursor {}",
             p(&a).run.bench_cursor
         );
-        while p(&a).run.atelier_sel != id {
-            key(&mut a, ArrowDown);
+        let rows = sparkshaft::blueprint_browser::ROWS;
+        for _ in 0..GUNS.len() {
+            let current = p(&a).run.atelier_sel;
+            if current == id {
+                break;
+            }
+            let k = if id >= current + rows {
+                PageDown
+            } else if id + rows <= current {
+                PageUp
+            } else if id > current {
+                ArrowDown
+            } else {
+                ArrowUp
+            };
+            key(&mut a, k);
             assert!(p(&a).run.atelier);
         }
+        assert_eq!(p(&a).run.atelier_sel, id, "model selectable without wrap");
         key(&mut a, Enter);
         assert_eq!(p(&a).run.active_gun_id(), id);
         assert_eq!(p(&a).run.fusion.remaining(), 2);
@@ -90,8 +105,8 @@ fn eighty_eight_added_models_fabricate_via_real_seeded_workbench_keyboard() {
     }
 }
 #[test]
-fn eighty_eight_added_models_are_real_seeded_case_loot_and_are_saved() {
-    for id in 38u16..126 {
+fn added_models_are_real_seeded_case_loot_and_are_saved() {
+    for id in 38u16..u16::try_from(GUNS.len()).unwrap() {
         let home = Profile::new();
         let mut a = app(&home.0);
         {
