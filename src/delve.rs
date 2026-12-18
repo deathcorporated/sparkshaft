@@ -1861,6 +1861,9 @@ impl Run {
     }
 
     fn damage(&mut self, n: usize, dmg: i16) {
+        if self.guardian_program_immune(n) {
+            return;
+        }
         self.damage_raw(n, dmg.saturating_add(i16::from(self.magic.exposed(n))));
     }
 

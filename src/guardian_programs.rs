@@ -3,6 +3,9 @@
 //! new names alone cannot enroll a new boss.
 use super::*;
 use guardian_trials::{Finish, GuardianDesk, Status};
+#[path = "guardian_protocols.rs"]
+mod guardian_protocols;
+pub use guardian_protocols::{PROTOCOLS, Protocol, Seal, protocol};
 pub type Point = (f32, f32);
 pub const FIRST: u16 = 14;
 pub const CAP: usize = 256;
@@ -227,7 +230,12 @@ pub fn program(key: u16) -> Option<&'static Program> {
     PROGRAMS
         .get(usize::from(key.checked_sub(FIRST)?))
         .filter(|n| n.key == key)
+        .or_else(|| protocol(key).map(|p| &p.leading))
 }
+pub fn catalog() -> impl Iterator<Item = &'static Program> {
+    PROGRAMS.iter().chain(PROTOCOLS.iter().map(|p| &p.leading))
+}
+pub const COUNT: usize = PROGRAMS.len() + PROTOCOLS.len();
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Desk {
     marks: [u64; 4],
@@ -265,13 +273,13 @@ impl Desk {
         self.cursor = (self.cursor as i32
             + i32::from(rows.signum())
             + PAGE as i32 * i32::from(pages.signum()))
-        .rem_euclid(PROGRAMS.len() as i32) as usize;
+        .rem_euclid(COUNT as i32) as usize;
         if !enter {
             DeskAction::Stay
         } else if !older.unlocked() {
             DeskAction::Locked
         } else {
-            DeskAction::Start(PROGRAMS[self.cursor].key)
+            DeskAction::Start(FIRST + self.cursor as u16)
         }
     }
     pub fn has(self, key: u16) -> bool {
@@ -349,6 +357,11 @@ pub struct Encounter {
     pub status: Status,
     pub cue: Option<Cue>,
     turn: usize,
+    pub sealed: bool,
+    clean: u8,
+    failed: bool,
+    rest_contact: u8,
+    rest_item: usize,
 }
 fn p(r: &Run) -> Point {
     (r.px, r.py)
@@ -527,11 +540,19 @@ impl Run {
             status: Status::Fighting,
             cue: None,
             turn: 0,
+            sealed: protocol(key).is_some(),
+            clean: 0,
+            failed: false,
+            rest_contact: 0,
+            rest_item: 0,
         });
         Some(r)
     }
     pub fn guardian_program_status(&self) -> Option<Status> {
         self.guardian_program.map(|p| p.status)
+    }
+    pub(super) fn guardian_program_immune(&self, index: usize) -> bool {
+        index == 0 && self.guardian_program.is_some_and(|e| e.sealed)
     }
     pub(super) fn guardian_program_relay(&mut self, shot: &Shot, to: Point) -> bool {
         if shot.hostile || shot.subshot {
@@ -658,10 +679,60 @@ impl Run {
                         Phase::Live if cue.tick >= shape.active => {
                             cue.phase = Phase::Rest;
                             cue.tick = 0;
+                            e.rest_item = self.active_gun_id();
+                            if !e.failed {
+                                e.clean |= 1 << (e.turn % 2);
+                                if e.clean == 3
+                                    && protocol(e.key).is_some_and(|q| q.seal == Seal::Sequence)
+                                {
+                                    e.sealed = false;
+                                }
+                            }
                         }
-                        Phase::Rest if cue.tick >= shape.rest => {
-                            e.turn = e.turn.wrapping_add(1);
-                            cue = reset_cue(self, &e, spec.attacks[e.turn % 2].mechanic);
+                        Phase::Rest => {
+                            if !e.failed
+                                && e.sealed
+                                && e.clean == 3
+                                && let Some(q) = protocol(e.key)
+                            {
+                                let v = diff(q.lock, p(self));
+                                let action = match q.seal {
+                                    Seal::Sequence => true,
+                                    Seal::Brace => {
+                                        if inside(p(self), q.lock, 15.) && dist(old, p(self)) < 0.75
+                                        {
+                                            e.rest_contact = e.rest_contact.saturating_add(1);
+                                        } else {
+                                            e.rest_contact = 0;
+                                        }
+                                        e.rest_contact >= 12
+                                    }
+                                    Seal::Bond => {
+                                        i.forge
+                                            && inside(p(self), q.lock, 14.)
+                                            && line_clear(&self.layout.cover, p(self), q.lock)
+                                    }
+                                    Seal::Swap => self.active_gun_id() != e.rest_item,
+                                    Seal::Withdraw => dist(p(self), q.lock) >= 44.,
+                                    Seal::Aim => {
+                                        dot(self.aim, unit(v.0, v.1)) > 0.87
+                                            && dist(p(self), q.lock) <= 70.
+                                    }
+                                };
+                                if action {
+                                    e.sealed = false;
+                                    self.effect(q.lock.0, q.lock.1, 19., 21, 5);
+                                }
+                            }
+                            if cue.tick >= shape.rest {
+                                // The player learns the same failed phase again.
+                                if !e.sealed || !e.failed {
+                                    e.turn = e.turn.wrapping_add(1);
+                                }
+                                e.failed = false;
+                                e.rest_contact = 0;
+                                cue = reset_cue(self, &e, spec.attacks[e.turn % 2].mechanic);
+                            }
                         }
                         _ => (),
                     }
@@ -670,6 +741,7 @@ impl Run {
                         self.mode = Mode::Won;
                     } else {
                         if danger(self, cue) {
+                            e.failed = true;
                             if cue.kind == GravitySeal {
                                 self.dodge = 0;
                             }
