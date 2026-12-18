@@ -275,6 +275,14 @@ fn tile_name(tool: MeleeId) -> String {
         HallmarkCompass => "УГЛ. ЦИРКУЛЬ",
         DodgeCleaver => "ТЕСАК",
         VentWick => "ПАРОВ. ФИТИЛЬ",
+        MarkFerry => "ПЕРЕНОС МЕТКИ",
+        GroundPlate => "ЗАЗЕМЛ. ПЛИТА",
+        SnapTether => "СТОПОР",
+        ShotTurner => "ПОВОР. ГРАНЬ",
+        CorridorGauge => "РАСПОР. МЕРКА",
+        CrownShear => "СТРАЖ. НОЖНИЦЫ",
+        PortFitter => "ПЕРЕСТ. ГНЕЗДО",
+        ChainPress => "ЦЕПНОЙ ПРЕСС",
         _ => tool.spec().name,
     };
     if text.chars().count() <= 14 {
