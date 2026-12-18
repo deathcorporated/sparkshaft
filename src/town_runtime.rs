@@ -143,6 +143,7 @@ impl Town {
     /// Only bindings owned by the current pane can become edit actions.
     /// The return value suppresses the old digit shortcut when this key was
     /// explicitly rebound to an active editing or navigation action.
+    #[cfg(feature = "game")]
     pub(super) fn modal_keys(&self, pulse: &mut Keys, pressed: &crate::controls::Actions) -> bool {
         use crate::controls::Action as Bind;
         let hit = |action| pressed.hit(action);
@@ -978,7 +979,7 @@ fn inventory_grid_round_trips_without_changing_owned_items() {
     assert!(t.grid_drag(TownSlot::Hotbar(4), TownSlot::Spell(0)));
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "game"))]
 mod item_toggle_tests {
     use super::*;
     use crate::controls::{Action as Bind, Controls};
