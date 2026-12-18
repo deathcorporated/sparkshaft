@@ -193,6 +193,15 @@ pub enum Motion {
     /// Internal state after the first normal-axis cover impact.
     CornerTaggedX,
     CornerTaggedY,
+    FreezeFrame,
+    OppositeSeal,
+    ThawShard,
+    DashBrake,
+    ValveBraid,
+    RecipePunch,
+    SchoolLens,
+    FatigueRails,
+    OrbitSpent,
     SignalBrace,
     SignalRetreat,
     SignalGate,
@@ -274,7 +283,7 @@ pub fn encode_slot(id: Option<GunId>) -> String {
     id.map_or_else(|| "-".into(), |id| id.to_string())
 }
 
-pub const GUNS: [GunSpec; 134 + crate::ranged_aux_catalog::COUNT + crate::ranged_spell_conduit::COUNT + crate::ranged_signal_catalog::COUNT + crate::delve::ranged_stormwork::COUNT + crate::ranged_conduit_next::COUNT] = [
+pub const GUNS: [GunSpec; 142 + crate::ranged_aux_catalog::COUNT + crate::ranged_spell_conduit::COUNT + crate::ranged_signal_catalog::COUNT + crate::delve::ranged_stormwork::COUNT + crate::ranged_conduit_next::COUNT] = [
     gun!("ИМПУЛЬС","Быстрый прямой одиночный выстрел.",0,0,13;
         ray(0.,0,Normal,1.0)),
     gun!("ВЕЕР","Прямой заряд и два боковых луча.",0,1,18;
@@ -555,6 +564,22 @@ pub const GUNS: [GunSpec; 134 + crate::ranged_aux_catalog::COUNT + crate::ranged
         ray(0.,0,CartJunction,0.99)),
     gun!("ОБРАТНАЯ РОЗЕТКА","Поставь розетку и зайди с другой стороны: второй встречный луч раскрывается веером.",43,0,34;
         ray(0.,0,ReversalRelay,0.92)),
+    gun!("СТОП-КАДР","Удержание паркует уже летящий заряд. Отпусти огонь, чтобы он продолжил путь.",13,0,32;
+        ray(0.,0,FreezeFrame,0.98)),
+    gun!("КОЛЬЦО СТОРОН","Два попадания по живой цели с противоположных сторон: кольцо повернёт одну твою пулю.",17,0,24;
+        ray(0.,0,OppositeSeal,0.98)),
+    gun!("ХОЛОДНЫЙ ОТКУП","Снимает действующую заморозку с обычного врага ради одного ледяного перехвата.",24,0,31;
+        ray(0.,0,ThawShard,0.97)),
+    gun!("ЯКОРНЫЙ ТОРМОЗ","Положи тормоз; пройди через него настоящим рывком, чтобы обрезать рывок.",28,0,32;
+        ray(0.,0,DashBrake,0.94)),
+    gun!("ВТОРОЙ КЛАПАН","Связывает клапан и соседнее предупреждение. При реальном сбросе зона сместится к клапану.",32,0,34;
+        ray(0.,0,ValveBraid,0.92)),
+    gun!("ЧЕКАНКА","Переносит один действительно привитый донорский узор с дула на точку первого попадания.",36,0,36;
+        ray(0.,0,RecipePunch,1.01)),
+    gun!("ЛИНЗА ШКОЛЫ","Настоящее заклинание из книги меняет траекторию одного следующего выстрела по своей школе.",39,0,33;
+        ray(0.,0,SchoolLens,0.98)),
+    gun!("СДВОЕННЫЙ ПРИВОД","Когда выносливости меньше 35, выпускает две разнесённые по времени параллели.",43,0,31;
+        ray(0.,0,FatigueRails,0.98)),
     crate::ranged_aux_catalog::AUX[0],
     crate::ranged_aux_catalog::AUX[1],
     crate::ranged_aux_catalog::AUX[2],
@@ -663,6 +688,7 @@ mod tests {
                 && i != 110
                 && i != 118
                 && i != 126
+                && i != 134
                 && i != crate::ranged_aux_catalog::FIRST
                 && i != crate::ranged_aux_catalog::FIRST_NEXT
                 && i != crate::ranged_aux_catalog::FIRST_THIRD

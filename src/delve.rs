@@ -99,6 +99,8 @@ pub mod ranged_signal;
 pub mod ranged_wave_l;
 #[path = "ranged_wave_m.rs"]
 pub mod ranged_wave_m;
+#[path = "ranged_wave_n.rs"]
+pub mod ranged_wave_n;
 #[path = "side_contour.rs"]
 pub mod side_contour;
 #[path = "weapon_profiles.rs"]
@@ -300,6 +302,7 @@ pub struct Run {
     ranged_signal: ranged_signal::Kit,
     ranged_l: ranged_wave_l::Kit,
     ranged_m: ranged_wave_m::Kit,
+    ranged_n: ranged_wave_n::Kit,
     ranged_storm: ranged_stormwork::Kit,
     pub room: usize,
     pub route: u8,
@@ -442,6 +445,7 @@ impl Run {
             ranged_signal: Default::default(),
             ranged_l: Default::default(),
             ranged_m: Default::default(),
+            ranged_n: Default::default(),
             ranged_storm: Default::default(),
             contour: Default::default(),
             mech: Default::default(),
@@ -685,6 +689,7 @@ impl Run {
         self.ranged_signal = Default::default();
         self.ranged_l = Default::default();
         self.ranged_m = Default::default();
+        self.ranged_n = Default::default();
         self.storm_enter();
         self.aim_target = None;
         self.spell_lock = None;
@@ -1677,6 +1682,7 @@ impl Run {
         self.wave_i_tick();
         self.wave_k_tick();
         self.wave_m_tick();
+        self.wave_n_tick(i.fire);
         let mut pointing = unit(i.ax.signum() as f32, i.ay.signum() as f32);
         if pointing == (0., 0.)
             && let Some((x, y)) = i.pointer_aim
@@ -1795,6 +1801,7 @@ impl Run {
         );
         self.wave_f_dash_crossover(before_motion);
         self.wave_j_slide(before_motion, (direction.0 * speed, direction.1 * speed));
+        self.wave_n_brake(before_motion);
         self.wave_h_retrieve();
         self.wave_i_movement(before_motion);
         self.wave_k_move(before_motion);
@@ -1842,6 +1849,7 @@ impl Run {
             if old == Some(0) && self.spell_cooldown.get(slot).is_some_and(|c| *c > 0) {
                 self.wave_e_remember_spell(used_aim);
                 self.wave_i_spell_trade(slot, spell_reach > 0.);
+                self.wave_n_school_cast(slot);
                 if let Some(n) = spell_target {
                     self.spell_lock = Some((n, 12, spell_reach));
                 }
@@ -1873,6 +1881,7 @@ impl Run {
             && self.wave_j_can_fire(gun_id)
             && self.wave_k_can_fire(gun_id)
             && self.wave_l_can_fire(gun_id)
+            && self.wave_n_can_fire(gun_id)
         {
             self.attack_count = self.attack_count.saturating_add(1);
             if !self.wave_b_signal(gun_id) {
@@ -1905,6 +1914,7 @@ impl Run {
             self.mastergot(s);
             self.recoil = 7;
             let donors = gun.map_or(0, |g| g.patterns & !(1 << self.weapon));
+            let donors = self.wave_n_prepare_recipe(gun_id, donors);
             let models = self.fusion.slots.iter().position(|g|
                 g.is_some_and(|g| g.weapon.index() == self.weapon))
                 .and_then(|slot| self.equipped_models(slot))
@@ -1941,6 +1951,7 @@ impl Run {
                             || ranged_wave_k::controlled(ray.motion)
                             || ranged_wave_l::controlled(ray.motion)
                             || ranged_wave_m::controlled(ray.motion)
+                            || ranged_wave_n::controlled(ray.motion)
                             || crate::ranged_aux_catalog::browser_tag(ray.motion).is_some()
                             || ranged_stormwork::controlled(ray.motion)
                             || crate::ranged_spell_conduit::motion(ray.motion)
@@ -2174,6 +2185,52 @@ impl Run {
             }
             return;
         }
+        if let Some(pattern) = self.wave_n_school_shot(gun, echo) {
+            for (n, &(a, delay, motion)) in pattern.iter().enumerate() {
+                let ray = QueuedRay {
+                    frames: delay + 1,
+                    origin: (x, y),
+                    dir: rotate(aim, a),
+                    stats: s,
+                    frame: GUNS[gun].chassis,
+                    motion,
+                    speed: 5.2,
+                    echo: false,
+                    subshot: n != 0,
+                    charge: self.charged(s),
+                    pair,
+                };
+                if delay == 0 {
+                    self.emit_ray(ray);
+                } else if self.queued_rays.len() < MAX_QUEUED_RAYS {
+                    self.queued_rays.push(ray);
+                }
+            }
+            return;
+        }
+        if let Some(ports) = self.wave_n_fatigue(gun, echo, (x, y), aim) {
+            for (n, origin) in ports.into_iter().flatten().enumerate() {
+                let ray = QueuedRay {
+                    frames: 1 + n as u8 * 8,
+                    origin,
+                    dir: aim,
+                    stats: s,
+                    frame: GUNS[gun].chassis,
+                    motion: Motion::FatigueRails,
+                    speed: 5.0,
+                    echo: false,
+                    subshot: n != 0,
+                    charge: self.charged(s),
+                    pair,
+                };
+                if n == 0 {
+                    self.emit_ray(ray);
+                } else if self.queued_rays.len() < MAX_QUEUED_RAYS {
+                    self.queued_rays.push(ray);
+                }
+            }
+            return;
+        }
         let start = self.shots.len();
         match gun {
             1 => {
@@ -2330,6 +2387,7 @@ impl Run {
                 || ranged_wave_k::controlled(motion)
                 || ranged_wave_l::controlled(motion)
                 || ranged_wave_m::controlled(motion)
+                || ranged_wave_n::controlled(motion)
                 || crate::ranged_aux_catalog::browser_tag(motion).is_some()
                 || crate::ranged_spell_conduit::motion(motion)
                 || ranged_stormwork::controlled(motion)
@@ -2352,6 +2410,7 @@ impl Run {
             | Motion::Fracture
             | Motion::Skim => 60,
             Motion::TimedPulse | Motion::ScissorPort | Motion::ScissorStar => 21,
+            Motion::RecipePunch => 48,
             _ => [85, 33, 78][frame],
         };
         let bounce_mod = if matches!(motion, Motion::Glance | Motion::Arc) {
@@ -2414,6 +2473,7 @@ impl Run {
                 && !ranged_wave_k::controlled(motion)
                 && !ranged_wave_l::controlled(motion)
                 && !ranged_wave_m::controlled(motion)
+                && !ranged_wave_n::controlled(motion)
                 && crate::ranged_aux_catalog::browser_tag(motion).is_none()
                 && !crate::ranged_spell_conduit::motion(motion)
                 && !ranged_signal::controlled(motion)
@@ -2810,6 +2870,13 @@ impl Run {
             self.wave_k_trace(&mut p);
             self.wave_k_sibling(&mut p);
             self.wave_m_dry(&mut p);
+            self.wave_n_orbit(&mut p);
+            if let Some(park) = self.wave_n_pause_ray(&mut p) {
+                if park {
+                    kept.push(p);
+                }
+                continue;
+            }
             if let Some(waiting) = self.wave_k_back_drive(&mut p) {
                 if waiting {
                     kept.push(p);
@@ -2828,7 +2895,8 @@ impl Run {
                 self.area(p.x, p.y, 18., 2, None);
                 continue;
             }
-            if self.wave_m_place(&p)
+            if self.wave_n_plant(&p)
+                || self.wave_m_place(&p)
                 || self.wave_k_plant_cart(&p)
                 || self.wave_h_plant(&p)
                 || self.wave_g_plant(&p)
@@ -2977,7 +3045,9 @@ impl Run {
                     }
                     ranged_wave_d::PropHit::None => {}
                 }
-                if self.wave_m_cart(&p, (px, py))
+                if self.wave_n_fixture(&p, (px, py))
+                    || self.wave_n_shield(&p, (px, py))
+                    || self.wave_m_cart(&p, (px, py))
                     || self.wave_m_relay(&p, (px, py))
                     || self.wave_l_steam(&p, (px, py))
                     || self.wave_k_vent(&p, (px, py))
@@ -3046,7 +3116,12 @@ impl Run {
                             | Motion::SteamSample
                             | Motion::DecoyLamp
                             | Motion::CartJunction
+                            | Motion::DashBrake
+                            | Motion::ValveBraid
                     ) {
+                        continue;
+                    }
+                    if self.wave_n_thaw(&p, n) {
                         continue;
                     }
                     if self.wave_l_marked(&mut p, n) {
@@ -3081,6 +3156,8 @@ impl Run {
                     p.damage = original_damage;
                     if before > self.enemies[n].hp {
                         self.wave_l_after_hit(&p, n);
+                        self.wave_n_opposite(&p, n);
+                        self.wave_n_recipe_hit(&p, n);
                         self.wave_e_landed(&p, n, mark_before);
                         self.signal_landed(&p, n);
                     }

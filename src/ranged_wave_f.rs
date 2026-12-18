@@ -265,6 +265,7 @@ impl Run {
         self.wave_g_cancel_fire(held);
         self.wave_i_cancel_fire(held);
         self.wave_j_cancel_pending();
+        self.wave_n_cancel_held(held);
         self.ranged_f.held = held;
         self.ranged_f.charge = None;
         self.ranged_f.discharge = None;

@@ -109,6 +109,15 @@ impl Run {
         true
     }
 
+    pub(super) fn ignite_valve(&mut self, n: usize) {
+        if let Some(p) = self
+            .props
+            .get_mut(n)
+            .filter(|p| p.kind == VALVE && !p.spent && p.fuse == 0)
+        {
+            p.fuse = VALVE_FUSE;
+        }
+    }
     pub(super) fn toggle_vent(&mut self) {
         if let Some(n) = self.nearest_vent() {
             let p = &mut self.props[n];
@@ -214,6 +223,7 @@ impl Run {
             let shield = self.workshop_f_release(index, &prop);
             let exposed = |target| !super::masterwork_f::in_sleeve(at, target, shield);
             self.wave_h_release_fixture(at, prop.kind);
+            self.wave_n_valve_release(at, prop.kind);
             let blast = prop.kind == BARREL;
             let cone = if blast {
                 self.wave_i_cone_release(at)
