@@ -521,6 +521,7 @@ impl Run {
             wave_b_slot: None,
             master_e: Default::default(),
             storm: Default::default(),
+            donor_impression: None,
         });
     }
 }

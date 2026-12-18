@@ -47,7 +47,6 @@ pub(super) struct Kit {
     frost: Option<Cue>,
     brake: Option<Cue>,
     valve: Option<ValveLink>,
-    recipe: Option<u8>,
     school: Option<(u8, u8)>,
 }
 fn plus(a: Pos, b: Pos) -> Pos {
@@ -134,10 +133,10 @@ impl Run {
                 .shots
                 .iter()
                 .any(|p| !p.hostile && p.age > 0 && p.motion == Motion::FreezeFrame),
-            139 if self.ranged_n.recipe.is_some() => !self
+            139 => !self
                 .shots
                 .iter()
-                .any(|p| !p.hostile && p.age > 0 && p.motion == Motion::RecipePunch),
+                .any(|p| !p.hostile && p.age > 0 && p.donor_impression.is_some()),
             _ => true,
         }
     }
@@ -360,53 +359,44 @@ impl Run {
             self.effect(at.0, at.1, 11., 14, 6);
         }
     }
-    pub(super) fn wave_n_prepare_recipe(&mut self, gun: usize, donors: u8) -> u8 {
-        if gun != 139 {
+    pub(super) fn wave_n_prepare_recipe(
+        &mut self,
+        gun: usize,
+        donors: u8,
+        models: [crate::gun_catalog::GunId; 3],
+        first_shot: usize,
+    ) -> u8 {
+        if gun != 139 || donors & 0b111 == 0 {
             return donors;
         }
-        let known = donors & 0b111;
-        if known == 0 {
-            self.ranged_n.recipe = None;
+        let donor = (donors & 0b111).trailing_zeros() as usize;
+        let Some(shot) = self.shots[first_shot..].iter_mut().find(|p| {
+            !p.hostile && p.motion == Motion::RecipePunch && !p.subshot
+        }) else {
             return donors;
-        }
-        let slot = known.trailing_zeros() as u8;
-        self.ranged_n.recipe = Some(slot);
-        donors & !(1 << slot)
+        };
+        shot.donor_impression = Some((donor, models[donor]));
+        donors & !(1 << donor)
     }
-    pub(super) fn wave_n_recipe_hit(&mut self, p: &Shot, n: usize) {
+    pub(super) fn wave_n_recipe_hit(&mut self, p: &mut Shot, n: usize) {
         if p.motion != Motion::RecipePunch
             || p.subshot
             || !line_clear(&self.layout.cover, p.origin, (p.x, p.y))
         {
             return;
         }
-        let Some(frame) = self.ranged_n.recipe.take() else {
+        let Some((frame, model)) = p.donor_impression.take() else {
             return;
         };
-        let at = (p.x, p.y);
-        let angles: &[_] = if frame == 1 { &[-0.32, 0.32] } else { &[0.] };
-        for &a in angles {
-            let d = super::rotate(p.heading, a);
-            if !line_clear(&self.layout.cover, at, plus(at, mult(d, 5.))) {
-                continue;
-            }
-            let idx = self.shots.len();
-            self.friendly(
-                at.0,
-                at.1,
-                d,
-                p.stats.unwrap_or_default(),
-                true,
-                false,
-                usize::from(frame),
-            );
-            if let Some(q) = self.shots.get_mut(idx) {
-                q.hit_mask |= super::hit_bit(n);
-                q.ghost = false;
-                q.age = q.age.min(31);
-            }
-        }
-        self.effect(at.0, at.1, 8., 14, 6);
+        self.donor_ray(
+            (p.x, p.y),
+            p.heading,
+            p.stats.unwrap_or_default(),
+            frame,
+            model,
+            Some(n),
+        );
+        self.effect(p.x, p.y, 8., 14, 6);
     }
     pub(super) fn wave_n_school_cast(&mut self, slot: usize) {
         if self.active_gun_id() != 140 {

@@ -179,6 +179,27 @@ pub struct Enemy {
     cooldown: u16,
     lunge: u8,
 }
+fn physical_ballistics(m: Motion) -> bool {
+    ranged_wave_b::controlled(m)
+        || ranged_wave_c::controlled(m)
+        || ranged_wave_d::controlled(m)
+        || ranged_wave_e::controlled(m)
+        || ranged_wave_f::controlled(m)
+        || ranged_wave_g::controlled(m)
+        || ranged_wave_h::controlled(m)
+        || ranged_wave_i::controlled(m)
+        || ranged_wave_j::controlled(m)
+        || ranged_wave_k::controlled(m)
+        || ranged_wave_l::controlled(m)
+        || ranged_wave_m::controlled(m)
+        || ranged_wave_n::controlled(m)
+        || crate::ranged_aux_catalog::browser_tag(m).is_some()
+        || ranged_stormwork::controlled(m)
+        || crate::ranged_spell_conduit::motion(m)
+        || ranged_signal::controlled(m)
+        || crate::ranged_conduit_next::physical(m)
+}
+
 impl Enemy {
     fn radius(&self) -> f32 {
         if guardian(self.kind) { 12. } else { 7. }
@@ -211,6 +232,7 @@ pub struct Shot {
     wave_b_slot: Option<(u8, u16)>,
     master_e: masterwork_e::ShotState,
     storm: ranged_stormwork::RayState,
+    donor_impression: Option<(usize, GunId)>,
 }
 
 #[derive(Clone, Copy)]
@@ -1884,6 +1906,7 @@ impl Run {
             && self.wave_n_can_fire(gun_id)
         {
             self.attack_count = self.attack_count.saturating_add(1);
+            let first_shot = self.shots.len();
             if !self.wave_b_signal(gun_id) {
                 let aim = queued_dodge
                     .or_else(|| self.wave_f_release_aim(gun_id))
@@ -1913,78 +1936,22 @@ impl Run {
             }
             self.mastergot(s);
             self.recoil = 7;
-            let donors = gun.map_or(0, |g| g.patterns & !(1 << self.weapon));
-            let donors = self.wave_n_prepare_recipe(gun_id, donors);
+            let donor_mask = gun.map_or(0, |g| g.patterns & !(1 << self.weapon));
             let models = self.fusion.slots.iter().position(|g|
                 g.is_some_and(|g| g.weapon.index() == self.weapon))
                 .and_then(|slot| self.equipped_models(slot))
                 .unwrap_or(self.gun_ids);
-            for donor in 0..3 {
-                if donors & (1 << donor) == 0 {
-                    continue;
-                }
-                let (x, y) = (self.px, self.py);
-                if let Some(spec) = GUNS
-                    .get(models[donor] as usize)
-                    .filter(|_| models[donor] >= 3)
-                    && let Some(ray) = spec
-                        .pattern
-                        .iter()
-                        .find(|r| !matches!(r.motion, Motion::Normal))
-                        .or_else(|| spec.pattern.first())
-                {
-                    self.emit_ray(QueuedRay {
-                        frames: 0,
-                        origin: (x, y),
-                        dir: rotate(self.aim, ray.angle + 0.12),
-                        stats: s,
-                        frame: spec.chassis,
-                        motion: if ranged_wave_b::controlled(ray.motion)
-                            || ranged_wave_c::controlled(ray.motion)
-                            || ranged_wave_d::controlled(ray.motion)
-                            || ranged_wave_e::controlled(ray.motion)
-                            || ranged_wave_f::controlled(ray.motion)
-                            || ranged_wave_g::controlled(ray.motion)
-                            || ranged_wave_h::controlled(ray.motion)
-                            || ranged_wave_i::controlled(ray.motion)
-                            || ranged_wave_j::controlled(ray.motion)
-                            || ranged_wave_k::controlled(ray.motion)
-                            || ranged_wave_l::controlled(ray.motion)
-                            || ranged_wave_m::controlled(ray.motion)
-                            || ranged_wave_n::controlled(ray.motion)
-                            || crate::ranged_aux_catalog::browser_tag(ray.motion).is_some()
-                            || ranged_stormwork::controlled(ray.motion)
-                            || crate::ranged_spell_conduit::motion(ray.motion)
-                            || ranged_signal::controlled(ray.motion)
-                            || crate::ranged_conduit_next::physical(ray.motion)
-                        {
-                            Motion::Normal
-                        } else {
-                            ray.motion
-                        },
-                        speed: 5.2 * ray.speed,
-                        subshot: true,
-                        echo: false,
-                        charge: false,
-                        pair: None,
-                    });
-                    continue;
-                }
-                match donor {
-                    1 => {
-                        for angle in [-0.31, 0.31] {
-                            self.friendly(x, y, rotate(self.aim, angle), s, true, false, 1);
-                        }
-                    }
-                    2 => self.friendly(x, y, self.aim, s, true, false, 2),
-                    _ => self.friendly(x, y, rotate(self.aim, 0.15), s, true, false, 0),
+            let donors = self.wave_n_prepare_recipe(gun_id, donor_mask, models, first_shot);
+            for (donor, model) in models.into_iter().enumerate() {
+                if donors & (1 << donor) != 0 {
+                    self.donor_ray((self.px, self.py), self.aim, s, donor, model, None);
                 }
             }
             if self.relic_spell_spark && relics & 4 != 0 {
                 self.friendly(self.px, self.py, rotate(self.aim, -0.15), s, true, true, 0);
                 self.relic_spell_spark = false;
             }
-            self.shot_cd = GUNS[gun_id].cooldown + donors.count_ones() as u16 * 3;
+            self.shot_cd = GUNS[gun_id].cooldown + donor_mask.count_ones() as u16 * 3;
             if self.magic.frenzy > 0 {
                 self.shot_cd = (self.shot_cd * 3 / 5).max(5);
             }
@@ -2352,6 +2319,60 @@ impl Run {
         });
     }
 
+    // Emit exactly the imprint normal fused gear uses, from the current
+    // muzzle or from a first impact. Advanced standalone device heads never
+    // clone their placement/payment state through a partner's trigger.
+    fn donor_ray(
+        &mut self,
+        at: (f32, f32),
+        aim: (f32, f32),
+        stats: Stats,
+        donor: usize,
+        model: GunId,
+        impact: Option<usize>,
+    ) {
+        let start = self.shots.len();
+        if let Some(spec) = GUNS.get(usize::from(model)).filter(|_| model >= 3)
+            && let Some(ray) = spec.pattern.iter().find(|r| r.motion != Motion::Normal)
+                .or_else(|| spec.pattern.first())
+        {
+            self.emit_ray(QueuedRay {
+                frames: 0,
+                origin: at,
+                dir: rotate(aim, ray.angle + 0.12),
+                stats,
+                frame: spec.chassis,
+                motion: if physical_ballistics(ray.motion) {
+                    Motion::Normal
+                } else {
+                    ray.motion
+                },
+                speed: 5.2 * ray.speed,
+                subshot: true,
+                echo: false,
+                charge: false,
+                pair: None,
+            });
+        } else {
+            let angles: &[f32] = match donor {
+                1 => &[-0.31, 0.31],
+                2 => &[0.],
+                _ => &[0.15],
+            };
+            for &offset in angles {
+                let d = if offset == 0. { aim } else { rotate(aim, offset) };
+                self.friendly(at.0, at.1, d, stats, true, false, donor);
+            }
+        }
+        if let Some(n) = impact {
+            for shot in &mut self.shots[start..] {
+                shot.hit_mask |= hit_bit(n);
+                shot.ghost = false;
+                shot.age = shot.age.min(31);
+            }
+        }
+    }
+
     fn emit_ray(&mut self, mut ray: QueuedRay) {
         if !self.wave_c_resolve_ray(&mut ray) || !self.wave_d_resolve_ray(&mut ray) {
             return;
@@ -2461,24 +2482,7 @@ impl Run {
             frame,
             motion,
             stats: Some(s),
-            ghost: !ranged_wave_b::controlled(motion)
-                && !ranged_wave_c::controlled(motion)
-                && !ranged_wave_d::controlled(motion)
-                && !ranged_wave_e::controlled(motion)
-                && !ranged_wave_f::controlled(motion)
-                && !ranged_wave_g::controlled(motion)
-                && !ranged_wave_h::controlled(motion)
-                && !ranged_wave_i::controlled(motion)
-                && !ranged_wave_j::controlled(motion)
-                && !ranged_wave_k::controlled(motion)
-                && !ranged_wave_l::controlled(motion)
-                && !ranged_wave_m::controlled(motion)
-                && !ranged_wave_n::controlled(motion)
-                && crate::ranged_aux_catalog::browser_tag(motion).is_none()
-                && !crate::ranged_spell_conduit::motion(motion)
-                && !ranged_signal::controlled(motion)
-                && !ranged_stormwork::controlled(motion)
-                && !crate::ranged_conduit_next::physical(motion)
+            ghost: !physical_ballistics(motion)
                 && (echo
                     || matches!(motion, Motion::Ghost)
                     || (s.phase
@@ -2493,6 +2497,7 @@ impl Run {
             wave_b_slot: None,
             master_e: Default::default(),
             storm: Default::default(),
+            donor_impression: None,
         });
     }
 
@@ -2749,6 +2754,7 @@ impl Run {
                 wave_b_slot: None,
                 master_e: Default::default(),
                 storm: Default::default(),
+                donor_impression: None,
             });
         }
     }
@@ -3157,7 +3163,7 @@ impl Run {
                     if before > self.enemies[n].hp {
                         self.wave_l_after_hit(&p, n);
                         self.wave_n_opposite(&p, n);
-                        self.wave_n_recipe_hit(&p, n);
+                        self.wave_n_recipe_hit(&mut p, n);
                         self.wave_e_landed(&p, n, mark_before);
                         self.signal_landed(&p, n);
                     }
