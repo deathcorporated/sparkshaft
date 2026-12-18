@@ -283,6 +283,14 @@ fn tile_name(tool: MeleeId) -> String {
         CrownShear => "СТРАЖ. НОЖНИЦЫ",
         PortFitter => "ПЕРЕСТ. ГНЕЗДО",
         ChainPress => "ЦЕПНОЙ ПРЕСС",
+        TripwireFork => "РАСТЯЖКА",
+        RivetDrum => "БАРАБАН",
+        FluxVaner => "ФЛЮГЕР",
+        ReturnReel => "КАТУШКА",
+        FootCounter => "ШАГ. СЧЁТЧИК",
+        GuardianMeter => "СЧЁТЧИК БОЯ",
+        ShotLens => "ЛИНЗА МЕТКИ",
+        VoltmeterSeal => "ВОЛЬТМЕТР",
         _ => tool.spec().name,
     };
     if text.chars().count() <= 14 {

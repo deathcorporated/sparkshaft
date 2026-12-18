@@ -2010,6 +2010,9 @@ pub fn paint_adjusted(out: &mut [u8], r: &Run, reduced: bool) {
         }
     }
     arena_props(&mut c, r);
+    if let Some(view) = r.melee_wave_f_field() {
+        crate::melee_paint::wave_f_placed(c.0, view);
+    }
     if let Some(field) = r.expedition_field() {
         let (x, y, radius) = (field.x as i32, field.y as i32, field.radius as i32);
         let color = field.tool.color();
@@ -2248,7 +2251,9 @@ pub fn paint_adjusted(out: &mut [u8], r: &Run, reduced: bool) {
         crate::melee_paint::draw(c.0, tool, grip, dir);
         if let Some(pose) = pose {
             // Phase outlines encode a different shape even with reduced flashes.
-            if let Some(shape) = r.melee_wave_e_cue() {
+            if let Some(shape) = r.melee_wave_f_cue() {
+                crate::melee_paint::wave_f_cue(c.0, shape, pose.phase);
+            } else if let Some(shape) = r.melee_wave_e_cue() {
                 crate::melee_paint::wave_e_cue(c.0, shape, pose.phase);
             } else if let Some(shape) = r.melee_wave_d_cue() {
                 crate::melee_paint::wave_d_cue(c.0, shape, pose.phase);
