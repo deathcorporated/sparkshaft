@@ -47,6 +47,11 @@ pub fn profile(unit: WeaponUnit) -> Option<WeaponProfile> {
                 MarkFerry | GroundPlate | ShotTurner | PortFitter => Verbs::one(Link),
                 SnapTether | CorridorGauge | CrownShear => Verbs::one(Tempo),
                 ChainPress => Verbs::one(Push),
+                TripwireFork | ReturnReel | FootCounter | ShotLens | VoltmeterSeal => {
+                    Verbs::one(Link)
+                }
+                RivetDrum | GuardianMeter => Verbs::one(Tempo),
+                FluxVaner => Verbs::one(Parry),
             },
             false,
         ),

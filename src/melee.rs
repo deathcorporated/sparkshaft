@@ -11,6 +11,9 @@ pub use melee_wave_c::WorkshopCue;
 mod melee_wave_d;
 #[path = "melee_wave_e.rs"]
 mod melee_wave_e;
+#[path = "melee_wave_f.rs"]
+mod melee_wave_f;
+pub use melee_wave_f::FieldView;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u16)]
@@ -55,6 +58,14 @@ pub enum MeleeId {
     CrownShear,
     PortFitter,
     ChainPress,
+    TripwireFork,
+    RivetDrum,
+    FluxVaner,
+    ReturnReel,
+    FootCounter,
+    GuardianMeter,
+    ShotLens,
+    VoltmeterSeal,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -78,7 +89,7 @@ pub struct MeleeSpec {
     pub cone: f32,
 }
 
-pub const MELEE: [MeleeSpec; 40] = [
+pub const MELEE: [MeleeSpec; 48] = [
     MeleeSpec {
         name: "РЫВКОВЫЙ БУР",
         hint: "ВВИНЧИВАЕТСЯ ВПЕРЁД. НЕ БЬЁТ СБОКУ.",
@@ -519,10 +530,98 @@ pub const MELEE: [MeleeSpec; 40] = [
         outer: 44.0,
         cone: 0.57,
     },
+    MeleeSpec {
+        name: "РАСКЛАДНАЯ РАСТЯЖКА",
+        hint: "КЛАДЁТ ЛИНИЮ: ИЩИ, КТО ЕЁ ПЕРЕСЕЧЁТ",
+        windup: 10,
+        active: 3,
+        recovery: 17,
+        stamina: 16.0,
+        inner: 0.0,
+        outer: 25.0,
+        cone: 0.64,
+    },
+    MeleeSpec {
+        name: "ТАКТОВЫЙ БАРАБАН",
+        hint: "ДВА КОЛЬЦА УДАРА С ПАУЗОЙ МЕЖДУ НИМИ",
+        windup: 12,
+        active: 3,
+        recovery: 18,
+        stamina: 20.0,
+        inner: 0.0,
+        outer: 30.0,
+        cone: -1.00,
+    },
+    MeleeSpec {
+        name: "ОТКЛОНЯЮЩИЙ ФЛЮГЕР",
+        hint: "ОТВЕДЁТ ОДИН ВРАЖЕСКИЙ БОЛТ",
+        windup: 10,
+        active: 3,
+        recovery: 17,
+        stamina: 17.0,
+        inner: 0.0,
+        outer: 28.0,
+        cone: 0.80,
+    },
+    MeleeSpec {
+        name: "ВОЗВРАТНАЯ КАТУШКА",
+        hint: "ВТОРОЕ НАЖАТИЕ ВОЗВРАЩАЕТ К ЯКОРЮ",
+        windup: 8,
+        active: 3,
+        recovery: 16,
+        stamina: 18.0,
+        inner: 0.0,
+        outer: 26.0,
+        cone: 0.70,
+    },
+    MeleeSpec {
+        name: "ШАГОВЫЙ СЧЁТЧИК",
+        hint: "ВЫЙДИ И ВЕРНИСЬ: СРАБОТАЮТ ДВА ШТИФТА",
+        windup: 11,
+        active: 3,
+        recovery: 15,
+        stamina: 18.0,
+        inner: 0.0,
+        outer: 24.0,
+        cone: 0.64,
+    },
+    MeleeSpec {
+        name: "СЧЁТЧИК СТРАЖА",
+        hint: "ЛОВИТ МОМЕНТ ЗАВЕРШЕНИЯ АТАКИ СТРАЖА",
+        windup: 13,
+        active: 3,
+        recovery: 19,
+        stamina: 19.0,
+        inner: 0.0,
+        outer: 44.0,
+        cone: 0.74,
+    },
+    MeleeSpec {
+        name: "ЛИНЗА МЕЧЕНОГО ВЫСТРЕЛА",
+        hint: "НАПРАВИТ ОДИН СВОЙ БОЛТ К МЕТКЕ",
+        windup: 12,
+        active: 3,
+        recovery: 15,
+        stamina: 17.0,
+        inner: 0.0,
+        outer: 34.0,
+        cone: 0.76,
+    },
+    MeleeSpec {
+        name: "ВОЛЬТМЕТР-ПЕЧАТЬ",
+        hint: "СНИМАЕТ МЕТКУ ПОД ЯКОРЕМ ЗА ВЫНОСЛИВОСТЬ",
+        windup: 12,
+        active: 3,
+        recovery: 19,
+        stamina: 20.0,
+        inner: 0.0,
+        outer: 29.0,
+        cone: 0.60,
+    },
 ];
 
 impl MeleeId {
-    pub const ALL: [Self; 40] = [
+    pub const ALL: [Self; 48] = [
         Self::RushDrill,
         Self::Damper,
         Self::ChainHook,
@@ -563,6 +662,14 @@ impl MeleeId {
         Self::CrownShear,
         Self::PortFitter,
         Self::ChainPress,
+        Self::TripwireFork,
+        Self::RivetDrum,
+        Self::FluxVaner,
+        Self::ReturnReel,
+        Self::FootCounter,
+        Self::GuardianMeter,
+        Self::ShotLens,
+        Self::VoltmeterSeal,
     ];
     pub fn from_index(index: u16) -> Option<Self> {
         Self::ALL.get(index as usize).copied()
@@ -594,6 +701,7 @@ struct Swing {
 
 #[derive(Default, Debug)]
 pub struct MeleeState {
+    fixture: Option<melee_wave_f::Fixture>,
     swing: Option<Swing>,
     lock: u8,
     held: bool,
@@ -619,6 +727,14 @@ impl MeleeState {
 }
 
 impl Run {
+    pub fn melee_wave_f_cue(&self) -> Option<WorkshopCue> {
+        melee_wave_f::cue(self, self.melee.swing.as_ref()?)
+    }
+
+    pub fn melee_wave_f_field(&self) -> Option<FieldView> {
+        melee_wave_f::inspect(self)
+    }
+
     pub fn melee_wave_e_cue(&self) -> Option<WorkshopCue> {
         melee_wave_e::cue(self, self.melee.swing.as_ref()?)
     }
@@ -640,8 +756,12 @@ impl Run {
     /// remains locked until the former recovery would have ended.
     pub fn melee_frame(&mut self, selected: Option<MeleeId>, i: Input) -> bool {
         self.melee.lock = self.melee.lock.saturating_sub(1);
+        melee_wave_f::tick(self);
         let trigger = i.fire && !self.melee.held;
         self.melee.held = i.fire;
+        if trigger && self.dodge == 0 && melee_wave_f::recall(self, selected) {
+            return true;
+        }
         let Some(id) = selected else {
             self.melee.swing = None;
             return false;
@@ -697,7 +817,8 @@ impl Run {
         use MeleeId::*;
         let spec = s.id.spec();
         let elapsed = s.time - spec.windup;
-        if melee_wave_e::active(self, s, elapsed)
+        if melee_wave_f::active(self, s, elapsed)
+            || melee_wave_e::active(self, s, elapsed)
             || melee_wave_d::active(self, s, elapsed)
             || melee_wave_c::active(self, s, elapsed)
             || melee_wave_b::active(self, s, elapsed)
