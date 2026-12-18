@@ -22,7 +22,7 @@ const NEW_FORGE: usize = delve::supercraft_wave_a::RECIPES.len()
 
 const _: () = {
     if let Some(version) = option_env!("CARGO_PKG_VERSION")
-        && matches!(version.as_bytes(), b"0.14.1" | b"0.14.1-hotfix.1" | b"0.14.1-hotfix.2")
+        && matches!(version.as_bytes(), b"0.14.1" | b"0.14.1-hotfix.1" | b"0.14.1-hotfix.2" | b"0.14.1-hotfix.3")
     {
         assert!(NEW_RANGED == 280, "0.14.1 requires every one of the 280 new ranged models");
         assert!(NEW_MELEE == 80, "0.14.1 requires all 80 new melee models");
