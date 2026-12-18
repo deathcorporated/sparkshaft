@@ -48,16 +48,25 @@ fn key(a: &mut App, k: KeyCode) {
     a.update();
 }
 #[test]
-fn fifty_six_added_models_fabricate_via_real_seeded_workbench_keyboard() {
-    assert_eq!(GUNS.len(), 94);
-    for id in 38..94 {
+fn sixty_four_added_models_fabricate_via_real_seeded_workbench_keyboard() {
+    assert_eq!(GUNS.len(), 102);
+    for id in 38..102 {
         let home = Profile::new();
         let mut a = app(&home.0);
         {
             let mut p = a.world_mut().resource_mut::<ArenaPlay>();
             p.home = false;
-            p.run.resume_seeded(41, 0, 1, 55);
-            assert!(p.run.forge_available() && p.run.mode == Mode::Fork);
+            let depth = GUNS[id].unlock.max(42);
+            let found = (depth..48).any(|available| {
+                (1..255).any(|seed| {
+                    p.run.resume_seeded(available - 1, 0, 1, seed);
+                    p.run.forge_available() && p.run.mode == Mode::Fork
+                })
+            });
+            assert!(
+                found,
+                "no actual workbench for model {id} from depth {depth} before campaign end"
+            );
             (p.run.px, p.run.py) = p.run.bench_spot();
         }
         key(&mut a, KeyF);
@@ -81,8 +90,8 @@ fn fifty_six_added_models_fabricate_via_real_seeded_workbench_keyboard() {
     }
 }
 #[test]
-fn fifty_six_added_models_are_real_seeded_case_loot_and_are_saved() {
-    for id in 38u16..94 {
+fn sixty_four_added_models_are_real_seeded_case_loot_and_are_saved() {
+    for id in 38u16..102 {
         let home = Profile::new();
         let mut a = app(&home.0);
         {
@@ -281,7 +290,7 @@ fn production_composer_renders_reduced_motion_brace_and_then_the_live_pair_modal
 }
 
 #[test]
-fn sixteen_specialty_rewards_use_physical_fixed_depth_refills_through_update() {
+fn eighteen_specialty_rewards_use_physical_fixed_depth_refills_through_update() {
     use sparkshaft::delve::ranged_wave_c::TRAINING_DEPTHS;
     let schedule = TRAINING_DEPTHS
         .into_iter()
@@ -296,6 +305,8 @@ fn sixteen_specialty_rewards_use_physical_fixed_depth_refills_through_update() {
             (35, 83),
             (17, 86),
             (38, 92),
+            (18, 94),
+            (40, 100),
         ]);
     for (depth, expected) in schedule {
         let home = Profile::new();
@@ -561,4 +572,87 @@ fn real_native_reduced_pilot_accepts_remapped_manual_control_without_autofiring(
         let j = (py * 1536 + px) * 4;
         buf[j..j + 3] == [0xb6, 0xeb, 0xf2]
     })));
+}
+
+#[test]
+fn ordinary_keyboard_swap_accelerates_one_real_scheduled_bolt_without_second_attack() {
+    let home = Profile::new();
+    let mut a = app(&home.0);
+    {
+        let mut v = a.world_mut().resource_mut::<ArenaPlay>();
+        v.home = false;
+        v.options.auto_aim = false;
+        v.run.resume_seeded(0, 0, 1, 55);
+        v.run.layout.cover.clear();
+        v.run.props.clear();
+        for e in &mut v.run.enemies {
+            e.x = 320.;
+            e.y = 154.;
+        }
+        (v.run.px, v.run.py) = (170., 100.);
+        v.run.gun_ids[..2].copy_from_slice(&[4, 97]);
+    }
+    key(&mut a, ArrowRight);
+    key(&mut a, KeyJ);
+    assert_eq!(p(&a).run.shots.iter().filter(|s| !s.hostile).count(), 1);
+    key(&mut a, KeyR);
+    assert_eq!(p(&a).run.active_gun_id(), 97);
+    assert_eq!(p(&a).run.attack_count, 1);
+    assert_eq!(p(&a).run.shots.iter().filter(|s| !s.hostile).count(), 2);
+    for _ in 0..10 {
+        key(&mut a, KeyU);
+    }
+    assert_eq!(p(&a).run.shots.iter().filter(|s| !s.hostile).count(), 2);
+}
+
+#[test]
+fn active_reduced_native_composer_displays_real_barrel_cone_in_its_direction() {
+    let home = Profile::new();
+    let mut a = app(&home.0);
+    let mut assets = Assets::<Image>::default();
+    let mut image = Image::default();
+    image.data = Some(vec![0; 1536 * 864 * 4]);
+    let texture = assets.add(image);
+    a.insert_resource(assets).insert_resource(Display {
+        texture: texture.clone(),
+        target: None,
+    });
+    a.add_systems(Update, compose.after(update));
+    {
+        let mut v = a.world_mut().resource_mut::<ArenaPlay>();
+        v.home = false;
+        v.options.reduced = true;
+        v.options.auto_aim = false;
+        v.run.resume_seeded(0, 0, 1, 55);
+        v.run.layout.cover.clear();
+        for e in &mut v.run.enemies {
+            e.x = 316.;
+            e.y = 150.;
+        }
+        (v.run.px, v.run.py) = (168., 100.);
+        v.run.gun_ids[0] = 101;
+        v.run.props = vec![sparkshaft::delve::Prop {
+            x: 204.,
+            y: 100.,
+            kind: 0,
+            fuse: 22,
+            spent: false,
+        }];
+    }
+    key(&mut a, ArrowRight);
+    key(&mut a, KeyJ);
+    for _ in 0..21 {
+        key(&mut a, KeyU);
+    }
+    assert!(p(&a).run.dial_cone().is_some_and(|(_, active)| active));
+    assert!(p(&a).run.props[0].spent);
+    let images = a.world().resource::<Assets<Image>>();
+    let buf = images.get(&texture).unwrap().data.as_ref().unwrap();
+    let visible = (106 * 4..130 * 4).any(|y| {
+        (207 * 4..231 * 4).any(|x| {
+            let j = (y * 1536 + x) * 4;
+            buf[j..j + 3] == [0xff, 0xaa, 0x80]
+        })
+    });
+    assert!(visible);
 }

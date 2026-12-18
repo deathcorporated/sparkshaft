@@ -193,11 +193,19 @@ enum Form {
     SprintSaddle,
     KeyChamber,
     SalvageGrip,
+    AnchorClaw,
+    ListeningBell,
+    RelayCapsule,
+    EarlyCatch,
+    SpellGlass,
+    LeadingScope,
+    DriftFins,
+    ConeCradle,
 }
 
 #[derive(Clone, Copy)]
 struct Spec(Form, u32, u32, u32);
-const SPECS: [Spec; 94] = [
+const SPECS: [Spec; 102] = [
     Spec(Form::Relay, 0xae663a, 0xf2bb72, 0xf9df9e),
     Spec(Form::Fan, 0x885795, 0xd899ce, 0xfcb8dc),
     Spec(Form::Drill, 0x8e744e, 0xe0b778, 0xa9d9cf),
@@ -292,6 +300,14 @@ const SPECS: [Spec; 94] = [
     Spec(Form::SprintSaddle, 0x6e5550, 0xba8f78, 0xf4bf95),
     Spec(Form::KeyChamber, 0x536785, 0x8dadd1, 0xd9edaf),
     Spec(Form::SalvageGrip, 0x5e684e, 0xa5b894, 0xeff3ba),
+    Spec(Form::AnchorClaw, 0x535c76, 0x91a4c1, 0xd4edba),
+    Spec(Form::ListeningBell, 0x74526b, 0xb785a8, 0xf4b1ce),
+    Spec(Form::RelayCapsule, 0x556f56, 0x91bd8d, 0xe7f9b5),
+    Spec(Form::EarlyCatch, 0x775d48, 0xbc9675, 0xeed8a2),
+    Spec(Form::SpellGlass, 0x4e677a, 0x79b0c5, 0xaef2f6),
+    Spec(Form::LeadingScope, 0x5d5875, 0x9e96c4, 0xe4d6f6),
+    Spec(Form::DriftFins, 0x7b563f, 0xc59171, 0xffc798),
+    Spec(Form::ConeCradle, 0x65504e, 0xb48375, 0xffaa80),
 ];
 
 fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
@@ -1058,6 +1074,67 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
             s.box_at(12, -4, 2, 8, glow);
             s.box_at(14, 2, 2, 2, glow);
             s.plate(20, -2, 9, 6, base, hi);
+        }
+        AnchorClaw => {
+            s.plate(3, -6, 14, 11, base, hi);
+            s.plate(17, -3, 10, 7, STEEL, EDGE);
+            s.line(23, -1, 26, -7, 3, INK);
+            s.line(23, 2, 26, 7, 2, hi);
+            s.box_at(26, -7, 3, 3, glow);
+            s.box_at(26, 6, 3, 3, hi);
+        }
+        ListeningBell => {
+            s.plate(5, -3, 13, 7, base, hi);
+            s.line(16, -3, 26, -8, 2, hi);
+            s.line(16, 3, 26, 7, 2, hi);
+            s.plate(25, -8, 4, 16, STEEL, EDGE);
+            s.box_at(26, -5, 2, 10, glow);
+        }
+        RelayCapsule => {
+            s.plate(6, -4, 22, 9, base, hi);
+            s.spindle(11, -3, 5, STEEL, glow);
+            s.spindle(19, 3, 5, STEEL, hi);
+            s.line(15, -2, 22, 4, 1, glow);
+            s.micro(24 * Q, -3, 12, 2, glow);
+        }
+        EarlyCatch => {
+            s.plate(1, -3, 23, 8, base, hi);
+            s.plate(6, -6, 14, 3, STEEL, EDGE);
+            s.line(12, 3, 20, 7, 2, hi);
+            s.plate(24, -2, 5, 5, STEEL, EDGE);
+            s.box_at(21, -1, 3, 3, glow);
+        }
+        SpellGlass => {
+            s.plate(3, -2, 12, 5, base, hi);
+            s.line(14, 0, 21, -8, 2, INK);
+            s.line(21, -8, 27, 0, 2, hi);
+            s.line(27, 0, 21, 8, 2, hi);
+            s.line(21, 8, 14, 0, 2, INK);
+            s.box_at(19, -3, 4, 7, glow);
+            s.box_at(25, -2, 4, 5, base);
+        }
+        LeadingScope => {
+            s.plate(2, -3, 19, 7, base, hi);
+            s.plate(10, -7, 9, 3, STEEL, EDGE);
+            s.box_at(14, -8, 2, 2, glow);
+            s.plate(20, -2, 9, 5, base, hi);
+            s.line(20, 2, 27, 6, 2, EDGE);
+            s.box_at(26, -1, 3, 2, glow);
+        }
+        DriftFins => {
+            s.plate(4, -3, 23, 7, base, hi);
+            s.line(10, -2, 16, -8, 3, INK);
+            s.line(10, 3, 16, 8, 2, hi);
+            s.plate(16, -8, 5, 4, base, hi);
+            s.plate(17, 5, 4, 3, base, hi);
+            s.plate(24, -2, 5, 6, STEEL, glow);
+        }
+        ConeCradle => {
+            s.plate(3, -6, 14, 11, base, hi);
+            s.line(15, -4, 26, -7, 4, STEEL);
+            s.line(15, 4, 26, 7, 4, STEEL);
+            s.plate(24, -7, 5, 14, base, hi);
+            s.micro(26 * Q, -3 * Q, 4, 6 * Q, glow);
         }
         SalvageGrip => {
             s.plate(5, -5, 17, 11, base, hi);

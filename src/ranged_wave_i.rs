@@ -293,7 +293,15 @@ impl Run {
                 }
                 let (x, y) = cross(a, b)?;
                 let clear = |p, q| line_clear(&self.layout.cover, p, q);
-                (clear((a.x, a.y), x) && clear((b.x, b.y), y) && clear(x, y)).then_some((j, x))
+                let inside = |(x, y): Pos| {
+                    (super::X.0..=super::X.1).contains(&x) && (super::Y.0..=super::Y.1).contains(&y)
+                };
+                (inside(x)
+                    && inside(y)
+                    && clear((a.x, a.y), x)
+                    && clear((b.x, b.y), y)
+                    && clear(x, y))
+                .then_some((j, x))
             }) else {
                 continue;
             };
@@ -343,5 +351,241 @@ impl Run {
         let c = self.ranged_i.barrel.take()?;
         self.ranged_i.flare = Some(Cue { ttl: 20, ..c });
         Some(c)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::delve::{Enemy, Mode, Prop, Rect, SPELL_COOLDOWNS};
+    fn foe(x: f32, y: f32) -> Enemy {
+        Enemy {
+            x,
+            y,
+            kind: 0,
+            hp: 80,
+            max_hp: 80,
+            windup: 400,
+            recovery: 0,
+            lunge: 0,
+            marked: 0,
+            cooldown: 0,
+            attack_dir: (0., 0.),
+        }
+    }
+    fn duel(id: u16) -> Run {
+        let mut r = Run::new();
+        r.mode = Mode::Fight;
+        r.gun_ids[0] = id;
+        r.layout.cover.clear();
+        r.props.clear();
+        r.enemies = vec![foe(330., 165.)];
+        r.auto_aim = false;
+        (r.px, r.py) = (170., 100.);
+        r
+    }
+    fn fire(r: &mut Run) {
+        r.step(Input {
+            fire: true,
+            ax: 1,
+            ..Default::default()
+        });
+    }
+    fn ticks(r: &mut Run, n: usize) {
+        for _ in 0..n {
+            r.step(Input::default());
+        }
+    }
+    fn rect(x: i32, y: i32, w: i32, h: i32) -> Rect {
+        Rect { x, y, w, h }
+    }
+    fn bullet(r: &mut Run, x: f32, y: f32, dir: Pos, hostile: bool) {
+        r.friendly(x, y, dir, r.build.stats(), false, false, 0);
+        r.shots.last_mut().unwrap().hostile = hostile;
+    }
+    #[test]
+    fn anchor_needs_fresh_press_and_real_open_footing_to_spend_stamina() {
+        let mut r = duel(94);
+        r.layout.cover.push(rect(223, 80, 8, 45));
+        for _ in 0..13 {
+            fire(&mut r);
+        }
+        assert!(r.dial_anchor().is_some());
+        assert_eq!(r.px, 170.);
+        let stamina = r.stamina;
+        ticks(&mut r, 1);
+        fire(&mut r);
+        assert!(r.px > 188. && r.px < 198.);
+        assert_eq!(r.attack_count, 1);
+        assert_eq!(r.stamina, stamina - 20.);
+        assert_eq!(r.dodge, 0);
+        assert_eq!(r.invuln, 0);
+        assert!(r.dial_anchor().is_none());
+        let mut r = duel(94);
+        r.layout.cover.push(rect(223, 80, 8, 45));
+        fire(&mut r);
+        ticks(&mut r, 12);
+        r.layout.cover.push(rect(184, 92, 1, 18));
+        let stamina = r.stamina;
+        fire(&mut r);
+        assert_eq!(r.px, 170.);
+        assert_eq!(r.stamina, stamina);
+        assert!(r.dial_anchor().is_some());
+    }
+    #[test]
+    fn listener_preserves_incoming_round_and_records_its_actual_source() {
+        let mut r = duel(95);
+        fire(&mut r);
+        bullet(&mut r, 215., 100., (-1., 0.), true);
+        ticks(&mut r, 5);
+        let source = r.dial_source().unwrap();
+        assert_eq!(source.at, (215., 100.));
+        assert_eq!(source.dir, (-1., 0.));
+        assert!(r.shots.iter().any(|p| p.hostile && p.vx < 0.));
+        assert!(!r.shots.iter().any(|p| p.motion == Motion::Listen));
+        let mut r = duel(95);
+        r.layout.cover.push(rect(193, 90, 3, 30));
+        fire(&mut r);
+        bullet(&mut r, 215., 100., (-1., 0.), true);
+        ticks(&mut r, 5);
+        assert!(r.dial_source().is_none());
+    }
+    #[test]
+    fn relay_spends_the_donor_and_never_turns_or_duplicates_the_receiver() {
+        let mut r = duel(96);
+        fire(&mut r);
+        bullet(&mut r, 216., 100., (-1., 0.), false);
+        r.shots.last_mut().unwrap().age = 28;
+        ticks(&mut r, 6);
+        assert_eq!(r.shots.len(), 1);
+        let p = &r.shots[0];
+        assert!(p.age > 28 && p.vx < 0. && p.motion == Motion::Normal);
+        assert_eq!(p.origin, (216., 100.));
+    }
+    #[test]
+    fn drawing_early_accelerates_one_legacy_scheduled_ray_in_actual_game() {
+        let mut r = duel(4); // String produces a delayed secondary at tick 8.
+        r.gun_ids[1] = 97;
+        fire(&mut r);
+        assert_eq!(r.queued_rays.len(), 1);
+        assert_eq!(r.shots.len(), 1);
+        r.step(Input {
+            weapon_shift: 1,
+            ..Default::default()
+        });
+        assert_eq!(r.active_gun_id(), 97);
+        assert_eq!(r.attack_count, 1);
+        assert_eq!(r.shots.len(), 2);
+        assert!(r.queued_rays.is_empty());
+        ticks(&mut r, 10);
+        assert_eq!(r.shots.len(), 2);
+    }
+    #[test]
+    fn spell_trade_removes_visible_spark_only_after_real_aimed_cast() {
+        let mut baseline = duel(98);
+        baseline.spells_unlocked = 1 << 1;
+        baseline.step(Input {
+            ax: 1,
+            spell: Some(1),
+            ..Default::default()
+        });
+        assert_eq!(baseline.spell_cooldown[1], SPELL_COOLDOWNS[1]);
+        let mut r = duel(98);
+        fire(&mut r);
+        r.step(Input {
+            ax: 1,
+            spell: Some(1),
+            ..Default::default()
+        });
+        assert_eq!(r.spell_cooldown[1], 0, "locked cast can't eat spark");
+        assert!(r.shots.iter().any(|p| p.motion == Motion::SpellDebt));
+        r.spells_unlocked = 1 << 1;
+        r.step(Input {
+            ax: 1,
+            spell: Some(1),
+            ..Default::default()
+        });
+        assert_eq!(r.spell_cooldown[1], baseline.spell_cooldown[1] - 34);
+        assert!(r.shots.iter().all(|p| p.motion != Motion::SpellDebt));
+    }
+    #[test]
+    fn lead_calculates_once_from_real_target_motion_without_homing() {
+        let mut r = duel(99);
+        r.enemies[0] = foe(229., 100.);
+        r.enemies[0].kind = 2;
+        r.enemies[0].attack_dir = (0., 1.);
+        r.enemies[0].windup = 0;
+        r.enemies[0].lunge = 4;
+        ticks(&mut r, 1);
+        fire(&mut r);
+        let dir = r
+            .shots
+            .iter()
+            .find(|p| p.motion == Motion::LeadLine)
+            .unwrap()
+            .heading;
+        assert!(dir.1 > 0.25);
+        r.enemies[0].y -= 90.;
+        ticks(&mut r, 3);
+        assert_eq!(r.shots[0].heading, dir);
+        let mut r = duel(99);
+        r.enemies[0] = foe(229., 100.);
+        ticks(&mut r, 1);
+        fire(&mut r);
+        assert_eq!(r.shots[0].heading, (1., 0.));
+    }
+    #[test]
+    fn drift_uses_actual_displacement_not_input_that_a_wall_prevented() {
+        let mut r = duel(100);
+        r.step(Input {
+            ax: 1,
+            dy: 1,
+            fire: true,
+            ..Default::default()
+        });
+        assert!(r.py > 100.);
+        assert!(r.shots[0].vy > 0.7);
+        let mut r = duel(100);
+        r.layout.cover.push(rect(155, 107, 38, 6));
+        r.step(Input {
+            ax: 1,
+            dy: 1,
+            fire: true,
+            ..Default::default()
+        });
+        assert_eq!(r.py, 100.);
+        assert_eq!(r.shots[0].vy, 0.);
+    }
+    #[test]
+    fn cone_narrows_real_barrel_damage_and_cannot_originate_a_new_fuse() {
+        let mut r = duel(101);
+        r.props = vec![Prop {
+            x: 201.,
+            y: 100.,
+            kind: BARREL,
+            spent: false,
+            fuse: 18,
+        }];
+        r.enemies = vec![foe(224., 100.), foe(191., 114.)];
+        let start = r.hp;
+        fire(&mut r);
+        ticks(&mut r, 17);
+        assert!(r.props[0].spent);
+        assert_eq!(r.enemies[0].hp, 74);
+        assert_eq!(r.enemies[1].hp, 80);
+        assert_eq!(r.hp, start);
+        assert!(r.dial_cone().is_some_and(|(_, seen)| seen));
+        let mut cold = duel(101);
+        cold.props = vec![Prop {
+            x: 201.,
+            y: 100.,
+            kind: BARREL,
+            spent: false,
+            fuse: 0,
+        }];
+        fire(&mut cold);
+        ticks(&mut cold, 7);
+        assert_eq!(cold.props[0].fuse, 0);
+        assert!(cold.dial_cone().is_none());
     }
 }

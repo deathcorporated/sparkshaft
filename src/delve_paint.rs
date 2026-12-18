@@ -1030,6 +1030,35 @@ fn hazard_tiles(c: &mut Canvas<'_>, r: &Run) {
 }
 
 fn arena_props(c: &mut Canvas<'_>, r: &Run) {
+    if let Some(m) = r.dial_anchor() {
+        let (x, y) = (m.at.0.round() as i32, m.at.1.round() as i32);
+        c.circle(x, y, 6, 0xd4edba, false);
+        c.circle(x, y, 3, 0xd4edba, true);
+        c.line((x - 4, y + 5), (x - 8, y + 9), 0xd4edba, false);
+    }
+    if let Some(m) = r.dial_source() {
+        let (x, y) = (m.at.0.round() as i32, m.at.1.round() as i32);
+        c.plate(x - 10, y - 9, 20, 5, INK);
+        for j in [-7, 0, 7] {
+            c.line((x + j - 2, y - 8), (x + j + 2, y - 8), 0xf4b1ce, false);
+        }
+        c.line((x, y - 4), (x, y - 1), 0xf4b1ce, false);
+    }
+    if let Some((m, active)) = r.dial_cone() {
+        let (x, y) = (m.at.0.round() as i32, m.at.1.round() as i32);
+        let len = if active { 44. } else { 21. };
+        let edges = [-0.902f32, 0.902].map(|a| {
+            let (si, co) = a.sin_cos();
+            (
+                x + ((m.dir.0 * co - m.dir.1 * si) * len).round() as i32,
+                y + ((m.dir.0 * si + m.dir.1 * co) * len).round() as i32,
+            )
+        });
+        for tip in edges {
+            c.line((x, y), tip, 0xffaa80, false);
+        }
+    }
+
     if let Some((x, y)) = r.workshop_wire() {
         let (x, y) = (x.round() as i32, y.round() as i32);
         c.line((x - 8, y - 7), (x + 8, y - 7), 0xfbb0a4, false);

@@ -94,6 +94,14 @@ fn motion_name(motion: Motion) -> &'static str {
         Motion::LungeHarness => "ПО КУРСУ РЫВКА",
         Motion::CarryBack => "ПОДБОР КЛЮЧА",
         Motion::CurtainSalvage => "РАЗБОР ШТОРКИ",
+        Motion::TetherAnchor => "ТЯГА К СТЕНЕ",
+        Motion::Listen => "СЛЕД СТРЕЛКА",
+        Motion::LifeRelay => "ПЕРЕДАЧА СРОКА",
+        Motion::EarlyDraw => "РАЗРЯД ПО СМЕНЕ",
+        Motion::SpellDebt => "ОБМЕН ИСКРЫ",
+        Motion::LeadLine => "КУРС НАПЕРЁД",
+        Motion::DriftFire => "КУРС ОТ ШАГА",
+        Motion::BarrelCone => "КОНУС ВЗРЫВА",
     }
 }
 
