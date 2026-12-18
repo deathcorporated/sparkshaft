@@ -124,3 +124,96 @@ pub(super) fn velocity(p:&mut Shot)->Option<XY>{
 impl Shot{
  pub fn apprentice_high(&self)->bool{self.motion==Motion::ApprenticeLoft&&(5..=13).contains(&self.elapsed)}
 }
+
+#[cfg(test)]
+mod tests{
+ use super::*;
+ use crate::ranged_apprentice::FIRST;
+ fn foe(x:f32,y:f32)->Enemy{
+  Enemy{x,y,hp:50,max_hp:50,kind:0,windup:0,recovery:700,attack_dir:(1.,0.),marked:0,cooldown:700,lunge:0}
+ }
+ fn lab(i:usize)->Run{
+  let mut r=Run::new();r.enter(1,0);(r.px,r.py)=(190.,125.);r.auto_aim=false;
+  r.layout.cover.clear();r.props.clear();r.enemies=vec![foe(345.,189.)];r.gun_ids[0]=(FIRST+i) as u16;r
+ }
+ fn fire(r:&mut Run){r.step(Input{fire:true,ax:1,..Default::default()});}
+ fn wait(r:&mut Run,n:u8){for _ in 0..n{r.step(Input::default());}}
+ #[test]
+ fn apprentice_short_arc_contacts_nearby_offaxis_body_and_dies_against_real_wall(){
+  let mut r=lab(0);r.enemies.push(foe(214.,137.));
+  fire(&mut r);assert!(r.shots[0].y<r.py);
+  wait(&mut r,11);assert!(r.enemies[1].hp<50);
+  let mut wall=lab(0);
+  wall.layout.cover.push(Rect{x:209,y:117,w:9,h:20});
+  wall.enemies.push(foe(214.,139.));
+  fire(&mut wall);wait(&mut wall,12);
+  assert_eq!(wall.enemies[1].hp,50);
+ }
+ #[test]
+ fn apprentice_single_saw_stays_on_one_side_then_returns_to_the_aim_line(){
+  let mut r=lab(1);fire(&mut r);wait(&mut r,5);
+  let peak=r.shots[0].y;assert!(peak>r.py+11.);
+  wait(&mut r,6);assert!((r.shots[0].y-r.py).abs()<0.5);
+  wait(&mut r,6);assert!((r.shots[0].y-peak).abs()<0.5);
+  assert_eq!(r.shots.len(),1);
+ }
+ #[test]
+ fn apprentice_spare_twin_moves_into_a_genuinely_vacated_corridor_only_once(){
+  let mut r=lab(2);
+  r.layout.cover.push(Rect{x:207,y:130,w:7,h:11});fire(&mut r);
+  assert_eq!(r.shots.len(),2);wait(&mut r,10);
+  assert_eq!(r.shots.len(),1);assert!(r.shots[0].y>r.py+3.);
+  for _ in 0..8{
+    if r.shots[0].motion==Motion::Normal{break;}
+    wait(&mut r,1);
+  }
+  assert_eq!(r.shots[0].motion,Motion::Normal);
+  let y=r.shots[0].y;assert!((y-r.py-10.).abs()<0.1);
+  wait(&mut r,4);assert!((r.shots[0].y-y).abs()<0.1);
+  let mut open=lab(2);fire(&mut open);wait(&mut open,10);
+  assert_eq!(open.shots.len(),2);assert!(open.shots.iter().all(|p|twin(p.motion)));
+  let mut muzzle=lab(2);muzzle.layout.cover.push(Rect{x:188,y:130,w:8,h:9});
+  fire(&mut muzzle);wait(&mut muzzle,10);
+  assert_eq!(muzzle.shots.len(),1);assert!(twin(muzzle.shots[0].motion));
+ }
+ #[test]
+ fn apprentice_graze_steers_one_actual_round_inward_not_to_far_side_or_through_wall(){
+  let mut r=lab(3);r.enemies.push(foe(224.,135.));
+  fire(&mut r);
+  let mut corrected=false;
+  for _ in 0..12 {
+   wait(&mut r,1);
+   corrected|=r.shots.iter().any(|p|p.motion==Motion::ApprenticeTurn);
+  }
+  assert!(corrected&&r.enemies[1].hp<50);
+  let mut far=lab(3);far.enemies.push(foe(224.,150.));fire(&mut far);wait(&mut far,12);
+  assert_eq!(far.enemies[1].hp,50);assert_eq!(far.shots[0].motion,Motion::ApprenticeGraze);
+ }
+ #[test]
+ fn apprentice_rotor_changes_actual_span_angle_and_counts_only_one_wide_contact(){
+  let mut r=lab(4);fire(&mut r);
+  let (a,b)=r.apprentice_visible_rotor(&r.shots[0]).unwrap();
+  wait(&mut r,3);
+  let (c,d)=r.apprentice_visible_rotor(&r.shots[0]).unwrap();
+  assert!((a.1-b.1).abs()>(c.1-d.1).abs()+8.);
+  let (x,y)=pos(&r.shots[0]);
+  r.enemies.push(foe(x-7.,y-5.));r.enemies.push(foe(x+7.,y+5.));
+  wait(&mut r,2);
+  assert_eq!((1..=2).filter(|&n|r.enemies[n].hp<50).count(),1);
+  assert!(!r.shots.iter().any(|p|p.motion==Motion::ApprenticeRotor));
+ }
+ #[test]
+ fn apprentice_loft_spares_real_low_barrel_but_not_valve_or_solid_wall(){
+  let barrel=arena_props::Prop{x:228.,y:125.,kind:arena_props::BARREL,spent:false,fuse:0};
+  let mut r=lab(5);r.props.push(barrel);r.enemies.push(foe(250.,125.));
+  fire(&mut r);wait(&mut r,14);
+  assert_eq!(r.props[0].fuse,0);assert!(!r.props[0].spent);
+  assert!(r.enemies[1].hp<50);
+  let mut valve=lab(5);valve.props.push(arena_props::Prop{kind:arena_props::VALVE,..barrel});
+  fire(&mut valve);wait(&mut valve,10);assert!(valve.props[0].fuse>0);
+  let mut wall=lab(5);wall.props.push(barrel);wall.enemies.push(foe(250.,125.));
+  wall.layout.cover.push(Rect{x:227,y:110,w:12,h:31});
+  fire(&mut wall);wait(&mut wall,14);
+  assert_eq!(wall.enemies[1].hp,50);
+ }
+}

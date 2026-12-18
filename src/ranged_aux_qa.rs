@@ -282,3 +282,45 @@ fn primer_first_sector_fabricates_loots_and_fires_without_class_or_tool() {
         assert!(decode_checkpoint(&checkpoint(&game(&loot).run)).unwrap().spare_guns.contains(&Some(id as u16)));
     }
 }
+
+#[test]
+fn apprentice_six_fire_through_real_early_forge_without_school_tool_or_mount() {
+    use KeyCode::*;
+    use sparkshaft::ranged_apprentice as apprentice;
+    for id in apprentice::FIRST..apprentice::FIRST+apprentice::COUNT {
+        let mut a=app();
+        {
+            let mut p=a.world_mut().resource_mut::<ArenaPlay>();
+            p.home=false;p.options.auto_aim=false;
+            assert!(p.town.hero.school.is_none());
+            let found=(GUNS[id].unlock.max(6)..=10).any(|depth|{
+                (1..96).any(|seed|{
+                    p.run.resume_seeded(depth-1,0,1,seed);
+                    p.run.forge_available()&&p.run.mode==Mode::Fork
+                })
+            });
+            assert!(found,"first-sector reachable bench for {}",GUNS[id].name);
+            (p.run.px,p.run.py)=p.run.bench_spot();
+        }
+        key(&mut a,KeyF);assert!(game(&a).run.bench_ui);
+        key(&mut a,Digit6);key(&mut a,Enter);
+        for _ in 0..GUNS.len(){
+            if game(&a).run.atelier_sel==id{break;}
+            key(&mut a,ArrowDown);
+        }
+        assert_eq!(game(&a).run.atelier_sel,id);
+        key(&mut a,Enter);assert_eq!(game(&a).run.active_gun_id(),id);
+        let restored=decode_checkpoint(&checkpoint(&game(&a).run)).unwrap();
+        assert_eq!(restored.active_gun_id(),id);
+        {
+            let mut p=a.world_mut().resource_mut::<ArenaPlay>();
+            p.run=restored;p.run.resume_seeded(1,0,1,116);
+            (p.run.px,p.run.py)=(178.,125.);
+            p.run.layout.cover.clear();p.run.props.clear();
+            assert!(p.run.equipped_expedition_tool().is_none()&&!p.run.mech.mounted());
+        }
+        key(&mut a,ArrowRight);key(&mut a,KeyJ);
+        assert_eq!(game(&a).run.attack_count,1);
+        assert_eq!(game(&a).run.shots.len(),if id==apprentice::FIRST+2 {2}else{1}, "{}",GUNS[id].name);
+    }
+}
