@@ -155,6 +155,14 @@ fn motion_name(motion: Motion) -> &'static str {
         Motion::ConduitCounter => "ОТБОЙ ОПЛАЧЕННОЙ ЯРОСТЬЮ",
         Motion::ConduitCrook => "ОБРАТНЫЙ ХОД ОТ МЕТКИ",
         Motion::ConduitReleased => "ПЕРЕНАПРАВЛЕННЫЙ СНАРЯД",
+        Motion::AuxSlotLatch | Motion::AuxSlotZero | Motion::AuxSlotOne => "ПАУЗА СЛОТОМ",
+        Motion::AuxOrbitSwap | Motion::AuxSwapped => "ОБМЕН КУРСАМИ",
+        Motion::AuxBorrowSpare | Motion::AuxBorrowed => "РЕЗЕРВНАЯ КАЛИБРОВКА",
+        Motion::AuxTapSplit | Motion::AuxSplitOut => "РУЧНОЙ РАЗЪЁМ",
+        Motion::AuxManualNock | Motion::AuxManualArmed => "РУЧНОЙ ВЗВОД",
+        Motion::AuxQueuedShift | Motion::AuxQueueMoved => "ПЕРЕНОС ТОЧКИ ВЫСТРЕЛА",
+        Motion::AuxRelayPickup | Motion::AuxPickupPark | Motion::AuxPickupOut => "ПОДХВАТ С ПОЛА",
+        Motion::AuxReceiptPath | Motion::AuxReceiptOut => "КУРС НА ПАРНУЮ ЦЕЛЬ",
     }
 }
 
