@@ -398,8 +398,11 @@ impl Run {
                 }
             }
             let moved = old_pos != (e.x, e.y);
-            if s.id==Ram && moved {
-                self.wave_a_signal(super::supercraft_wave_a::Signal::Pushed{target:n,from:(old_pos.0 as i32,old_pos.1 as i32)});
+            if s.id == Ram && moved {
+                self.wave_a_signal(super::supercraft_wave_a::Signal::Pushed {
+                    target: n,
+                    from: (old_pos.0 as i32, old_pos.1 as i32),
+                });
             }
             if let Some(stamp) = s.pair {
                 use crate::synergy::EventKind::*;

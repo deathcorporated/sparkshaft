@@ -628,3 +628,109 @@ mod confirmed_combat {
         assert_eq!(r.enemies[0].marked, 0);
     }
 }
+
+#[cfg(test)]
+mod pair_coexistence {
+    use super::*;
+    use crate::{
+        delve::melee::MeleeId, delve::weapon_profiles::WeaponUnit, delve_build::RANKS,
+        synergy::Effect,
+    };
+    #[test]
+    fn one_actual_parry_arms_one_craft_guard_and_one_pair_then_no_repeat() {
+        let mut r = Run::new();
+        r.mode = Mode::Fight;
+        r.px = 170.;
+        r.py = 116.;
+        r.auto_aim = false;
+        r.layout.cover.clear();
+        r.props.clear();
+        r.hero_guard_ready = false;
+        r.enemies = vec![Enemy {
+            x: 194.,
+            y: 116.,
+            kind: 0,
+            hp: 100,
+            max_hp: 100,
+            attack_dir: (0., 0.),
+            windup: 400,
+            recovery: 0,
+            marked: 0,
+            cooldown: 0,
+            lunge: 0,
+        }];
+        r.melee_loadout = Some(MeleeId::Damper);
+        r.set_pair_unlocked(true);
+        assert!(
+            r.select_weapon_pair([WeaponUnit::Melee(MeleeId::Damper), WeaponUnit::Ranged(1)])
+                .is_ok()
+        );
+        let id = RecipeId::Discharger;
+        let mut b = Build::default();
+        for (a, c) in id.spec().pairs {
+            b.owned[a as usize * RANKS] = true;
+            b.owned[c as usize * RANKS] = true;
+        }
+        let mut stock = WaveStock::default();
+        stock.buy(id, &mut 100);
+        stock.grant_clear(4);
+        r.fusion.open(6, false, false);
+        stock.craft(id, 48, &b, &mut r.fusion).unwrap();
+        assert!(r.equip_wave_a(Some(id), &stock));
+        r.step(Input {
+            melee_toggle: true,
+            ..Input::default()
+        });
+        r.step(Input {
+            ax: 1,
+            fire: true,
+            ..Input::default()
+        });
+        for _ in 0..3 {
+            r.step(Input::default());
+        }
+        r.friendly(
+            r.px + 22.,
+            r.py,
+            (-1., 0.),
+            r.build.stats(),
+            false,
+            false,
+            0,
+        );
+        r.shots.last_mut().unwrap().hostile = true;
+        r.step(Input::default());
+        assert!(r.wave_a.cue().is_some() && r.weapon_pair_pending().is_some());
+        assert_eq!(r.weapon_pair_receipt(), None);
+        r.hurt();
+        assert_eq!(r.hp, HP);
+        assert!(r.wave_a.cue().is_none());
+        r.step(Input {
+            melee_toggle: true,
+            ..Input::default()
+        });
+        r.step(Input {
+            weapon_shift: 1,
+            ..Input::default()
+        });
+        r.step(Input {
+            ax: 1,
+            fire: true,
+            ..Input::default()
+        });
+        for _ in 0..8 {
+            r.step(Input::default());
+        }
+        let once = r.weapon_pair_receipt().unwrap();
+        assert_eq!(once.proc.effect, Effect::Stagger { ticks: 10 });
+        for _ in 0..30 {
+            r.step(Input {
+                ax: 1,
+                fire: true,
+                ..Input::default()
+            });
+        }
+        assert_eq!(r.weapon_pair_receipt(), Some(once));
+        assert!(r.wave_a.cue().is_none());
+    }
+}
