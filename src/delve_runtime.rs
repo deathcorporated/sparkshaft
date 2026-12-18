@@ -2376,11 +2376,24 @@ fn update(
         if tap(Bind::SwitchWeapon) {
             p.pulse.weapon_shift = 1;
         }
-    } else if let Some(i) = [Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7]
-        .into_iter()
-        .position(|k| keys.just_pressed(k))
-    {
-        p.pulse.select = Some(i);
+    } else {
+        if p.run.mode == Mode::Fork
+            && p.run.run_seed != 0
+            && !p.run.bench_ui
+            && !interact
+            && !enter
+            && !tap(Bind::ForkEnter)
+            && !tap(Bind::ForkScrap)
+            && tap(Bind::SwitchWeapon)
+        {
+            p.pulse.weapon_shift = 1;
+        }
+        if let Some(i) = [Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7]
+            .into_iter()
+            .position(|k| keys.just_pressed(k))
+        {
+            p.pulse.select = Some(i);
+        }
     }
     let menu_back = tap(Bind::MenuLeft) || tap(Bind::MenuUp);
     let menu_next =
@@ -4674,3 +4687,7 @@ mod update_0141_qa;
 #[cfg(test)]
 #[path = "keyboard_recovery_0141_qa.rs"]
 mod keyboard_recovery_0141_qa;
+
+#[cfg(test)]
+#[path = "public_tab_qa.rs"]
+mod public_tab_qa;
