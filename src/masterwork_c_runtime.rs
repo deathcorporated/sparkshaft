@@ -153,9 +153,18 @@ enum Sheet {
     E,
     F,
     G,
+    H,
 }
 impl Sheet {
-    const ALL: [Self; 6] = [Self::C, Self::B, Self::D, Self::E, Self::F, Self::G];
+    const ALL: [Self; 7] = [
+        Self::C,
+        Self::B,
+        Self::D,
+        Self::E,
+        Self::F,
+        Self::G,
+        Self::H,
+    ];
     fn step(self, delta: i32) -> Self {
         Self::ALL[(self as i32 + delta).rem_euclid(Self::ALL.len() as i32) as usize]
     }
@@ -167,6 +176,7 @@ impl Sheet {
             Self::E => 'E',
             Self::F => 'F',
             Self::G => 'G',
+            Self::H => 'H',
         };
         format!(
             "СХЕМЫ / ЛИСТ {c}  {}/{}",
@@ -177,6 +187,7 @@ impl Sheet {
     fn late(self) -> Option<[late::Id; 4]> {
         match self {
             Self::G => Some(late::SHEET_G),
+            Self::H => Some(late::SHEET_H),
             _ => None,
         }
     }
@@ -657,7 +668,7 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
             Sheet::D => s.sheet_d.purse(),
             Sheet::E => s.sheet_e.purse(),
             Sheet::F => s.sheet_f.purse(),
-            Sheet::G => s.late.purse(),
+            Sheet::G | Sheet::H => s.late.purse(),
         };
         text(out, &format!("МАРКИ {marks}"), 263, 52, TEAL);
         if matches!(s.sheet, Sheet::D | Sheet::E | Sheet::F) || s.sheet.late().is_some() {
@@ -1378,3 +1389,7 @@ mod acceptance_f;
 #[cfg(test)]
 #[path = "masterwork_g_acceptance.rs"]
 mod acceptance_g;
+
+#[cfg(test)]
+#[path = "masterwork_h_acceptance.rs"]
+mod acceptance_h;

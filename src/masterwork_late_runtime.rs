@@ -5,17 +5,28 @@ use super::{
     shelf_kernel::{Catalog, Shelf as Kernel},
 };
 use sparkshaft::delve::masterwork_g::{Cue, Id as G};
+use sparkshaft::delve::masterwork_h::{Cue as CueH, Id as H};
 pub(super) const FILE: &str = "master-workshop-late-v1.txt";
 pub(super) type Shelf = Kernel<Id>;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Id {
     G(G),
+    H(H),
 }
 pub(super) const SHEET_G: [Id; 4] = [
     Id::G(G::Chute),
     Id::G(G::Swap),
     Id::G(G::Counter),
     Id::G(G::Hinge),
+];
+pub(super) const SHEET_H: [Id; 4] = [
+    Id::H(H::Weight),
+    Id::H(H::Smoke),
+    Id::H(H::Brake),
+    Id::H(H::Skid),
+];
+const LATE_ALL: [Id; 8] = [
+    SHEET_G[0], SHEET_G[1], SHEET_G[2], SHEET_G[3], SHEET_H[0], SHEET_H[1], SHEET_H[2], SHEET_H[3],
 ];
 impl Id {
     pub(super) fn spec(self) -> (&'static str, &'static str, u16, usize, u8) {
@@ -24,14 +35,21 @@ impl Id {
                 let s = id.spec();
                 (s.name, s.desc, s.price, s.depth, s.proof)
             }
+            Self::H(id) => {
+                let s = id.spec();
+                (s.name, s.desc, s.price, s.depth, s.proof)
+            }
         }
     }
     pub(super) fn from_run(r: &Run) -> Option<Self> {
-        r.workshop_g.selected().map(Self::G)
+        r.workshop_g
+            .selected()
+            .map(Self::G)
+            .or_else(|| r.workshop_h.selected().map(Self::H))
     }
 }
 impl Catalog for Id {
-    const ALL: &'static [Self] = &SHEET_G;
+    const ALL: &'static [Self] = &LATE_ALL;
     const ROWS: usize = 16;
     const FILE: &'static str = FILE;
     const HEADER: &'static str = "sparkshaft-master-workshop-late-v1";
@@ -40,6 +58,7 @@ impl Catalog for Id {
     fn code(self) -> u8 {
         match self {
             Self::G(id) => id as u8,
+            Self::H(id) => 4 + id as u8,
         }
     }
     fn from_code(n: u8) -> Option<Self> {
@@ -52,8 +71,8 @@ impl Catalog for Id {
         self.spec().3
     }
     fn equipment(r: &mut Run, id: Option<Self>) {
-        let g = id.map(|Self::G(id)| id);
-        r.equip_workshop_g(g);
+        r.equip_workshop_g(id.and_then(|x| if let Self::G(id) = x { Some(id) } else { None }));
+        r.equip_workshop_h(id.and_then(|x| if let Self::H(id) = x { Some(id) } else { None }));
         if id.is_some() {
             r.equip_workshop_c(None);
             r.equip_workshop_d(None);
@@ -64,7 +83,13 @@ impl Catalog for Id {
     }
 }
 pub(super) fn sigil(out: &mut [u8], id: Id, x: i32, y: i32) {
-    let Id::G(id) = id;
+    if let Id::H(id) = id {
+        sigil_h(out, id, x, y);
+        return;
+    }
+    let Id::G(id) = id else {
+        return;
+    };
     let r = crate::font::rect;
     let brass = 0xd7a36c;
     let mint = 0x9ce1d3;
@@ -95,6 +120,10 @@ pub(super) fn sigil(out: &mut [u8], id: Id, x: i32, y: i32) {
 }
 pub(super) fn combat(out: &mut [u8], r: &Run, bind: &str) {
     use crate::{font, hi_canvas::Canvas};
+    if r.workshop_h.selected().is_some() {
+        combat_h(out, r, bind);
+        return;
+    }
     let Some(id) = r.workshop_g.selected() else {
         return;
     };
@@ -148,4 +177,118 @@ pub(super) fn combat(out: &mut [u8], r: &Run, bind: &str) {
     };
     font::rect(out, 9, 190, 160, 11, 0x202c34);
     font::label(out, &format!("{bind}: {msg}"), 14, 192, 1, 0xefd1a5);
+}
+
+fn sigil_h(out: &mut [u8], id: H, x: i32, y: i32) {
+    let r = crate::font::rect;
+    let mint = 0x95cfcb;
+    let gold = 0xd8ae7d;
+    r(out, x, y, 12, 11, 0x16222e);
+    match id {
+        H::Weight => {
+            r(out, x + 2, y + 2, 8, 1, gold);
+            r(out, x + 3, y + 2, 2, 7, mint);
+            r(out, x + 7, y + 2, 2, 5, gold);
+        }
+        H::Smoke => {
+            for (dx, dy) in [(1, 3), (4, 5), (7, 7)] {
+                r(out, x + dx, y + dy, 4, 1, mint);
+            }
+        }
+        H::Brake => {
+            r(out, x + 1, y + 8, 10, 2, gold);
+            r(out, x + 3, y + 2, 6, 5, mint);
+            r(out, x + 4, y + 3, 4, 2, 0x16222e);
+        }
+        H::Skid => {
+            for (dx, dy) in [(2, 3), (4, 5), (6, 7)] {
+                r(out, x + dx, y + dy, 5, 1, gold);
+            }
+            r(out, x + 2, y + 7, 2, 2, mint);
+        }
+    }
+}
+fn combat_h(out: &mut [u8], r: &Run, bind: &str) {
+    use crate::{font, hi_canvas::Canvas};
+    let Some(id) = r.workshop_h.selected() else {
+        return;
+    };
+    let mut c = Canvas::new(out);
+    let pix = |(x, y): (f32, f32)| ((x * 4.).round() as i32, (y * 4.).round() as i32);
+    let line = |c: &mut Canvas<'_>, a, b, col| {
+        let (a, b) = (pix(a), pix(b));
+        c.line(a.0, a.1, b.0, b.1, col);
+    };
+    let gold = 0xd1ac83;
+    let teal = 0x91ccc8;
+    let plate = |c: &mut Canvas<'_>, at| {
+        let (x, y) = pix(at);
+        c.rect(x - 10, y - 6, 20, 12, 0x192633);
+        c.line(x - 9, y - 5, x + 9, y - 5, gold);
+        c.rect(x - 4, y - 1, 8, 4, teal);
+    };
+    let label = match r.workshop_h.cue() {
+        Some(CueH::Load { a, b, .. }) => {
+            if let (Some(a), Some(b)) = (r.enemies.get(a), r.enemies.get(b)) {
+                line(&mut c, (a.x, a.y - 7.), (b.x, b.y - 7.), gold);
+                plate(&mut c, (a.x, a.y - 7.));
+                plate(&mut c, (b.x, b.y - 7.));
+            }
+            "ПРОТИВОВЕС: ДВА ТЕЛА"
+        }
+        Some(CueH::SmokeStart { at, .. }) => {
+            plate(&mut c, at);
+            "ПОСТАВЬ ВТОРУЮ ОПОРУ"
+        }
+        Some(CueH::SmokeLine { a, b, .. }) => {
+            for i in (0..18).step_by(2) {
+                let q = |t: f32| (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+                line(&mut c, q(i as f32 / 18.), q((i + 1) as f32 / 18.), teal);
+                line(
+                    &mut c,
+                    q(i as f32 / 18. + 0.015),
+                    q((i + 1) as f32 / 18. + 0.015),
+                    0x607c80,
+                );
+            }
+            plate(&mut c, a);
+            plate(&mut c, b);
+            "ДЫМ: ВНЕ ПРИЦЕЛА"
+        }
+        Some(CueH::Brake {
+            barrel,
+            pad,
+            budget,
+            ..
+        }) => {
+            if let Some(p) = r.props.get(barrel) {
+                line(&mut c, pad, (p.x, p.y), gold);
+            }
+            plate(&mut c, pad);
+            let (x, y) = pix(pad);
+            c.rect(x - 12, y + 8, budget as i32, 2, teal);
+            "СТОЙ НА ПЕДАЛИ"
+        }
+        Some(CueH::SkidArm { at, .. }) => {
+            plate(&mut c, at);
+            "ВЫСТРЕЛИ В ПЛИТУ"
+        }
+        Some(CueH::Skid { at, tangent, .. }) => {
+            plate(&mut c, at);
+            for off in [-7., 0., 7.] {
+                let a = (at.0 + tangent.1 * off, at.1 - tangent.0 * off);
+                line(
+                    &mut c,
+                    (a.0 - tangent.0 * 10., a.1 - tangent.1 * 10.),
+                    (a.0 + tangent.0 * 10., a.1 + tangent.1 * 10.),
+                    teal,
+                )
+            }
+            "ПОЛОСА СКОЛЬЖЕНИЯ"
+        }
+        None if r.workshop_h.cooldown() > 0 => "ПЕРЕЗАРЯДКА",
+        None => id.spec().name,
+    };
+    font::rect(out, 9, 190, 160, 11, 0x202c34);
+    font::label(out, &format!("{bind}: {label}"), 14, 192, 1, 0xefd1a5);
 }
