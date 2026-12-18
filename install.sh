@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 set -euo pipefail
 
-version=0.14.1-hotfix.1
-sha256=801f8c0923b9cb4473f6551fa5914475e5b191263016884a1632f2378e0ed93f
+version=0.14.1-hotfix.2
+sha256=unpublished
 base="sparkshaft-${version}-linux-x86_64"
 url="https://github.com/deathcorporated/sparkshaft/releases/download/v${version}/${base}.tar.xz?download=1"
 
