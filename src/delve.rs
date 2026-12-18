@@ -30,6 +30,8 @@ pub mod supercraft_wave_a;
 pub mod masterwork_c;
 #[path = "masterwork_d.rs"]
 pub mod masterwork_d;
+#[path = "masterwork_e.rs"]
+pub mod masterwork_e;
 #[path = "supercraft_wave_b.rs"]
 pub mod supercraft_wave_b;
 
@@ -179,6 +181,7 @@ pub struct Shot {
     heading: (f32, f32),
     pair: Option<weapon_profiles::Stamp>,
     wave_b_slot: Option<(u8, u16)>,
+    master_e: masterwork_e::ShotState,
 }
 
 #[derive(Clone, Copy)]
@@ -235,6 +238,7 @@ pub enum CaseReward {
 pub struct Run {
     pub workshop_c: masterwork_c::Field,
     pub workshop_d: masterwork_d::State,
+    pub workshop_e: masterwork_e::State,
     pub wave_b: supercraft_wave_b::Combat,
     wave_b_hit_serial: u64,
     pub wave_a: supercraft_wave_a::WaveCombat,
@@ -397,6 +401,7 @@ impl Run {
             mech_wave_cd: 0,
             workshop_c: Default::default(),
             workshop_d: Default::default(),
+            workshop_e: Default::default(),
             wave_b: Default::default(),
             wave_b_hit_serial: 0,
             wave_a: Default::default(),
@@ -604,6 +609,7 @@ impl Run {
         self.wave_a_enter();
         self.wave_b_enter();
         self.workshop_d_enter();
+        self.workshop_e_enter();
         self.workshop_c_enter();
         self.extra_guardians = Default::default();
         self.melee = Default::default();
@@ -1690,6 +1696,7 @@ impl Run {
         }
         self.workshop_c_input(i, movement, pointing);
         self.workshop_d_step(i);
+        self.workshop_e_step(i);
         let haste = if self.magic.haste > 0 { 0.62 } else { 0. };
         let (direction, speed) = if self.dodge > 0 {
             self.wave_c_dash_motion(4.65)
@@ -1705,6 +1712,7 @@ impl Run {
             speed
         };
         let before_motion = (self.px, self.py);
+        let start_walk = (self.px, self.py);
         move_body(
             &self.layout.cover,
             &mut self.px,
@@ -1718,6 +1726,9 @@ impl Run {
         self.wave_h_retrieve();
         self.wave_i_movement(before_motion);
 
+        if i.dx != 0 || i.dy != 0 {
+            self.workshop_e_walk(start_walk);
+        }
         if was_dodging && self.dodge == 0 {
             self.wave_b_event(supercraft_wave_b::Event::DodgeEnded);
         }
@@ -2050,6 +2061,15 @@ impl Run {
             }
         }
         if !echo
+            && self.workshop_e.selected() == Some(masterwork_e::Id::Aperture)
+            && let Some(shot) = self
+                .shots
+                .get_mut(start..)
+                .and_then(|p| p.iter_mut().find(|p| !p.subshot))
+        {
+            shot.master_e.primary = true;
+        }
+        if !echo
             && (self.wave_b.active().is_some()
                 || self.workshop_d.selected() == Some(masterwork_d::Id::Delay))
         {
@@ -2222,6 +2242,7 @@ impl Run {
             heading: (dx, dy),
             pair,
             wave_b_slot: None,
+            master_e: Default::default(),
         });
     }
 
@@ -2444,6 +2465,7 @@ impl Run {
                 heading: (ax, ay),
                 pair: None,
                 wave_b_slot: None,
+                master_e: Default::default(),
             });
         }
     }
@@ -2569,6 +2591,7 @@ impl Run {
                 continue;
             }
             self.workshop_c_projectile(&mut p);
+            self.workshop_e_projectile(&mut p);
             let px = p.x + p.vx;
             let py = p.y + p.vy;
             if self.wave_b_projectile(&p, (px, py)) || self.workshop_d_capture(&p, (px, py)) {
@@ -2583,12 +2606,20 @@ impl Run {
             }
             let wall_x = px < X.0 || px > X.1;
             let wall_y = py < Y.0 || py > Y.1;
-            let cx = (!p.ghost || p.bounce > 0) && inside_cover(&self.layout.cover, px, p.y, 0.);
-            let cy = (!p.ghost || p.bounce > 0) && inside_cover(&self.layout.cover, p.x, py, 0.);
-            let corner = (!p.ghost || p.bounce > 0)
-                && inside_cover(&self.layout.cover, px, py, 0.)
-                && !cx
-                && !cy;
+            let inside = |x, y| {
+                if let Some(wall) = p.master_e.omit() {
+                    self.layout
+                        .cover
+                        .iter()
+                        .filter(|b| **b != wall)
+                        .any(|b| inside_cover(std::slice::from_ref(b), x, y, 0.))
+                } else {
+                    inside_cover(&self.layout.cover, x, y, 0.)
+                }
+            };
+            let cx = (!p.ghost || p.bounce > 0) && inside(px, p.y);
+            let cy = (!p.ghost || p.bounce > 0) && inside(p.x, py);
+            let corner = (!p.ghost || p.bounce > 0) && inside(px, py) && !cx && !cy;
             if wall_x || wall_y || cx || cy || corner {
                 if !p.hostile && !wall_x && !wall_y && (cx || cy || corner) {
                     if let Some(keep) = ranged_wave_c::glance(&mut p, cx, cy, corner) {

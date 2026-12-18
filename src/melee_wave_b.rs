@@ -119,6 +119,7 @@ fn impact(r: &mut Run, s: &Swing, n: usize, damage: i16, event: EventKind, mark:
         return;
     }
     r.workshop_d_melee(n);
+    r.workshop_e_melee(n);
     r.wave_b_consume_seam(n);
     if mark {
         r.enemies[n].marked = r.enemies[n].marked.max(65);

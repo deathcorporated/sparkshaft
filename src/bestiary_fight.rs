@@ -518,6 +518,7 @@ impl Run {
             heading: (dx, dy),
             pair: None,
             wave_b_slot: None,
+            master_e: Default::default(),
         });
     }
 }

@@ -302,6 +302,7 @@ mod tests {
             heading: (1., 0.),
             pair: None,
             wave_b_slot: None,
+            master_e: Default::default(),
         }
     }
 

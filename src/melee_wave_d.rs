@@ -138,6 +138,9 @@ fn hit(r: &mut Run, s: &Swing, i: usize, damage: i16, event: EventKind) -> bool 
     let hp = r.enemies[i].hp;
     r.damage(i, damage);
     let damaged = r.enemies[i].hp < hp;
+    if damaged {
+        r.workshop_e_melee(i);
+    }
     if damaged
         && r.enemies[i].hp > 0
         && let Some(pair) = s.pair
