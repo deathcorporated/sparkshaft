@@ -816,7 +816,14 @@ mod tests {
     #[test]
     fn bevy_wins_all_four_proofs_then_pays_once_and_recovers_the_bench_debit() {
         use KeyCode::*;
-        let root = std::env::temp_dir().join(format!("spark-workshop-c-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!(
+            "spark-workshop-c-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
         std::fs::create_dir(&root).unwrap();
         let mut state = super::super::load_play(&[], Some(root.clone())).unwrap();
         state.town.hero.award_campaign(1, false, false);
@@ -995,7 +1002,14 @@ mod tests {
     #[test]
     fn bevy_archive_victories_buy_and_forge_b_shared_page_rollback() {
         use KeyCode::*;
-        let root = std::env::temp_dir().join(format!("spark-workshop-b-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!(
+            "spark-workshop-b-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
         std::fs::create_dir(&root).unwrap();
         let mut initial = super::super::load_play(&[], Some(root.clone())).unwrap();
         initial.town.hero.award_campaign(1, false, false);
@@ -1150,3 +1164,7 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "masterwork_d_acceptance.rs"]
+mod acceptance_d;
