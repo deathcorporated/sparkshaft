@@ -89,6 +89,87 @@ pub fn navigate(selected: usize, dir: Direction) -> usize {
         .map_or(selected, |(_, _, id)| id)
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct WeaponPortrait {
+    base: usize,
+    relics: u8,
+    donors: [Option<usize>; 2],
+}
+
+fn weapon_portrait(r: &sparkshaft::delve::Run, slot: usize) -> Option<WeaponPortrait> {
+    let (base, gear) = if slot < 4 {
+        let raw = usize::from(r.spare_guns[slot]?);
+        (raw, r.spare_gun_meta[slot].map(|m| (m.gun, m.model_ids)))
+    } else {
+        let hand = slot.checked_sub(4)?;
+        let gun = r.fusion.slots.get(hand).copied().flatten()?;
+        let models = r.equipped_models(hand)?;
+        (usize::from(models[gun.weapon.index()]), Some((gun, models)))
+    };
+    let mut p = WeaponPortrait {
+        base,
+        relics: 0,
+        donors: [None; 2],
+    };
+    if let Some((g, models)) = gear {
+        p.relics = g.relics;
+        let mut n = 0;
+        for (frame, id) in models.into_iter().enumerate() {
+            if frame != g.weapon.index()
+                && g.patterns & (1 << frame) != 0
+                && sparkshaft::gun_catalog::GUNS.get(id as usize).is_some()
+            {
+                p.donors[n] = Some(usize::from(id));
+                n += 1;
+            }
+        }
+    }
+    Some(p)
+}
+
+fn focus_portrait(c: &mut Canvas<'_>, p: WeaponPortrait) -> bool {
+    let donors = p.donors.iter().flatten().count();
+    if donors == 0 {
+        let frame = Frame {
+            x: 279,
+            y: 165,
+            w: 72,
+            h: 27,
+        };
+        c.rect(279, 165, 72, 27, INK);
+        art::gun(c.0, p.base, frame, p.relics);
+        return false;
+    }
+    let width = [0, 64, 43][donors];
+    for (i, (id, label)) in std::iter::once(p.base)
+        .chain(p.donors.into_iter().flatten())
+        .zip(["БАЗА", "ДОН. I", "ДОН. II"])
+        .enumerate()
+    {
+        let x = 221 + i as i32 * (width + 1);
+        c.rect(x as usize, 165, width as usize, 27, INK);
+        c.label(
+            (x + 3) as usize,
+            166,
+            label,
+            1,
+            if i == 0 { ICE } else { GOLD },
+        );
+        art::gun(
+            c.0,
+            id,
+            Frame {
+                x: x + 1,
+                y: 174,
+                w: width - 2,
+                h: 17,
+            },
+            if i == 0 { p.relics } else { 0 },
+        );
+    }
+    true
+}
+
 pub fn paint(
     out: &mut [u8],
     r: &sparkshaft::delve::Run,
@@ -176,20 +257,7 @@ pub fn paint(
         );
     }
     c.rect(30, 162, 325, 1, BRASS);
-    let weapon = |id: usize| {
-        if id < 4 {
-            r.spare_guns[id]
-        } else {
-            r.fusion.slots[id - 4].map(|gun| r.gun_ids[gun.weapon.index()])
-        }
-    };
-    let relics = |id: usize| {
-        if id < 4 {
-            r.spare_gun_meta[id].map_or(0, |g| g.gun.relics)
-        } else {
-            r.fusion.slots[id - 4].map_or(0, |g| g.relics)
-        }
-    };
+    let weapon = |id: usize| weapon_portrait(r, id);
     for (slot, model) in [r.melee_loadout, r.melee_secondary].into_iter().enumerate() {
         if let Some(tool) = model {
             let x = 115 + slot as i32 * 27;
@@ -230,7 +298,16 @@ pub fn paint(
                 h: rect.h - 2,
             };
             if let Some(gun) = gun {
-                art::gun(c.0, gun as usize, inner, relics(id));
+                art::gun(c.0, gun.base, inner, gun.relics);
+                for i in 0..gun.donors.iter().flatten().count() {
+                    c.rect(
+                        (rect.x + 2) as usize + i * 3,
+                        (rect.y + rect.h - 4) as usize,
+                        2,
+                        2,
+                        GOLD,
+                    );
+                }
             } else if id >= 6 {
                 art::draw(
                     c.0,
@@ -255,7 +332,7 @@ pub fn paint(
     let (name, help) = match selected {
         0..=5 => {
             let name = weapon(selected)
-                .and_then(|id| sparkshaft::gun_catalog::GUNS.get(id as usize))
+                .and_then(|p| sparkshaft::gun_catalog::GUNS.get(p.base))
                 .map_or("ПУСТО", |g| g.name);
             let desc = if weapon(selected).is_none() {
                 "Выберите занятый слот"
@@ -272,26 +349,34 @@ pub fn paint(
         ),
         _ => ("", ""),
     };
-    if selected < 6
-        && let Some(id) = weapon(selected)
-    {
-        let preview = Frame {
-            x: 279,
-            y: 165,
-            w: 72,
-            h: 27,
-        };
-        c.rect(279, 165, 72, 27, INK);
-        art::gun(c.0, id as usize, preview, relics(selected));
-    }
+    let selected_gun = weapon(selected);
+    let hybrid = selected_gun.is_some_and(|p| focus_portrait(&mut c, p));
     c.label(30, 167, name, 1, ICE);
     c.label(30, 178, help, 1, PAPER);
+    let donors = if hybrid {
+        selected_gun.map(|p| {
+            p.donors
+                .into_iter()
+                .flatten()
+                .filter_map(|i| sparkshaft::gun_catalog::GUNS.get(i))
+                .map(|g| g.name)
+                .collect::<Vec<_>>()
+                .join(" + ")
+        })
+    } else {
+        None
+    };
+    let footer = notice
+        .map(str::to_string)
+        .or(donors)
+        .unwrap_or_else(|| "СТРЕЛКИ: ВЫБОР / I ИЛИ ESC: НАЗАД".into());
     c.label(
         30,
         190,
-        &notice
-            .map(|s| s.chars().take(52).collect::<String>())
-            .unwrap_or("СТРЕЛКИ: ВЫБОР / I ИЛИ ESC: НАЗАД".into()),
+        &footer
+            .chars()
+            .take(if hybrid { 30 } else { 41 })
+            .collect::<String>(),
         1,
         MUTE,
     );
@@ -363,6 +448,78 @@ mod bag_tests {
         assert_eq!(run.fusion.held_relics(), 1);
     }
 
+    #[test]
+    fn hybrid_portrait_uses_own_donors_in_both_hands_and_from_parked_snapshot() {
+        use sparkshaft::{
+            delve::Run,
+            delve_forge::{FusedGun, Weapon},
+            gun_catalog::GunId,
+        };
+        let mut r = Run::new();
+        r.gun_ids = [0, 1, 2];
+        let hybrid = FusedGun {
+            weapon: Weapon::Impulse,
+            patterns: 0b111,
+            relics: 0,
+        };
+        r.fusion.slots = [
+            Some(hybrid),
+            Some(FusedGun {
+                weapon: Weapon::Drill,
+                patterns: 0b110,
+                relics: 0,
+            }),
+        ];
+        let pick = |chassis| {
+            sparkshaft::gun_catalog::GUNS
+                .iter()
+                .enumerate()
+                .filter(|(_, g)| g.chassis == chassis)
+                .nth(1)
+                .unwrap()
+                .0 as GunId
+        };
+        let exact = [0, pick(1), pick(2)];
+        r.equipped_gun_models = [Some(exact), Some([0, 1, 2])];
+        assert_eq!(
+            weapon_portrait(&r, 4).unwrap().donors,
+            [Some(usize::from(exact[1])), Some(usize::from(exact[2]))]
+        );
+        assert_eq!(weapon_portrait(&r, 5).unwrap().donors, [Some(1), None]);
+        let mut a = vec![0; crate::hi_canvas::WIDTH * crate::hi_canvas::HEIGHT * 4];
+        let mut b = a.clone();
+        paint(&mut a, &r, 4, None, None, None);
+        r.equipped_gun_models[1] = Some([0, exact[1], 2]);
+        paint(&mut b, &r, 4, None, None, None);
+        let preview = |img: &[u8]| {
+            (165 * 4..192 * 4)
+                .flat_map(|y| {
+                    let from = (y * crate::hi_canvas::WIDTH + 221 * 4) * 4;
+                    &img[from..from + 132 * 16]
+                })
+                .copied()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            preview(&a),
+            preview(&b),
+            "other hand cannot replace the selected donor model"
+        );
+        r.bag_enter(4).unwrap();
+        assert_eq!(
+            weapon_portrait(&r, 0).unwrap().donors,
+            [Some(usize::from(exact[1])), Some(usize::from(exact[2]))]
+        );
+        paint(&mut b, &r, 0, None, None, None);
+        assert_eq!(
+            preview(&a),
+            preview(&b),
+            "same physical item keeps its portrait in spare storage"
+        );
+        if let Some(path) = std::env::var_os("SPARK_HYBRID_FRAME") {
+            std::fs::write(path, b).unwrap();
+        }
+    }
     #[test]
     fn bag_hit_and_navigation_reach_all_three_groups() {
         for (start, grid) in BAG_GRIDS {
