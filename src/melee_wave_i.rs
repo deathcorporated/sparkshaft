@@ -145,7 +145,7 @@ pub(super) fn active(r: &mut Run, s: &mut Swing, t: u8) -> bool {
                     },
                 ) && frozen
                 {
-                    r.magic.shatter_frost(i);
+                    r.magic.shatter_frost(i, !guardian(r.enemies[i].kind));
                     let at = q(r, i);
                     r.effect(at.0, at.1, 11., 13, 2);
                 }
@@ -323,7 +323,7 @@ mod tests {
         r.enemies.push(e(202., 125.));
         let id = SPELLS
             .iter()
-            .position(|s| s.primary == Effect::Mark && s.secondary == Effect::None)
+            .position(|s| s.primary == Effect::Mark && s.secondary == Effect::Drain)
             .unwrap();
         r.set_spellbook([Some(id as u16), None, None, None, None]);
         r.step(Input {

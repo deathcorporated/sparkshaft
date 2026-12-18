@@ -40,9 +40,12 @@ impl ActiveMagic {
     pub(super) fn frozen_for_tool(&self, n: usize) -> bool {
         self.ailments.get(n).is_some_and(|a| a.frozen > 0)
     }
-    pub(super) fn shatter_frost(&mut self, n: usize) {
+    pub(super) fn shatter_frost(&mut self, n: usize, chill_normal_foe: bool) {
         if let Some(a) = self.ailments.get_mut(n) {
             a.frozen = 0;
+            if chill_normal_foe {
+                a.chill = a.chill.max(15);
+            }
         }
     }
     pub(super) fn exposed(&self, n: usize) -> bool {
