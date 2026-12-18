@@ -5,6 +5,8 @@ use super::*;
 mod ranged_aux_next_runtime;
 #[path="ranged_aux_gear_runtime.rs"]
 mod ranged_aux_gear_runtime;
+#[path="ranged_aux_ballistic_runtime.rs"]
+mod ranged_aux_ballistic_runtime;
 pub(super) use ranged_aux_gear_runtime::AuxGear;
 type Point = (f32, f32);
 fn square(a: Point, b: Point) -> f32 {

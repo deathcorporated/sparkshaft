@@ -2,7 +2,7 @@
 //! An append-only authored catalog block, numbered by relative offset. Append
 //! after the main waves, not between existing records.
 use crate::gun_catalog::{GunSpec, Motion, Ray};
-pub const COUNT: usize = 32;
+pub const COUNT: usize = 40;
 const BAND: usize = 8;
 /// Real catalog markers allow another wave between the two auxiliary bands.
 /// Therefore existing IDs never change when this second band ships later.
@@ -10,6 +10,7 @@ pub const FIRST: usize = first_of(0);
 pub const FIRST_NEXT: usize = first_of(1);
 pub const FIRST_THIRD: usize = first_of(2);
 pub const FIRST_FOURTH: usize = first_of(3);
+pub const FIRST_FIFTH: usize = first_of(4);
 const fn first_of(band: usize) -> usize {
     let mut i = 0;
     loop {
@@ -22,6 +23,7 @@ const fn first_of(band: usize) -> usize {
                 || (band == 0 && matches!(ray.motion, Motion::AuxTwoCount))
                 || (band == 2 && matches!(ray.motion, Motion::AuxSlotLatch))
                 || (band == 3 && matches!(ray.motion, Motion::AuxSoloYoke))
+                || (band == 4 && matches!(ray.motion, Motion::AuxElliptic))
             {
                 return i;
             }
@@ -30,7 +32,7 @@ const fn first_of(band: usize) -> usize {
     }
 }
 pub fn relative(id: usize) -> Option<usize> {
-    [FIRST, FIRST_NEXT, FIRST_THIRD, FIRST_FOURTH]
+    [FIRST, FIRST_NEXT, FIRST_THIRD, FIRST_FOURTH, FIRST_FIFTH]
         .into_iter()
         .enumerate()
         .find_map(|(i, b)| {
@@ -41,7 +43,7 @@ pub fn relative(id: usize) -> Option<usize> {
 }
 pub const fn id(n: usize) -> Option<usize> {
     if n < COUNT {
-        Some([FIRST, FIRST_NEXT, FIRST_THIRD, FIRST_FOURTH][n / BAND] + n % BAND)
+        Some([FIRST, FIRST_NEXT, FIRST_THIRD, FIRST_FOURTH, FIRST_FIFTH][n / BAND] + n % BAND)
     } else {
         None
     }
@@ -68,6 +70,10 @@ pub const fn browser_tag(m: Motion) -> Option<u8> {
         | AuxFadingGuide | AuxGuideFollow => 2,
         AuxGearTempo | AuxTempoZero | AuxTempoOne | AuxTempoDone | AuxQuietCoil
         | AuxMuzzleTether | AuxMuzzleOut => 8,
+        AuxElliptic | AuxBodyBank | AuxBodyBankSpent => 2,
+        AuxPulseRow | AuxAccelerant | AuxSenseNail | AuxSensorWait => 8,
+        AuxExpanding | AuxBodySkip => 32,
+        AuxQuarterWing | AuxWingDone => 1,
         _ => return None,
     })
 }
@@ -412,6 +418,78 @@ pub const AUX: [GunSpec; COUNT] = [
         32,
         AuxFadingGuide,
         0.96
+    ),
+    gun!(
+        "ЭЛЛИПС",
+        "Рисует замкнутую петлю перед собой и гаснет у исходной точки.",
+        12,
+        0,
+        48,
+        AuxElliptic,
+        1.00
+    ),
+    gun!(
+        "РЯД ИМПУЛЬСОВ",
+        "Три близких импульса по полосе полёта, без урона за укрытием.",
+        16,
+        1,
+        39,
+        AuxPulseRow,
+        1.00
+    ),
+    gun!(
+        "РАЗГОННИК",
+        "Непрерывно разгоняется по прямой, не добавляя урона.",
+        19,
+        2,
+        27,
+        AuxAccelerant,
+        0.94
+    ),
+    gun!(
+        "КАПЛЯ ШИРИНЫ",
+        "Сечение снаряда расширяется. Краем задевает с меньшим уроном.",
+        23,
+        2,
+        31,
+        AuxExpanding,
+        0.98
+    ),
+    gun!(
+        "ПЕРЕСКОК",
+        "Середина полёта проходит сквозь врагов, но не сквозь стены.",
+        27,
+        2,
+        33,
+        AuxBodySkip,
+        1.02
+    ),
+    gun!(
+        "БОКОВОЙ ЛУЧ",
+        "На одиннадцатом кадре выпускает один боковой луч под прямым углом.",
+        31,
+        1,
+        35,
+        AuxQuarterWing,
+        0.96
+    ),
+    gun!(
+        "ОТСКОК ОТ ТЕЛА",
+        "Попадание по касательной даёт один отскок от тела, а не стены.",
+        35,
+        0,
+        36,
+        AuxBodyBank,
+        1.01
+    ),
+    gun!(
+        "ЧУТКИЙ ШТИФТ",
+        "Если не попал сразу, замирает и ждёт первого врага в открытом круге.",
+        42,
+        2,
+        41,
+        AuxSenseNail,
+        0.94
     ),
 ];
 #[cfg(test)]

@@ -158,6 +158,18 @@ pub enum Motion {
     AuxMuzzleOut,
     AuxShuttleRight,
     AuxGuideFollow,
+    AuxElliptic,
+    AuxPulseRow,
+    AuxAccelerant,
+    AuxExpanding,
+    AuxBodySkip,
+    AuxQuarterWing,
+    AuxBodyBank,
+    AuxSenseNail,
+    AuxWingDone,
+    AuxBodyBankSpent,
+    AuxSensorWait,
+
 
 
     ConduitFlare, ConduitIce, ConduitLatched, ConduitCounter, ConduitCrook, ConduitReleased,
@@ -725,6 +737,14 @@ pub const GUNS: [GunSpec; 150 + crate::ranged_aux_catalog::COUNT + crate::ranged
     crate::ranged_threadwork_catalog::CATALOG[5],
     crate::ranged_threadwork_catalog::CATALOG[6],
     crate::ranged_threadwork_catalog::CATALOG[7],
+    crate::ranged_aux_catalog::AUX[32],
+    crate::ranged_aux_catalog::AUX[33],
+    crate::ranged_aux_catalog::AUX[34],
+    crate::ranged_aux_catalog::AUX[35],
+    crate::ranged_aux_catalog::AUX[36],
+    crate::ranged_aux_catalog::AUX[37],
+    crate::ranged_aux_catalog::AUX[38],
+    crate::ranged_aux_catalog::AUX[39],
 ];
 pub const SIGNAL_FIRST: usize = crate::ranged_signal_catalog::first(&GUNS);
 pub const THREADWORK_FIRST: usize = crate::ranged_threadwork_catalog::first(&GUNS);

@@ -2960,6 +2960,10 @@ impl Run {
                 }
                 continue;
             }
+            if let Some(keep)=self.aux_v_flight(&mut p) {
+                if keep {kept.push(p);}
+                continue;
+            }
             if self.aux_wait(&mut p) || self.conduit_wants_wait(&mut p) || self.aux_gear_pause(&mut p) || self.aux_iv_flight(&mut p) {
                 kept.push(p);
                 continue;
@@ -3124,6 +3128,7 @@ impl Run {
                 }
             } else {
                 self.aux_brush(&mut p, (px, py));
+                if self.aux_v_radius(&p,(px,py)) {continue;}
                 if self.aux_next_floor(&p,(px,py)) {continue;}
                 if self.wave_f_fan_lane(&mut p, (px, py)) {
                     kept.push(p);
@@ -3259,6 +3264,10 @@ impl Run {
                     self.impact(&p, n, s);
                     self.aux_after_contact(&p, n, before, exposed);
                     p.damage = original_damage;
+                    if before > self.enemies[n].hp && self.aux_v_bank(&mut p,n) {
+                        kept.push(p);
+                        continue;
+                    }
                     if before > self.enemies[n].hp {
                         self.wave_l_after_hit(&p, n);
                         self.wave_n_opposite(&p, n);

@@ -415,6 +415,8 @@ mod ranged_profile_refinement;
 mod ranged_aux_art;
 #[path = "ranged_aux_art_ensemble.rs"]
 mod ranged_aux_art_ensemble;
+#[path = "ranged_aux_art_ballistic.rs"]
+mod ranged_aux_art_ballistic;
 #[path = "ranged_aux_art_gear.rs"]
 mod ranged_aux_art_gear;
 #[path = "ranged_aux_art_next.rs"]
@@ -1660,8 +1662,10 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
                 ranged_aux_art_next::stamp(&mut s, i - 8)
             } else if i < 24 {
                 ranged_aux_art_gear::stamp(&mut s, i - 16)
-            } else {
+            } else if i < 32 {
                 ranged_aux_art_ensemble::stamp(&mut s, i - 24)
+            } else {
+                ranged_aux_art_ballistic::stamp(&mut s, i - 32)
             }
         })
         && !sparkshaft::ranged_spell_conduit::relative(id)

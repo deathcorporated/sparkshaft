@@ -229,6 +229,14 @@ fn motion_name(motion: Motion) -> &'static str {
         Motion::AuxMuzzleTether | Motion::AuxMuzzleOut => "ЗАЖИМ У ДУЛА",
         Motion::AuxShuttleLeft | Motion::AuxShuttleRight => "ДВА ПОПАДАНИЯ",
         Motion::AuxFadingGuide | Motion::AuxGuideFollow => "СЛЕД ПРОБЫ",
+        Motion::AuxElliptic => "ЗАМКНУТАЯ ПЕТЛЯ",
+        Motion::AuxPulseRow => "ТРИ ИМПУЛЬСА",
+        Motion::AuxAccelerant => "РАЗГОН",
+        Motion::AuxExpanding => "ШИРОКИЙ КРАЙ",
+        Motion::AuxBodySkip => "ПЕРЕСКОК ТЕЛ",
+        Motion::AuxQuarterWing | Motion::AuxWingDone => "БОКОВОЙ ЛУЧ",
+        Motion::AuxBodyBank | Motion::AuxBodyBankSpent => "ОТСКОК ОТ ЦЕЛИ",
+        Motion::AuxSenseNail | Motion::AuxSensorWait => "ШТИФТ-ДАТЧИК",
     }
 }
 

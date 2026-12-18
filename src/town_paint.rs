@@ -960,6 +960,14 @@ fn arsenal(c: &mut Canvas<'_>, h: &Town) {
             AuxMuzzleTether | AuxMuzzleOut => 0xf1bfcb,
             AuxShuttleLeft | AuxShuttleRight => 0xa4e7ef,
             AuxFadingGuide | AuxGuideFollow => 0xcaa8ed,
+            AuxElliptic => 0x74d7cb,
+            AuxPulseRow => 0xffb68f,
+            AuxAccelerant => 0xf2c06f,
+            AuxExpanding => 0x99dbeb,
+            AuxBodySkip => 0xb5bdf7,
+            AuxQuarterWing | AuxWingDone => 0xa6edae,
+            AuxBodyBank | AuxBodyBankSpent => 0xddadd9,
+            AuxSenseNail | AuxSensorWait => 0xdbc49e,
         };
         let x = 237 + i32::from(ray.delay).min(24) * 4;
         let y = 154 + (ray.angle * 5.0).round().clamp(-4., 4.) as i32;
