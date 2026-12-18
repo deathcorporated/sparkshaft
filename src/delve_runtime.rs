@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#[path = "delve_runtime/outpost_epilogue.rs"]
+mod outpost_epilogue;
 use crate::{
     controls::{Action as Bind, Controls},
     controls_paint::ControlsMenu,
@@ -70,6 +72,7 @@ struct ArenaPlay {
     relay: Relay,
     roster: Roster,
     watching: Observation,
+    outpost_epilogue: outpost_epilogue::Circuit,
     story_exp: StoryExpeditions,
     story_battle: Option<StoryBattle>,
     story_return: Option<Run>,
@@ -466,6 +469,9 @@ fn story_controls(p: &mut ArenaPlay, keys: &ButtonInput<KeyCode>, enter: bool) -
     if !p.controls.just(keys, interact) {
         return false;
     }
+    if p.home && outpost_epilogue::talk(p) {
+        return true;
+    }
     if p.home
         && let Some(at) = roster_npc(p)
     {
@@ -562,6 +568,7 @@ fn start_full_game(p: &mut ArenaPlay) -> std::io::Result<()> {
     p.relay = Relay::default();
     p.roster = Roster::default();
     p.story_exp = StoryExpeditions::default();
+    p.outpost_epilogue = outpost_epilogue::Circuit::default();
     p.story_battle = None;
     p.story_return = None;
     p.watching = Observation::default();
@@ -1584,6 +1591,7 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         echo_done,
         outpost_done: echo_done && completed(Episode::Outpost),
     };
+    let outpost_epilogue = outpost_epilogue::Circuit::load(file.as_deref());
     let guardian_desk = guardian_desk_runtime::Session::load(
         file.as_deref(),
         town.hero.has_campaign_clear() || town.profile.plot_depth() >= 2,
@@ -1603,6 +1611,7 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         roster,
         watching: Observation::default(),
         story_exp,
+        outpost_epilogue,
         story_battle: None,
         story_return: None,
         story_page: None,
@@ -1905,8 +1914,9 @@ fn update(
     // Losing ownership isn't a release. This runs before all modal early
     // returns so the charged trigger cannot leak into the next gameplay tick.
     if !fire_context
-        || (p.mouse_armed && !keyboard_fire && (pointer.point.is_none()
-            || (!pointer.held && !pointer.released)))
+        || (p.mouse_armed
+            && !keyboard_fire
+            && (pointer.point.is_none() || (!pointer.held && !pointer.released)))
     {
         p.run.cancel_counterplay_charge(keyboard_fire);
     }
@@ -3423,6 +3433,9 @@ fn compose(
             }
         } else if p.home {
             town_paint::paint(out, &p.town);
+            if !p.settings_open && p.difficulty_open.is_none() && p.field_guide.is_none() {
+                outpost_epilogue::paint(out, &p);
+            }
             guardian_desk_runtime::sign(out, &p);
             if p.town.magic_menu {
                 Panel::Grimoire
