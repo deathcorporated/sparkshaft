@@ -79,6 +79,8 @@ pub mod ranged_wave_h;
 pub mod ranged_wave_i;
 #[path = "ranged_wave_j.rs"]
 pub mod ranged_wave_j;
+#[path = "ranged_wave_k.rs"]
+pub mod ranged_wave_k;
 #[path = "side_contour.rs"]
 pub mod side_contour;
 #[path = "weapon_profiles.rs"]
@@ -271,6 +273,7 @@ pub struct Run {
     ranged_h: ranged_wave_h::Kit,
     ranged_i: ranged_wave_i::Kit,
     ranged_j: ranged_wave_j::Kit,
+    ranged_k: ranged_wave_k::Kit,
     pub room: usize,
     pub route: u8,
     pub layout: Layout,
@@ -405,6 +408,7 @@ impl Run {
             ranged_h: Default::default(),
             ranged_i: Default::default(),
             ranged_j: Default::default(),
+            ranged_k: Default::default(),
             contour: Default::default(),
             mech: Default::default(),
             mech_wave_cd: 0,
@@ -638,6 +642,7 @@ impl Run {
         self.ranged_h = Default::default();
         self.ranged_i = Default::default();
         self.ranged_j = Default::default();
+        self.ranged_k = Default::default();
         self.aim_target = None;
         self.spell_lock = None;
         self.dodge = 0;
@@ -1560,7 +1565,7 @@ impl Run {
     fn fight(&mut self, i: Input) {
         let used_fixture_tool = self.workshop_f_interact(i);
         let used_h = self.workshop_h_step(i);
-        if i.forge && !used_fixture_tool && !used_h {
+        if i.forge && !used_fixture_tool && !used_h && !self.wave_k_ride(i) {
             self.toggle_vent();
         }
         self.pair_tick();
@@ -1586,9 +1591,11 @@ impl Run {
                 self.melee_active = false;
             }
             let from = self.weapon;
+            let donor = self.active_gun();
             self.shift_weapon();
             if self.weapon != from {
                 self.wave_i_draw(from);
+                self.wave_k_draw(donor);
             }
             if self.weapon != from && self.hero.signature(5) {
                 self.hero_switch_echo = true;
@@ -1625,6 +1632,7 @@ impl Run {
         self.wave_f_tick();
         self.wave_g_tick();
         self.wave_i_tick();
+        self.wave_k_tick();
         let mut pointing = unit(i.ax.signum() as f32, i.ay.signum() as f32);
         if pointing == (0., 0.)
             && let Some((x, y)) = i.pointer_aim
@@ -1741,6 +1749,7 @@ impl Run {
         self.wave_j_slide(before_motion, (direction.0 * speed, direction.1 * speed));
         self.wave_h_retrieve();
         self.wave_i_movement(before_motion);
+        self.wave_k_move(before_motion);
 
         self.workshop_f_after_motion(start_walk, i.dx != 0 || i.dy != 0);
         if i.dx != 0 || i.dy != 0 {
@@ -1812,6 +1821,7 @@ impl Run {
             && self.wave_d_can_fire(gun_id)
             && self.wave_h_can_fire(gun_id)
             && self.wave_j_can_fire(gun_id)
+            && self.wave_k_can_fire(gun_id)
         {
             self.attack_count = self.attack_count.saturating_add(1);
             if !self.wave_b_signal(gun_id) {
@@ -1872,6 +1882,7 @@ impl Run {
                             || ranged_wave_h::controlled(ray.motion)
                             || ranged_wave_i::controlled(ray.motion)
                             || ranged_wave_j::controlled(ray.motion)
+                            || ranged_wave_k::controlled(ray.motion)
                         {
                             Motion::Normal
                         } else {
@@ -1941,6 +1952,7 @@ impl Run {
         self.hazards_tick();
         let trip_positions = self.wave_c_crossing_snapshot();
         let photo_positions = self.wave_d_before_motion();
+        self.wave_k_cart_move();
         self.wave_i_think_before();
         let h_before = self.workshop_h_watch();
         self.think();
@@ -2027,6 +2039,7 @@ impl Run {
 
     fn shoot(&mut self, aim: (f32, f32), s: Stats, echo: bool, gun: usize) {
         let aim = self.wave_i_aim(gun, echo, aim);
+        let s = self.wave_k_borrowed_stats(gun, echo, s);
         let ((x, y), aim) = self.wave_e_launch(gun, echo, aim);
         let cross = self.wave_g_pair_origin(gun, echo, aim);
         let (x, y) = cross.unwrap_or((x, y));
@@ -2037,6 +2050,25 @@ impl Run {
                 gun as crate::gun_catalog::GunId,
             ))
         };
+        self.wave_k_start_trace(gun, echo, (x, y), aim);
+        if let Some(ports) = self.wave_k_parallel(gun, echo, (x, y), aim) {
+            for (n, origin) in ports.into_iter().flatten().enumerate() {
+                self.emit_ray(QueuedRay {
+                    frames: 1,
+                    origin,
+                    dir: aim,
+                    stats: s,
+                    frame: GUNS[gun].chassis,
+                    motion: Motion::ParallelRail,
+                    speed: 5.2,
+                    echo: false,
+                    subshot: n != 0,
+                    charge: self.charged(s),
+                    pair,
+                });
+            }
+            return;
+        }
         let start = self.shots.len();
         match gun {
             1 => {
@@ -2184,7 +2216,8 @@ impl Run {
                 || ranged_wave_g::controlled(motion)
                 || ranged_wave_h::controlled(motion)
                 || ranged_wave_i::controlled(motion)
-                || ranged_wave_j::controlled(motion))
+                || ranged_wave_j::controlled(motion)
+                || ranged_wave_k::controlled(motion))
         {
             Motion::Normal
         } else {
@@ -2254,6 +2287,7 @@ impl Run {
                 && !ranged_wave_h::controlled(motion)
                 && !ranged_wave_i::controlled(motion)
                 && !ranged_wave_j::controlled(motion)
+                && !ranged_wave_k::controlled(motion)
                 && (echo
                     || matches!(motion, Motion::Ghost)
                     || (s.phase
@@ -2586,6 +2620,7 @@ impl Run {
         self.wave_f_redirect_retort(&mut existing);
         self.wave_i_intercepts(&mut existing);
         self.wave_j_intercept(&mut existing);
+        self.wave_k_cross(&mut existing);
         let mut kept = Vec::with_capacity(existing.len());
         for mut p in existing.drain(..) {
             if p.age == 0 {
@@ -2597,6 +2632,14 @@ impl Run {
             if !self.projectile_motion(&mut p) || !self.wave_j_pivot(&mut p) {
                 continue;
             }
+            self.wave_k_trace(&mut p);
+            self.wave_k_sibling(&mut p);
+            if let Some(waiting) = self.wave_k_back_drive(&mut p) {
+                if waiting {
+                    kept.push(p);
+                }
+                continue;
+            }
             if p.motion == Motion::TurnCock {
                 kept.push(p);
                 continue;
@@ -2605,7 +2648,8 @@ impl Run {
                 self.area(p.x, p.y, 18., 2, None);
                 continue;
             }
-            if self.wave_h_plant(&p)
+            if self.wave_k_plant_cart(&p)
+                || self.wave_h_plant(&p)
                 || self.wave_g_plant(&p)
                 || self.wave_f_plant(&p)
                 || self.wave_c_plant(&p)
@@ -2657,7 +2701,8 @@ impl Run {
                         }
                         continue;
                     }
-                    if self.wave_j_cover_pad(&p, cx, cy, corner)
+                    if self.wave_k_wall_sibling(&p)
+                        || self.wave_j_cover_pad(&p, cx, cy, corner)
                         || self.wave_i_anchor_cover(&p)
                         || self.wave_h_recoil(&p)
                     {
@@ -2735,7 +2780,8 @@ impl Run {
                     }
                     ranged_wave_d::PropHit::None => {}
                 }
-                if self.wave_j_gap(&p, (px, py))
+                if self.wave_k_vent(&p, (px, py))
+                    || self.wave_j_gap(&p, (px, py))
                     || self.wave_j_warning(&p, (px, py))
                     || self.wave_j_lure(&p, (px, py))
                     || self.wave_i_prop(&p, (px, py))
@@ -2786,6 +2832,9 @@ impl Run {
                             | Motion::WarningShift
                             | Motion::LureUpdate
                             | Motion::DashPad
+                            | Motion::VentLift
+                            | Motion::RollingCart
+                            | Motion::EnemyPincers
                     ) {
                         continue;
                     }
