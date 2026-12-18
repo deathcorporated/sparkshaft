@@ -7,6 +7,8 @@ mod ranged_aux_next_runtime;
 mod ranged_aux_gear_runtime;
 #[path="ranged_aux_ballistic_runtime.rs"]
 mod ranged_aux_ballistic_runtime;
+#[path="ranged_aux_flight_runtime.rs"]
+mod ranged_aux_flight_runtime;
 pub(super) use ranged_aux_gear_runtime::AuxGear;
 type Point = (f32, f32);
 fn square(a: Point, b: Point) -> f32 {
@@ -131,6 +133,7 @@ impl Run {
         if p.hostile {
             return None;
         }
+        if let Some(reaction)=self.aux_vi_before_contact(p,n){return Some(reaction);}
         if p.motion == Motion::AuxPulseRow
             || p.motion == Motion::AuxBodySkip && (5..=12).contains(&p.elapsed)
         {

@@ -4,7 +4,7 @@ use super::*;
 use Motion::*;
 // Exact against narrow cover at low flight distances. A stepping line can
 // skip a thin plate entirely when its edges coincide with sample centers.
-fn v_clear(cover: &[Rect], a: Point, b: Point) -> bool {
+pub(super) fn v_clear(cover: &[Rect], a: Point, b: Point) -> bool {
     !cover.iter().any(|r| {
         let mut lo = 0f32;
         let mut hi = 1f32;

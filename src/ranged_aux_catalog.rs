@@ -2,7 +2,7 @@
 //! An append-only authored catalog block, numbered by relative offset. Append
 //! after the main waves, not between existing records.
 use crate::gun_catalog::{GunSpec, Motion, Ray};
-pub const COUNT: usize = 40;
+pub const COUNT: usize = 48;
 const BAND: usize = 8;
 /// Real catalog markers allow another wave between the two auxiliary bands.
 /// Therefore existing IDs never change when this second band ships later.
@@ -11,6 +11,7 @@ pub const FIRST_NEXT: usize = first_of(1);
 pub const FIRST_THIRD: usize = first_of(2);
 pub const FIRST_FOURTH: usize = first_of(3);
 pub const FIRST_FIFTH: usize = first_of(4);
+pub const FIRST_SIXTH: usize = first_of(5);
 const fn first_of(band: usize) -> usize {
     let mut i = 0;
     loop {
@@ -24,6 +25,7 @@ const fn first_of(band: usize) -> usize {
                 || (band == 2 && matches!(ray.motion, Motion::AuxSlotLatch))
                 || (band == 3 && matches!(ray.motion, Motion::AuxSoloYoke))
                 || (band == 4 && matches!(ray.motion, Motion::AuxElliptic))
+                || (band == 5 && matches!(ray.motion, Motion::AuxOpenSpiral))
             {
                 return i;
             }
@@ -32,18 +34,35 @@ const fn first_of(band: usize) -> usize {
     }
 }
 pub fn relative(id: usize) -> Option<usize> {
-    [FIRST, FIRST_NEXT, FIRST_THIRD, FIRST_FOURTH, FIRST_FIFTH]
-        .into_iter()
-        .enumerate()
-        .find_map(|(i, b)| {
-            id.checked_sub(b)
-                .filter(|&n| n < BAND)
-                .map(|n| n + i * BAND)
-        })
+    [
+        FIRST,
+        FIRST_NEXT,
+        FIRST_THIRD,
+        FIRST_FOURTH,
+        FIRST_FIFTH,
+        FIRST_SIXTH,
+    ]
+    .into_iter()
+    .enumerate()
+    .find_map(|(i, b)| {
+        id.checked_sub(b)
+            .filter(|&n| n < BAND)
+            .map(|n| n + i * BAND)
+    })
 }
 pub const fn id(n: usize) -> Option<usize> {
     if n < COUNT {
-        Some([FIRST, FIRST_NEXT, FIRST_THIRD, FIRST_FOURTH, FIRST_FIFTH][n / BAND] + n % BAND)
+        Some(
+            [
+                FIRST,
+                FIRST_NEXT,
+                FIRST_THIRD,
+                FIRST_FOURTH,
+                FIRST_FIFTH,
+                FIRST_SIXTH,
+            ][n / BAND]
+                + n % BAND,
+        )
     } else {
         None
     }
@@ -74,6 +93,10 @@ pub const fn browser_tag(m: Motion) -> Option<u8> {
         AuxPulseRow | AuxAccelerant | AuxSenseNail | AuxSensorWait => 8,
         AuxExpanding | AuxBodySkip => 32,
         AuxQuarterWing | AuxWingDone => 1,
+        AuxOpenSpiral | AuxWaveNorth | AuxWaveSouth | AuxCubicPath | AuxFlankArc | AuxFlankWrap
+        | AuxFlankBite | AuxShearTips => 2,
+        AuxImpactRecoil | AuxCounterAim => 8,
+        AuxFinitePierce | AuxFiniteSpent => 32,
         _ => return None,
     })
 }
@@ -490,6 +513,90 @@ pub const AUX: [GunSpec; COUNT] = [
         41,
         AuxSenseNail,
         0.94
+    ),
+    gun!(
+        "РАСТУЩАЯ СПИРАЛЬ",
+        "Раскрывается вокруг точки запуска и гаснет на внешнем витке.",
+        14,
+        0,
+        37,
+        AuxOpenSpiral,
+        0.97
+    ),
+    GunSpec {
+        name: "ДВЕ ВОЛНЫ",
+        desc: "Две раздельные иглы синхронно изгибаются по сторонам прицела.",
+        unlock: 17,
+        chassis: 1,
+        cooldown: 32,
+        pattern: &[
+            Ray {
+                angle: 0.,
+                delay: 0,
+                motion: Motion::AuxWaveNorth,
+                speed: 0.99,
+            },
+            Ray {
+                angle: 0.,
+                delay: 0,
+                motion: Motion::AuxWaveSouth,
+                speed: 0.99,
+            },
+        ],
+    },
+    gun!(
+        "КРИВАЯ ПРАВИЛА",
+        "Один раз загибается влево и вправо и возвращается к оси прицела.",
+        21,
+        0,
+        30,
+        AuxCubicPath,
+        0.99
+    ),
+    gun!(
+        "ВИТОК ЗА СПИНУ",
+        "Огибает первую видимую обычную цель и бьёт с тыла. Стены остаются.",
+        25,
+        2,
+        39,
+        AuxFlankArc,
+        0.95
+    ),
+    gun!(
+        "УДАРНЫЙ ОТКАТ",
+        "Попал по живой цели: герой безопасно отступает по линии выстрела.",
+        29,
+        2,
+        35,
+        AuxImpactRecoil,
+        0.99
+    ),
+    gun!(
+        "ОБРАТНЫЙ ТОРМОЗ",
+        "Прицел в обратную сторону замедляет уже летящую пулю, не меняя курс.",
+        33,
+        0,
+        32,
+        AuxCounterAim,
+        1.00
+    ),
+    gun!(
+        "ВРАЩАЮЩИЕСЯ КРОМКИ",
+        "Бьют две видимые вращающиеся кромки, а не пустая середина.",
+        37,
+        1,
+        34,
+        AuxShearTips,
+        1.00
+    ),
+    gun!(
+        "МЯГКИЙ ПРОБОЙ",
+        "Проходит через одно тело. Второй удар получается медленнее и слабее.",
+        42,
+        2,
+        34,
+        AuxFinitePierce,
+        0.96
     ),
 ];
 #[cfg(test)]

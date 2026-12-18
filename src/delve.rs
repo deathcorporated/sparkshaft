@@ -3021,7 +3021,7 @@ impl Run {
                 }
                 continue;
             }
-            if let Some(keep)=self.aux_v_flight(&mut p) {
+            if let Some(keep)=self.aux_vi_flight(&mut p).or_else(|| self.aux_v_flight(&mut p)) {
                 if keep {kept.push(p);}
                 continue;
             }
@@ -3199,7 +3199,7 @@ impl Run {
                 }
             } else {
                 self.aux_brush(&mut p, (px, py));
-                if self.aux_v_radius(&p,(px,py)) {continue;}
+                if self.aux_v_radius(&p,(px,py)) || self.aux_vi_tips(&p, (px, py), s) {continue;}
                 if self.aux_next_floor(&p,(px,py)) {continue;}
                 if self.wave_f_fan_lane(&mut p, (px, py)) {
                     kept.push(p);
@@ -3347,7 +3347,7 @@ impl Run {
                     self.impact(&p, n, s);
                     self.aux_after_contact(&p, n, before, exposed);
                     p.damage = original_damage;
-                    if before > self.enemies[n].hp && self.aux_v_bank(&mut p,n) {
+                    if before > self.enemies[n].hp && (self.aux_v_bank(&mut p,n) || self.aux_vi_landed(&mut p,n)) {
                         kept.push(p);
                         continue;
                     }

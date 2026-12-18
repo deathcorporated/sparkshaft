@@ -169,6 +169,19 @@ pub enum Motion {
     AuxWingDone,
     AuxBodyBankSpent,
     AuxSensorWait,
+    AuxOpenSpiral,
+    AuxWaveNorth,
+    AuxCubicPath,
+    AuxFlankArc,
+    AuxImpactRecoil,
+    AuxCounterAim,
+    AuxShearTips,
+    AuxFinitePierce,
+    AuxWaveSouth,
+    AuxFlankWrap,
+    AuxFlankBite,
+    AuxFiniteSpent,
+
 
 
 
@@ -789,6 +802,14 @@ pub const GUNS: [GunSpec; 158 + crate::ranged_aux_catalog::COUNT + crate::ranged
     crate::ranged_guardrails::CATALOG[1],
     crate::ranged_guardrails::CATALOG[2],
     crate::ranged_guardrails::CATALOG[3],
+    crate::ranged_aux_catalog::AUX[40],
+    crate::ranged_aux_catalog::AUX[41],
+    crate::ranged_aux_catalog::AUX[42],
+    crate::ranged_aux_catalog::AUX[43],
+    crate::ranged_aux_catalog::AUX[44],
+    crate::ranged_aux_catalog::AUX[45],
+    crate::ranged_aux_catalog::AUX[46],
+    crate::ranged_aux_catalog::AUX[47],
 ];
 pub const SIGNAL_FIRST: usize = crate::ranged_signal_catalog::first(&GUNS);
 pub const THREADWORK_FIRST: usize = crate::ranged_threadwork_catalog::first(&GUNS);
@@ -853,7 +874,7 @@ mod tests {
                 && i != crate::ranged_guardrails::FIRST
                 && i != crate::ranged_aux_catalog::FIRST_FOURTH
                 && i != crate::ranged_aux_catalog::FIRST_FIFTH
-                && i != crate::ranged_spell_conduit::FIRST
+                && i != crate::ranged_aux_catalog::FIRST_SIXTH
                 && i != crate::delve::ranged_rescue::FIRST
             {
                 assert!(spec.unlock > GUNS[i - 1].unlock,"unlock order at {i}: {}",spec.name);

@@ -2663,6 +2663,17 @@ pub fn paint_adjusted_bound(
                 }
             }
         }
+        if let Some(tips) = b.aux_shear_edges() {
+            for (x, y) in tips.map(|(x, y)| (x.round() as i32, y.round() as i32)) {
+                if (15..=369).contains(&x) && (57..=200).contains(&y) {
+                    c.circle(x, y, 2, 0x274c40, true);
+                    c.p(x, y, 0xccf9bf);
+                    c.p(x + 1, y, 0x7edca4);
+                }
+            }
+            // The rotating tips, not the center, can hit.
+            continue;
+        }
         if b.conduit_held() {
             let (x,y)=(b.x.round() as i32,b.y.round() as i32);
             c.circle(x, y, 4, 0xa4e0fa, false);

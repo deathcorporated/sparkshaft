@@ -7,7 +7,7 @@ use Motion::*;
 #[derive(Default)]
 pub(in super::super) struct AuxGear {
     held: bool,
-    pointing: Option<Point>,
+    pub(in super::super) pointing: Option<Point>,
     queue_slot: Option<u8>,
     receipt: Option<u64>,
     ensemble: ranged_aux_ensemble_runtime::Ensemble,

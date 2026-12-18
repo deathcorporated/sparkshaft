@@ -254,6 +254,14 @@ fn motion_name(motion: Motion) -> &'static str {
         Motion::RescueSurvey => "БЛИЖНИЙ ЗАМЕР",
         Motion::RescueSurveyExtended => "ЗАМЕР: ДАЛЬНИЙ ЗАРЯД",
         Motion::RescueSpacing => "ДИСТАНЦИЯ ОТ ГЕРОЯ",
+        Motion::AuxOpenSpiral => "РАСТУЩАЯ СПИРАЛЬ",
+        Motion::AuxWaveNorth | Motion::AuxWaveSouth => "ДВЕ ВОЛНЫ",
+        Motion::AuxCubicPath => "S-КРИВАЯ",
+        Motion::AuxFlankArc | Motion::AuxFlankWrap | Motion::AuxFlankBite => "ОБХОД ТЕЛА",
+        Motion::AuxImpactRecoil => "ОТКАТ ОТ ПОПАДАНИЯ",
+        Motion::AuxCounterAim => "РУЧНОЙ ТОРМОЗ",
+        Motion::AuxShearTips => "ВРАЩАЮЩИЕСЯ КРОМКИ",
+        Motion::AuxFinitePierce | Motion::AuxFiniteSpent => "МЯГКИЙ ПРОБОЙ",
     }
 }
 
