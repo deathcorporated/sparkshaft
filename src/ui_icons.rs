@@ -758,7 +758,7 @@ mod tests {
             assert!(old.is_none(), "shape collision: {old:?} and {icon:?}");
             assert!(g.iter().map(|r| r.count_ones()).sum::<u32>() >= 12);
         }
-        assert_eq!(used.len(), 23 + GUNS.len());
+        assert_eq!(used.len(), 23 + sparkshaft::gun_catalog::GUNS.len());
     }
 
     #[test]
