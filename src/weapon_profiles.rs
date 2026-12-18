@@ -141,7 +141,7 @@ pub(super) struct BattlePairs {
 }
 impl BattlePairs {
     fn configure(&mut self, p: PairPlan) {
-        self.configured=Some(p);
+        self.configured = Some(p);
         self.revision = self.revision.saturating_add(1);
         self.volley = [None; 2];
         self.receipt = None;
@@ -206,17 +206,28 @@ impl Run {
         }
         result
     }
-    fn mark_ready(&self,profile:WeaponProfile)->bool {
-        if !profile.mark_needs_module || self.build.stats().mark {
+    fn mark_ready(&self, profile: WeaponProfile) -> bool {
+        if !profile.mark_needs_module
+            || self.build.owned
+                [crate::delve_build::Effect::Mark as usize * crate::delve_build::RANKS]
+        {
             return true;
         }
-        let WeaponUnit::Ranged(model)=profile.unit else {return false};
-        self.fusion.slots.iter().flatten().any(|g|
-            self.gun_ids[g.weapon.index()]==model && g.relics & 2 != 0)
+        let WeaponUnit::Ranged(model) = profile.unit else {
+            return false;
+        };
+        self.fusion
+            .slots
+            .iter()
+            .flatten()
+            .any(|g| self.gun_ids[g.weapon.index()] == model && g.relics & 2 != 0)
     }
-    fn plan_in_run(&self,pair:[WeaponUnit;2])->Option<PairPlan> {
-        let p=plan(pair)?;
-        Some(p.with_universal_relay([self.mark_ready(profile(pair[0])?),self.mark_ready(profile(pair[1])?)]))
+    fn plan_in_run(&self, pair: [WeaponUnit; 2]) -> Option<PairPlan> {
+        let p = plan(pair)?;
+        Some(p.with_universal_relay([
+            self.mark_ready(profile(pair[0])?),
+            self.mark_ready(profile(pair[1])?),
+        ]))
     }
     pub fn preview_weapon_pair(&self, pair: [WeaponUnit; 2]) -> Option<Vec<PairDirection>> {
         let p = self.plan_in_run(pair)?;
@@ -263,7 +274,7 @@ impl Run {
     }
     pub fn select_weapon_pair(&mut self, pair: [WeaponUnit; 2]) -> Result<(), PairError> {
         let p = self.eligible_pair_plan(pair)?;
-        if Some(pair) != self.battle_pairs.selected || self.battle_pairs.configured!=Some(p) {
+        if Some(pair) != self.battle_pairs.selected || self.battle_pairs.configured != Some(p) {
             self.battle_pairs.selected = Some(pair);
             self.battle_pairs.configure(p);
         }
@@ -309,7 +320,10 @@ impl Run {
         self.battle_pairs.state.as_ref()?.waiting()
     }
     pub(super) fn pair_room(&mut self) {
-        if let Some(p) = self.selected_weapon_pair().and_then(|pair|self.plan_in_run(pair)) {
+        if let Some(p) = self
+            .selected_weapon_pair()
+            .and_then(|pair| self.plan_in_run(pair))
+        {
             self.battle_pairs.configure(p);
         } else {
             self.battle_pairs.selected = None;
@@ -321,7 +335,15 @@ impl Run {
         if let Some(s) = &mut self.battle_pairs.state {
             s.tick(self.battle_pairs.tick);
         }
-        if self.battle_pairs.selected.is_some() && self.selected_weapon_pair().is_none() {
+        if let Some(pair) = self.selected_weapon_pair() {
+            // A module or socket can change the opener while both tools stay
+            // equipped. Reconfigure stamps without resetting the cooldown.
+            if let Some(p) = self.plan_in_run(pair)
+                && self.battle_pairs.configured != Some(p)
+            {
+                self.battle_pairs.configure(p);
+            }
+        } else if self.battle_pairs.selected.is_some() {
             self.battle_pairs.selected = None;
             self.battle_pairs.receipt = None;
         }
@@ -349,7 +371,11 @@ impl Run {
             return;
         }
         let r = usize::from(stamp.role == Role::Partner);
-        let ready=self.battle_pairs.state.as_ref().and_then(|s|s.opener_rule(stamp.role));
+        let ready = self
+            .battle_pairs
+            .state
+            .as_ref()
+            .and_then(|s| s.opener_rule(stamp.role));
         let kind = match ready.map(|r| r.trigger) {
             Some(EventKind::MarkApplied) if applied_mark => EventKind::MarkApplied,
             Some(EventKind::VolleyHit) if self.battle_pairs.volley[r] != Some(stamp.attack) => {
@@ -437,23 +463,23 @@ impl Run {
                 self.damage_raw(n, i16::from(damage));
                 self.enemies[n].hp < hp
             }
-            Effect::Brace {ticks} => {
-                let raised=u16::from(ticks).max(self.invuln);
-                let changed=raised>self.invuln;
-                self.invuln=raised;
+            Effect::Brace { ticks } => {
+                let raised = u16::from(ticks).max(self.invuln);
+                let changed = raised > self.invuln;
+                self.invuln = raised;
                 changed
             }
-            Effect::Recharge {amount} => {
-                let old=self.stamina;
-                self.stamina=(old+f32::from(amount)).min(super::STAMINA);
-                self.stamina>old
+            Effect::Recharge { amount } => {
+                let old = self.stamina;
+                self.stamina = (old + f32::from(amount)).min(super::STAMINA);
+                self.stamina > old
             }
             _ => false,
         };
         if applied {
-            let (x,y)=match proc.effect {
-                Effect::Brace{..}|Effect::Recharge{..}=>(self.px,self.py),
-                _=>pos,
+            let (x, y) = match proc.effect {
+                Effect::Brace { .. } | Effect::Recharge { .. } => (self.px, self.py),
+                _ => pos,
             };
             self.effect(x, y, 10., 15, 5);
         }

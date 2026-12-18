@@ -169,7 +169,7 @@ fn effect(e: Effect) -> String {
         Effect::Echo { damage } => format!("ОДНО ЭХО · +{damage} УРОНА"),
         Effect::Repulse { .. } => "ДОПОЛНИТЕЛЬНЫЙ ТОЛЧОК".into(),
         Effect::Cut { bonus } => format!("ОДИН НАДРЕЗ · +{bonus} УРОНА"),
-        Effect::Brace { ticks } => format!("КОРОТКАЯ ЗАЩИТА · {}",seconds(u64::from(ticks))),
+        Effect::Brace { ticks } => format!("КОРОТКАЯ ЗАЩИТА · {}", seconds(u64::from(ticks))),
         Effect::Recharge { amount } => format!("ВЕРНЁТ {amount} ВЫНОСЛИВОСТИ"),
     }
 }
@@ -190,9 +190,15 @@ fn ready(d: PairDirection) -> bool {
     !d.rule.missing_opener && !d.rule.missing_partner
 }
 fn direction_model(rows: &[PairDirection], role: Role) -> Option<PairDirection> {
-    rows.iter().copied().find(|&d|d.role==role && ready(d) && !d.missing_mark_module)
-        .or_else(||rows.iter().copied().filter(|d|d.role==role)
-            .min_by_key(|d|u8::from(d.rule.missing_opener)+u8::from(d.rule.missing_partner)))
+    rows.iter()
+        .copied()
+        .find(|&d| d.role == role && ready(d) && !d.missing_mark_module)
+        .or_else(|| {
+            rows.iter()
+                .copied()
+                .filter(|d| d.role == role)
+                .min_by_key(|d| u8::from(d.rule.missing_opener) + u8::from(d.rule.missing_partner))
+        })
 }
 
 fn dir_card(c: &mut Canvas<'_>, y: i32, role: Role, line: Option<PairDirection>) {
