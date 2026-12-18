@@ -279,6 +279,10 @@ pub struct Run {
     pub field_notice: u8,
     pub spare_guns: [Option<GunId>; 4],
     pub spare_gun_meta: [Option<inventory_arena::ArenaStoredGun>; 4],
+    /// Each physical equipped slot can own donor models independently. Legacy
+    /// and untouched starter weapons fall back to their original shared table.
+    pub equipped_gun_models: [Option<[GunId; 3]>; 2],
+    pub field_crate_taken: bool,
     pub upgrade_kits: u8,
     pub props: Vec<Prop>,
     pub hazards: Vec<Hazard>,
@@ -401,6 +405,8 @@ impl Run {
             field_notice: 0,
             spare_guns: [None; 4],
             spare_gun_meta: [None; 4],
+            equipped_gun_models: [None; 2],
+            field_crate_taken: false,
             upgrade_kits: 0,
             props: Vec::new(),
             hazards: Vec::new(),
@@ -576,6 +582,7 @@ impl Run {
         self.pending_case = None;
         self.case_action = 0;
         self.field_notice = 0;
+        self.field_crate_taken = false;
         self.layout = layout;
         self.route = if self.layout.boss || self.layout.rest && self.special_room == 0 {
             0
@@ -1075,7 +1082,16 @@ impl Run {
             .position(|g| g.is_some_and(|g| g.weapon.index() == self.weapon))
             .unwrap_or(0);
         let result = match self.bench_cursor {
-            0 => self.fusion.fuse_guns(slot),
+            0 => {
+                use bench_grid::{BenchSocket, BenchSource};
+                self.bench_draft = Default::default();
+                let result = self.bench_transfer(BenchSource::Equipped(slot), BenchSocket::Base)
+                    .and_then(|_| self.bench_transfer(BenchSource::Equipped(1 - slot), BenchSocket::Donor))
+                    .and_then(|_| self.bench_commit());
+                self.bench_draft = Default::default();
+                self.bench_notice = if result.is_ok() { 1 } else { 3 };
+                return;
+            }
             1 => self.fusion.fuse_relic(slot, Item::RingEtching),
             2 => self.fusion.fuse_relic(slot, Item::MarkSeal),
             3 => self.fusion.fuse_relic(slot, Item::SpellSpark),
@@ -1087,6 +1103,7 @@ impl Run {
                     self.fusion.swap_plain_reserve(slot)
                 };
                 self.bench_notice = if result.is_ok() {
+                    self.equipped_gun_models[free.unwrap_or(slot)] = None;
                     if free.is_none()
                         && let Some(g) = self.fusion.slots[slot]
                     {
@@ -1772,14 +1789,18 @@ impl Run {
             self.mastergot(s);
             self.recoil = 7;
             let donors = gun.map_or(0, |g| g.patterns & !(1 << self.weapon));
+            let models = self.fusion.slots.iter().position(|g|
+                g.is_some_and(|g| g.weapon.index() == self.weapon))
+                .and_then(|slot| self.equipped_models(slot))
+                .unwrap_or(self.gun_ids);
             for donor in 0..3 {
                 if donors & (1 << donor) == 0 {
                     continue;
                 }
                 let (x, y) = (self.px, self.py);
                 if let Some(spec) = GUNS
-                    .get(self.gun_ids[donor] as usize)
-                    .filter(|_| self.gun_ids[donor] >= 3)
+                    .get(models[donor] as usize)
+                    .filter(|_| models[donor] >= 3)
                     && let Some(ray) = spec
                         .pattern
                         .iter()

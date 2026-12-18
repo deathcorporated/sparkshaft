@@ -142,10 +142,15 @@ fn load_checkpoint(path: &std::path::Path) -> Option<Run> {
 }
 
 fn resume_checkpoint(path: &std::path::Path) -> Option<Run> {
-    if !matches!(path.try_exists(), Ok(false)) {
-        return load_checkpoint(path);
+    match std::fs::symlink_metadata(path) {
+        // Once the new checkpoint exists it owns the profile. Falling back
+        // to an old v8 after a failed read would reintroduce moved items.
+        Ok(_) => return load_checkpoint(path),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return None,
+        Err(_) => (),
     }
     [
+        "arena-checkpoint-v8.txt",
         "arena-checkpoint-v7.txt",
         "arena-checkpoint-v6.txt",
         "arena-checkpoint-v5.txt",
@@ -153,9 +158,7 @@ fn resume_checkpoint(path: &std::path::Path) -> Option<Run> {
         "arena-checkpoint-v3.txt",
         "arena-checkpoint-v2.txt",
         "arena-checkpoint-v1.txt",
-    ]
-    .into_iter()
-    .find_map(|prev| load_checkpoint(&path.with_file_name(prev)))
+    ].into_iter().find_map(|prev| load_checkpoint(&path.with_file_name(prev)))
 }
 fn home(p: &mut ArenaPlay, message: Option<&'static str>) {
     p.home = true;
@@ -809,12 +812,17 @@ fn reward_after_tick(p: &mut ArenaPlay, before: Mode) -> bool {
     tokens || relic || finale || artifact || xp || catchup || difficulty_clear
 }
 
-fn save_field(p: &ArenaPlay) {
+fn try_save_field(p: &ArenaPlay) -> std::io::Result<()> {
     if p.run.is_campaign()
         && matches!(p.run.mode, Mode::Fight | Mode::Fork)
         && let Some(file) = &p.file
-        && let Err(err) = super::save_to(file, &checkpoint(&p.run))
     {
+        super::save_to(file, &checkpoint(&p.run))?;
+    }
+    Ok(())
+}
+fn save_field(p: &ArenaPlay) {
+    if let Err(err) = try_save_field(p) {
         warn!("Could not save room inventory: {err}");
     }
 }
@@ -1061,6 +1069,7 @@ fn decode_checkpoint_in_catalog(src: &str, catalog_len: usize) -> Option<Run> {
         "sparkshaft-arena-6" => 6,
         "sparkshaft-arena-7" => 7,
         "sparkshaft-arena-8" => 8,
+        "sparkshaft-arena-9" => 9,
         _ => return None,
     };
     let v2 = v >= 2;
@@ -1169,6 +1178,25 @@ fn decode_checkpoint_in_catalog(src: &str, catalog_len: usize) -> Option<Run> {
             *metadata = ArenaStoredGun::decode_in_catalog(parts.next()?, id, gun_count)?;
         }
     }
+    let mut equipped_models = [None; 2];
+    let mut crate_taken = false;
+    if v >= 9 {
+        for models in &mut equipped_models {
+            let token = parts.next()?;
+            if token != "-" {
+                let mut values = token.split('.');
+                let mut ids = [0; 3];
+                for id in &mut ids {
+                    let value = values.next()?;
+                    *id = gun_catalog::parse_id(value, gun_count)?;
+                    if id.to_string() != value { return None; }
+                }
+                if values.next().is_some() { return None; }
+                *models = Some(ids);
+            }
+        }
+        crate_taken = match parts.next()? { "0" => false, "1" => true, _ => return None };
+    }
     if parts.next().is_some() {
         return None;
     }
@@ -1203,10 +1231,23 @@ fn decode_checkpoint_in_catalog(src: &str, catalog_len: usize) -> Option<Run> {
     run.spare_guns = spare;
     run.spare_gun_meta = spare_meta;
     if let Some(forge) = forge {
-        run.fusion = sparkshaft::delve_forge::Fusion::decode_with_parked(
-            forge,
-            spare_meta.into_iter().flatten().map(|g| g.gun),
-        )?;
+        let parked = spare_meta.into_iter().flatten().map(|g| g.gun);
+        run.fusion = if v >= 9 {
+            sparkshaft::delve_forge::Fusion::decode_independent(forge, parked)?
+        } else {
+            sparkshaft::delve_forge::Fusion::decode_with_parked(forge, parked)?
+        };
+    }
+    if v >= 9 {
+        for (gun, models) in run.fusion.slots.into_iter().zip(equipped_models) {
+            match (gun, models) {
+                (Some(g), Some(m)) if m[g.weapon.index()] == gun_ids[g.weapon.index()] => (),
+                (None, None) => (),
+                _ => return None,
+            }
+        }
+        run.equipped_gun_models = equipped_models;
+        run.field_crate_taken = crate_taken;
     }
     if post_clear {
         run.enemies.clear();
@@ -1246,15 +1287,17 @@ fn checkpoint(run: &Run) -> String {
     let spare_meta = run
         .spare_gun_meta
         .map(|g| g.map_or_else(|| "-".into(), |g| g.encode()));
-    format!(
-        "sparkshaft-arena-8 {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n",
+    let independent = run.field_crate_taken || run.equipped_gun_models.iter().any(Option::is_some);
+    let mut written = format!(
+        "sparkshaft-arena-{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
+        if independent { 9 } else { 8 },
         run.room,
         run.route,
         run.hp,
         run.weapon,
         run.spells_unlocked,
         bits,
-        run.fusion.encode(),
+        if independent { run.fusion.encode_independent() } else { run.fusion.encode() },
         u8::from(run.mode == Mode::Fork),
         run.gun_ids[0],
         run.gun_ids[1],
@@ -1279,7 +1322,20 @@ fn checkpoint(run: &Run) -> String {
         spare_meta[1],
         spare_meta[2],
         spare_meta[3]
-    )
+    );
+    if independent {
+        use std::fmt::Write;
+        for slot in 0..2 {
+            if let Some([a, b, c]) = run.equipped_models(slot) {
+                write!(&mut written, " {a}.{b}.{c}").expect("String write");
+            } else {
+                written.push_str(" -");
+            }
+        }
+        write!(&mut written, " {}", u8::from(run.field_crate_taken)).expect("String write");
+    }
+    written.push('\n');
+    written
 }
 
 fn window_mode(fullscreen: bool) -> WindowMode {
@@ -2074,25 +2130,28 @@ fn update(
             p.bag_choice = n;
             p.bag_notice = None;
         }
-        let result = if enter {
+        let transfer = if enter {
             p.bag_drag = None;
-            let slot = p.bag_choice;
-            Some(p.run.bag_enter(slot))
+            Some((p.bag_choice, None))
         } else {
-            pointer.drag(&mut p.bag_drag, hover).map(|(src, dst)| {
-                let result = p.run.bag_transfer(src, dst);
-                if result.is_ok() {
-                    p.bag_choice = dst;
-                }
-                result
-            })
+            pointer.drag(&mut p.bag_drag, hover).map(|(src, dst)| (src, Some(dst)))
         };
-        if let Some(result) = result {
+        if let Some((src, dst)) = transfer {
+            let snapshot = p.run.inventory_snapshot();
+            let result = if let Some(dst) = dst { p.run.bag_transfer(src, dst) }
+                else { p.run.bag_enter(src) };
             p.bag_notice = Some(match result {
-                Ok(()) => {
-                    save_field(&p);
-                    "ПЕРЕНЕСЕНО"
-                }
+                Ok(()) => match try_save_field(&p) {
+                    Ok(()) => {
+                        if let Some(dst) = dst { p.bag_choice = dst; }
+                        "ПЕРЕНЕСЕНО"
+                    }
+                    Err(err) => {
+                        warn!("Could not commit bag move: {err}");
+                        p.run.restore_inventory(snapshot);
+                        "НЕ СОХРАНЕНО. ПРЕДМЕТ НЕ ПЕРЕМЕЩЁН."
+                    }
+                },
                 Err(error) => error.notice(),
             });
         }
@@ -2452,11 +2511,12 @@ fn update(
         let old_spells = p.run.spells_unlocked;
         let old_total = p.run.build.owned.iter().filter(|b| **b).count();
         let before = p.run.mode;
-        let old_field = p.run.field_notice;
         let old_armor = p.run.mech;
         let old_tool_spent = p.run.tool_used();
         let old_mech_cd = p.run.mech_wave_cd;
-        let empty_before = p.run.fusion.slots.iter().any(Option::is_none);
+        let crate_open_before = p.run.field_crate_taken;
+        let crate_inventory = (before == Mode::Fork && i.forge && !p.run.bench_ui && !crate_open_before)
+            .then(|| p.run.inventory_snapshot());
         p.run.step(i);
         {
             let p = &mut *p;
@@ -2474,10 +2534,14 @@ fn update(
         if p.loot_toast.is_some_and(|toast| !toast.current(&p.run)) {
             p.loot_toast = None;
         }
-        if p.run.field_notice == 1
-            && (old_field != 1 || empty_before && p.run.fusion.slots.iter().all(Option::is_some))
+        if !crate_open_before && p.run.field_crate_taken
+            && let Err(err) = try_save_field(&p)
         {
-            save_field(&p);
+            warn!("Could not commit field crate pickup: {err}");
+            if let Some(snapshot) = crate_inventory {
+                p.run.restore_inventory(snapshot);
+                p.run.field_notice = 6;
+            }
         }
         town_dirty |= reward_after_tick(&mut p, before);
         if p.run.hp < old_hp {

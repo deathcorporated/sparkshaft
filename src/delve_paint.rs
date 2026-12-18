@@ -1407,35 +1407,41 @@ fn world_fixtures(c: &mut Canvas<'_>, r: &Run, reduced: bool) {
             ICE,
         );
     }
-    if r.fusion.slots.iter().any(Option::is_none) {
+    use sparkshaft::delve::inventory_arena::FieldCrate;
+    let offer = r.field_crate_offer();
+    if offer != FieldCrate::Hidden {
         let (x, y) = r.crate_spot();
         let (xx, yy) = (x as i32, y as i32);
+        let ready = matches!(offer, FieldCrate::Ready(_) | FieldCrate::Full);
         if crate::hi_canvas::is_native(c.0) {
-            crate::hi_environment::chest(c.0, xx, yy, false, true);
+            crate::hi_environment::chest(c.0, xx, yy, !ready, true);
         } else {
-            c.plate(xx - 11, yy - 7, 22, 14, GOLD);
+            c.plate(xx - 11, yy - 7, 22, 14, if ready { GOLD } else { MUTE });
             c.line((xx - 8, yy + 4), (xx + 8, yy - 4), 0x946753, false);
             c.r(xx - 4, yy, 8, 2, GOLD);
         }
-        let known = r
-            .spatial_refill_offer()
-            .and_then(|id| sparkshaft::gun_catalog::GUNS.get(usize::from(id)));
-        let label = match (close(x, y), known) {
-            (true, Some(model)) => format!("F: {}", model.name),
-            (false, Some(_)) => "ЛАРЬ С ЧЕРТЕЖНОЙ МОДЕЛЬЮ".into(),
-            (true, None) => "F ВЗЯТЬ ЗАПАСНУЮ".into(),
-            (false, None) => "ЗАПАСНАЯ ПУШКА".into(),
+        let label = match offer {
+            FieldCrate::Ready(id) if close(x, y) =>
+                format!("F: {}", sparkshaft::gun_catalog::GUNS[usize::from(id)].name),
+            FieldCrate::Ready(_) => "ЗАПАСНАЯ ПУШКА".into(),
+            FieldCrate::Full => "СУМКА И РУКИ ПОЛНЫ".into(),
+            FieldCrate::InBag => "ЗАПАСНАЯ УЖЕ В I".into(),
+            FieldCrate::Taken => "РЕЗЕРВ ЗАБРАН".into(),
+            FieldCrate::Hidden => unreachable!("hidden crate has no label"),
         };
-        world_label(
-            c,
-            xx,
-            yy + 10,
-            &label,
-            if known.is_some() { ICE } else { GOLD },
-        );
+        world_label(c, xx, yy + 10, &label, if ready { GOLD } else { MUTE });
     }
-    if r.field_notice == 1 {
-        world_label(c, 192, 185, "ВТОРАЯ ПУШКА ПОДОБРАНА · TAB СМЕНИТЬ", GOLD);
+    let message = match r.field_notice {
+        1 => Some("ВТОРАЯ ПУШКА ПОДОБРАНА · TAB СМЕНИТЬ"),
+        2 => Some("ПУШКА В СУМКЕ · I ОТКРЫТЬ"),
+        3 => Some("ЗАПАСНАЯ В СУМКЕ · I, ENTER В РУКИ"),
+        4 => Some("НЕТ МЕСТА · ПУШКА ОСТАЛАСЬ В СУНДУКЕ"),
+        5 => Some("РЕЗЕРВ УЖЕ ЗАБРАН"),
+        6 => Some("НЕ СОХРАНЕНО · ПУШКА ОСТАЛАСЬ В СУНДУКЕ"),
+        _ => None,
+    };
+    if let Some(label) = message {
+        world_label(c, 192, 185, label, GOLD);
     }
 }
 

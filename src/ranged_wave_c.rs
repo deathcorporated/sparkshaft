@@ -64,7 +64,6 @@ pub(super) struct Kit {
     dock: Option<Dock>,
     dashing_to: Option<(f32, f32)>,
     thread: Option<TripLine>,
-    taught: bool,
 }
 
 pub(super) fn velocity(p: &Shot) -> Option<(f32, f32)> {
@@ -133,41 +132,16 @@ impl Run {
         })
     }
     pub fn spatial_refill_offer(&self) -> Option<u16> {
-        if self.ranged_c.taught || !self.is_campaign() || self.layout.boss || self.run_seed == 0 {
+        if self.field_crate_taken || !self.is_campaign() || self.layout.boss || self.run_seed == 0
+            || self.fusion.slots.iter().all(Option::is_some)
+            || self.fusion.reserve().is_none() && self.spare_guns.iter().any(Option::is_some)
+        {
             return None;
         }
         let id = crate_reward(self.room + 1)?;
-        let empty = self.fusion.slots.iter().position(Option::is_none)?;
-        let survivor = self.fusion.slots[1 - empty]?;
-        let reserve = self
-            .fusion
-            .reserve()
-            .map_or((survivor.weapon.index() + 1) % 3, |w| w.index());
-        // The same chassis may still have inherited ballistic duty.
-        if survivor.patterns & (1 << reserve) != 0 {
-            return None;
-        }
-        let carried = self
-            .fusion
-            .slots
-            .iter()
-            .flatten()
+        let carried = self.fusion.slots.iter().flatten()
             .any(|g| self.gun_ids[g.weapon.index()] == id);
         (!carried && !self.spare_guns.contains(&Some(id))).then_some(id)
-    }
-    pub(super) fn wave_c_refill(&mut self) -> bool {
-        let id = self.spatial_refill_offer();
-        let empty = self.fusion.slots.iter().position(Option::is_none);
-        if !self.restock_field_gun() {
-            return false;
-        }
-        if let Some(id) = id
-            && let Some(slot) = empty.and_then(|i| self.fusion.slots[i])
-        {
-            self.gun_ids[slot.weapon.index()] = id;
-            self.ranged_c.taught = true;
-        }
-        true
     }
     pub(super) fn wave_c_can_fire(&self, gun: usize) -> bool {
         gun != COUNTER || self.stamina >= CHARGE_COST

@@ -169,13 +169,12 @@ impl Run {
             self.case_action = if i.loot_scrap { 2 } else { 1 };
             return;
         }
-        if i.forge
-            && self.fusion.slots.iter().any(Option::is_none)
-            && near(self.crate_spot())
-            && self.wave_c_refill()
-        {
-            self.field_notice = 1;
-            return;
+        if i.forge && near(self.crate_spot()) {
+            let notice = self.take_field_crate();
+            if notice != 0 {
+                self.field_notice = notice;
+                return;
+            }
         }
         if i.confirm
             && let Some(d) = self.nearest_door()

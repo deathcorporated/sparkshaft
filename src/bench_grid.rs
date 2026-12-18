@@ -83,7 +83,7 @@ impl Run {
     ) -> Option<(FusedGun, usize, [crate::gun_catalog::GunId; 3])> {
         let (gun, id) = self.bench_gun_source(src)?;
         let mut models = match src {
-            BenchSource::Equipped(_) => self.gun_ids,
+            BenchSource::Equipped(i) => self.equipped_models(i)?,
             BenchSource::Spare(i) => self.spare_gun_meta[i].map_or([0, 1, 2], |g| g.model_ids),
             _ => [0, 1, 2],
         };
@@ -155,11 +155,6 @@ impl Run {
             let (b, id, donor_models) = self
                 .bench_source_models(src)
                 .ok_or(FusionError::MissingGun)?;
-            if b.weapon == gun.weapon
-                || b.patterns & !gun.patterns == 0 && b.relics & !gun.relics == 0
-            {
-                return Err(FusionError::AlreadyFused);
-            }
             // A bag result is storable without touching shared active model IDs,
             // but do not let the weld remove the last equipped gun.
             if matches!(base, BenchSource::Spare(_))
@@ -168,26 +163,27 @@ impl Run {
             {
                 return Err(FusionError::Occupied);
             }
-            for d in 0..3 {
-                if b.patterns & (1 << d) == 0 {
+            let mut gained = false;
+            for (d, &id) in donor_models.iter().enumerate() {
+                if b.patterns & (1 << d) == 0
+                    || model_ids
+                        .iter()
+                        .enumerate()
+                        .any(|(i, &model)| gun.patterns & (1 << i) != 0 && model == id)
+                {
                     continue;
                 }
-                if gun.patterns & (1 << d) != 0 && model_ids[d] != donor_models[d] {
-                    return Err(FusionError::Occupied);
-                }
-                if matches!(base, BenchSource::Equipped(_))
-                    && self.gun_ids[d] != donor_models[d]
-                    && self.fusion.slots.iter().enumerate().any(|(i, g)| {
-                        src != BenchSource::Equipped(i)
-                            && base != BenchSource::Equipped(i)
-                            && g.is_some_and(|g| g.patterns & (1 << d) != 0)
-                    })
-                {
-                    return Err(FusionError::Occupied);
-                }
-                model_ids[d] = donor_models[d];
+                let slot = std::iter::once(d)
+                    .chain(0..3)
+                    .find(|&slot| gun.patterns & (1 << slot) == 0)
+                    .ok_or(FusionError::Occupied)?;
+                gun.patterns |= 1 << slot;
+                model_ids[slot] = id;
+                gained = true;
             }
-            gun.patterns |= b.patterns;
+            if !gained && b.relics & !gun.relics == 0 {
+                return Err(FusionError::AlreadyFused);
+            }
             gun.relics |= b.relics;
             donor_id = Some(id);
         } else if let Some(src) = relic {
@@ -216,7 +212,12 @@ impl Run {
         let consumed_relic = relic.and_then(|s| self.bench_source_relic(s));
         let outcome = self.fusion.fabricate()?;
         match donor {
-            Some(BenchSource::Equipped(i)) => self.fusion.slots[i] = None,
+            Some(BenchSource::Equipped(i)) => {
+                if let Some(item) = self.fusion.slots[i].take() {
+                    self.masterguns[item.weapon.index()] = u8::MAX;
+                }
+                self.equipped_gun_models[i] = None;
+            }
             Some(BenchSource::Reserve) => self.fusion.consume_reserve(),
             Some(BenchSource::Spare(i)) => {
                 self.spare_guns[i] = None;
@@ -229,12 +230,8 @@ impl Run {
         }
         match base {
             BenchSource::Equipped(i) => {
-                for d in 0..3 {
-                    if preview.gun.patterns & (1 << d) != 0 {
-                        self.gun_ids[d] = preview.model_ids[d];
-                    }
-                }
                 self.fusion.slots[i] = Some(preview.gun);
+                self.equipped_gun_models[i] = Some(preview.model_ids);
             }
             BenchSource::Spare(i) => {
                 let master = self.spare_gun_meta[i].map_or(u8::MAX, |g| g.master);

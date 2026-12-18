@@ -800,10 +800,32 @@ impl Fusion {
         token: &str,
         parked: impl IntoIterator<Item = FusedGun>,
     ) -> Option<Self> {
+        Self::decode_wire(token, parked, false)
+    }
+
+    /// This wire version belongs to v9 only. Each gun owns its own virtual
+    /// donor bins, while primary selector frames and physical relics stay unique.
+    pub fn encode_independent(&self) -> String {
+        let legacy = self.encode();
+        format!("f3:{}", &legacy[3..])
+    }
+
+    pub fn decode_independent(
+        token: &str,
+        parked: impl IntoIterator<Item = FusedGun>,
+    ) -> Option<Self> {
+        Self::decode_wire(token, parked, true)
+    }
+
+    fn decode_wire(
+        token: &str,
+        parked: impl IntoIterator<Item = FusedGun>,
+        independent: bool,
+    ) -> Option<Self> {
         let mut p = token.split(':');
-        let shared_patterns = match p.next()? {
-            "f1" => false,
-            "f2" => true,
+        let shared_patterns = match (p.next()?, independent) {
+            ("f1", false) => false,
+            ("f2", false) | ("f3", true) => true,
             _ => return None,
         };
         fn weapon(n: &str) -> Option<Weapon> {
@@ -865,7 +887,7 @@ impl Fusion {
         for g in slots.iter().flatten() {
             let primary = 1 << g.weapon.index();
             if primaries & primary != 0
-                || stored & g.patterns != 0
+                || (!independent && stored & g.patterns != 0)
                 || (!shared_patterns && guns & g.patterns != 0)
                 || relics & g.relics != 0
             {
@@ -882,7 +904,7 @@ impl Fusion {
             guns |= g.patterns;
             relics |= g.relics;
         }
-        if guns != 7 || relics != relics_found {
+        if (!independent && guns != 7) || relics != relics_found {
             return None;
         }
         Some(Self {
