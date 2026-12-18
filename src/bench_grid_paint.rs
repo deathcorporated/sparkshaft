@@ -8,6 +8,7 @@ use crate::inventory_icons::{self as art, Frame};
 use crate::slot_grid::{Direction, SlotRect};
 use crate::ui_icons::Icon;
 
+const HEADING_Y: i32 = 49;
 const CELLS: [usize; 16] = [0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
 
 fn cell_rect(index: usize) -> Option<SlotRect> {
@@ -127,7 +128,7 @@ fn cell(
 pub(super) fn draw(c: &mut Canvas, r: &Run) {
     c.dim();
     c.plate(18, 38, 348, 161, GOLD);
-    c.center("МЕДНЫЙ ВЕРСТАК", 192, 47, 2, GOLD);
+    c.center("МЕДНЫЙ ВЕРСТАК", 192, HEADING_Y, 2, GOLD);
     c.t("СУМКА / СНАРЯЖЕНИЕ", 29, 65, 1, PAPER);
     c.t(
         &format!("ЗАРЯДЫ {}/3", r.fusion.remaining()),
@@ -220,4 +221,43 @@ pub(super) fn draw(c: &mut Canvas, r: &Run) {
         1,
         if r.bench_notice == 3 { RED } else { PAPER },
     );
+}
+
+#[cfg(test)]
+mod heading_tests {
+    use super::*;
+
+    #[test]
+    fn bench_heading_keeps_clear_rows_between_shortcut_and_column_labels() {
+        for density in [1, 4] {
+            let (w, h) = (384 * density, 216 * density);
+            let mut pixels = vec![0; w * h * 4];
+            let mut vertical_bounds = |draw: &dyn Fn(&mut [u8])| {
+                pixels.fill(0);
+                draw(&mut pixels);
+                let occupied = |row: usize| {
+                    pixels[row * w * 4..(row + 1) * w * 4]
+                        .chunks_exact(4)
+                        .any(|p| p[3] != 0)
+                };
+                (
+                    (0..h).find(|&y| occupied(y)).unwrap(),
+                    (0..h).rfind(|&y| occupied(y)).unwrap(),
+                )
+            };
+
+            let (_, shortcut_bottom) = vertical_bounds(&|out| {
+                crate::font::label(out, "F8: МАСТЕРСКАЯ", 241, 41, 1, PAPER);
+            });
+            let (heading_top, heading_bottom) = vertical_bounds(&|out| {
+                Canvas(out).center("МЕДНЫЙ ВЕРСТАК", 192, HEADING_Y, 2, GOLD);
+            });
+            let (column_top, _) = vertical_bounds(&|out| {
+                Canvas(out).t("СУМКА / СНАРЯЖЕНИЕ", 29, 65, 1, PAPER);
+            });
+
+            assert!(shortcut_bottom + density < heading_top);
+            assert!(heading_bottom + density < column_top);
+        }
+    }
 }
