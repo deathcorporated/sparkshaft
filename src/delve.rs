@@ -724,6 +724,10 @@ impl Run {
                         self.paused = Mode::Fork;
                         self.mode = Mode::Pause;
                     } else {
+                        if i.weapon_shift != 0 && !i.forge && !i.confirm && !i.loot_scrap {
+                            self.shift_weapon();
+                            self.melee_active = false;
+                        }
                         self.field_step(i);
                     }
                     return;
