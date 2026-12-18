@@ -1453,3 +1453,44 @@ fn rescue_distance_app_aim_and_movement_report_real_range() {
     assert!(matches!(p(&a).run.rescue_spacing_hint(), Some((_, Spacing::InBand))));
     assert_eq!(p(&a).run.attack_count, 1);
 }
+
+#[test]
+fn shutter_key_firing_shows_two_open_rails_after_closed_phase_in_reduced_native_view() {
+    let home = Profile::new();
+    let mut a = app(&home.0);
+    let mut physical = Assets::<Image>::default();
+    let mut image = Image::default();
+    image.data = Some(vec![0; 1536 * 864 * 4]);
+    let texture = physical.add(image);
+    a.insert_resource(physical).insert_resource(Display { texture: texture.clone(), target:None });
+    a.add_systems(Update, compose.after(update));
+    {
+        let mut v=a.world_mut().resource_mut::<ArenaPlay>();
+        v.home=false;
+        v.options.reduced=true;
+        v.options.auto_aim=false;
+        v.run.resume_seeded(0,0,1,55);
+        (v.run.px,v.run.py)=(160.,100.);
+        v.run.layout.cover.clear();
+        v.run.props.clear();
+        v.run.enemies.truncate(1);
+        let e=&mut v.run.enemies[0];
+        (e.x,e.y,e.windup)=(333.,161.,500);
+        v.run.gun_ids[0]=170;
+    }
+    key(&mut a, ArrowRight);
+    key(&mut a, KeyJ);
+    assert!(!p(&a).run.structure_layers().next().unwrap().1);
+    for _ in 0..3 {key(&mut a,KeyU);}
+    let ((x,y),open)=p(&a).run.structure_layers().next().unwrap();
+    assert!(open);
+    let (x,y)=(x.round() as usize *4,y.round() as usize*4);
+    let imgs=a.world().resource::<Assets<Image>>();
+    let pix=imgs.get(&texture).unwrap().data.as_ref().unwrap();
+    for (a,b) in [(x-12,x-4),(x+8,x+16)] {
+        assert!((y-8..y+12).any(|row| (a..b).any(|col|{
+            let i=(row*1536+col)*4;
+            pix[i..i+3]==[0xaa,0xe5,0xee]
+        })));
+    }
+}

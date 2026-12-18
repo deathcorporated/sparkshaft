@@ -1025,6 +1025,24 @@ fn hazard_tiles(c: &mut Canvas<'_>, r: &Run) {
 }
 
 fn arena_props(c: &mut Canvas<'_>, r: &Run) {
+    if let Some((at, origin, remaining)) = r.structure_pin() {
+        let (x,y) = (at.0.round() as i32, at.1.round() as i32);
+        c.r(x-4,y-4,9,2,0xf6d99d);
+        c.r(x-2,y-2,5,4,0x6b574c);
+        let (x,y) = (origin.0.round() as i32, origin.1.round() as i32);
+        c.p(x-5,y+11,0xf6d99d);
+        c.p(x+5,y+11,0xf6d99d);
+        c.r(x-4,y+11,(i32::from(remaining)+11)/12,1,0xf6d99d);
+    }
+    for ((x,y), open) in r.structure_layers() {
+        let (x,y)=(x.round() as i32,y.round() as i32);
+        if open {
+            c.r(x-3,y-2,2,5,0xaae5ee);
+            c.r(x+2,y-2,2,5,0xaae5ee);
+        } else {
+            c.r(x-3,y,7,1,0x4d8293);
+        }
+    }
     if let Some(n) = r.cadence_next() {
         let (x, y) = (r.px.round() as i32 - 4, r.py.round() as i32 + 12);
         for i in 0..3 {

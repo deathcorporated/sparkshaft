@@ -268,11 +268,19 @@ enum Form {
     CrossVane,
     SpeedShuttle,
     SightReed,
+    CrossCant,
+    TriageGlasses,
+    ReturnSpigot,
+    ScoredHinge,
+    OpenShutter,
+    PagingEscapement,
+    VeinFork,
+    BeveledSpout,
 }
 
 #[derive(Clone, Copy)]
 struct Spec(Form, u32, u32, u32);
-const SPECS: [Spec; 166] = [
+const SPECS: [Spec; 174] = [
     Spec(Form::Relay, 0xae663a, 0xf2bb72, 0xf9df9e),
     Spec(Form::Fan, 0x885795, 0xd899ce, 0xfcb8dc),
     Spec(Form::Drill, 0x8e744e, 0xe0b778, 0xa9d9cf),
@@ -439,6 +447,14 @@ const SPECS: [Spec; 166] = [
     Spec(Form::CrossVane, 0x696e54, 0xabb68c, 0xe5eab8),
     Spec(Form::SpeedShuttle, 0x5a587b, 0xa49bbb, 0xd1c8f3),
     Spec(Form::SightReed, 0x496e75, 0x79b4be, 0xadebf1),
+    Spec(Form::CrossCant, 0x4d6e62, 0x8cb8a7, 0xf7cdae),
+    Spec(Form::TriageGlasses, 0x765e47, 0xba9e74, 0xb8e7cb),
+    Spec(Form::ReturnSpigot, 0x73566a, 0xb391a9, 0xf6d99d),
+    Spec(Form::ScoredHinge, 0x4f6578, 0x92b5cf, 0xd8cdf7),
+    Spec(Form::OpenShutter, 0x79594d, 0xb98a76, 0xaae5ee),
+    Spec(Form::PagingEscapement, 0x696e54, 0xabb68c, 0xebc8eb),
+    Spec(Form::VeinFork, 0x5a587b, 0xa49bbb, 0xf4bbad),
+    Spec(Form::BeveledSpout, 0x496e75, 0x79b4be, 0xc9efab),
 ];
 
 #[path = "ranged_profile_refinement.rs"]
@@ -1664,6 +1680,14 @@ fn legacy_stamp(mut s: &mut Stamp, id: usize, tick: u32) {
         CrossVane => { s.plate(10,-3,16,7,base,hi);s.line(16,-5,26,5,2,glow);s.line(16,5,26,-5,2,hi);s.box_at(27,-1,3,3,STEEL); }
         SpeedShuttle => { s.plate(8,-5,19,4,base,hi);s.plate(8,3,19,4,STEEL,hi);s.line(13,-4,23,6,2,glow);s.line(13,6,23,-4,1,lamp);s.box_at(26,0,3,2,STEEL); }
         SightReed => { s.plate(7,-2,20,5,base,hi);s.box_at(24,-7,2,14,STEEL);s.line(13,-2,25,-7,2,hi);s.line(13,3,25,7,2,hi);s.box_at(24,0,5,1,glow); }
+        CrossCant => { s.plate(8,-4,17,9,base,hi);s.plate(18,-8,7,16,STEEL,hi);s.line(16,-7,25,-2,2,glow);s.line(16,7,25,2,2,lamp); }
+        TriageGlasses => { s.plate(8,-3,19,7,base,hi);s.spindle(13,0,6,STEEL,glow);s.plate(20,-6,5,10,base,hi);s.box_at(21,-6,2,4,lamp); }
+        ReturnSpigot => { s.plate(6,-4,18,8,base,hi);s.plate(20,-7,8,13,STEEL,hi);s.line(23,-6,30,-2,2,glow);s.line(22,5,30,1,2,hi); }
+        ScoredHinge => { s.plate(6,-4,12,8,base,hi);s.line(17,-3,21,-3,3,glow);s.line(21,-3,21,4,3,hi);s.line(21,4,29,4,3,STEEL);s.box_at(26,3,4,2,glow); }
+        OpenShutter => { s.plate(6,-3,16,7,base,hi);s.plate(22,-7,6,14,STEEL,hi);for y in [-5,-2,1,4] {s.line(22,y,27,y+1,1,glow);}  }
+        PagingEscapement => { s.plate(9,-4,17,8,base,hi);s.spindle(16,-2,5,STEEL,glow);s.spindle(23,3,4,base,lamp);s.box_at(27,1,3,3,hi); }
+        VeinFork => { s.plate(8,-2,12,4,base,hi); s.line(15,-2,26,-7,3,hi);s.line(15,2,26,7,3,glow);s.plate(24,-7,5,3,STEEL,hi);s.plate(25,5,5,3,STEEL,glow); }
+        BeveledSpout => { s.plate(6,-4,16,7,base,hi);s.line(13,3,23,-6,3,glow);s.plate(21,-7,7,4,STEEL,hi);s.line(22,5,29,-2,2,hi); }
         ReloadPointer => {
             s.plate(6, -4, 14, 8, base, hi);
             s.spindle(18, -1, 6, STEEL, glow);
