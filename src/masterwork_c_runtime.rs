@@ -553,7 +553,7 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
         text(out, &format!("МАРКИ {marks}"), 263, 52, TEAL);
         if matches!(s.sheet, Sheet::D | Sheet::E) {
             let mut rows = [("", "", 0); 4];
-            let mut spec = ("", 0, 0);
+            let spec;
             if s.sheet == Sheet::D {
                 for (n, id) in IdD::ALL.into_iter().enumerate() {
                     rows[n] = (id.spec().name, s.sheet_d.status(id), id.spec().price);
@@ -1230,3 +1230,7 @@ mod tests {
 #[cfg(test)]
 #[path = "masterwork_d_acceptance.rs"]
 mod acceptance_d;
+
+#[cfg(test)]
+#[path = "masterwork_e_acceptance.rs"]
+mod acceptance_e;

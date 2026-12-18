@@ -4,10 +4,10 @@ use bevy::prelude::{App, AppExit, Update};
 use sparkshaft::delve::guardian_programs::{Mechanic::*, Phase, Seal, protocol};
 use std::time::Duration;
 
-fn p(a: &App) -> &ArenaPlay {
+pub(super) fn p(a: &App) -> &ArenaPlay {
     a.world().resource::<ArenaPlay>()
 }
-fn press(a: &mut App, keys: &[KeyCode]) {
+pub(super) fn press(a: &mut App, keys: &[KeyCode]) {
     let mut b = a.world_mut().resource_mut::<ButtonInput<KeyCode>>();
     b.reset_all();
     for &k in keys {
@@ -15,11 +15,11 @@ fn press(a: &mut App, keys: &[KeyCode]) {
     }
     a.update();
 }
-fn tap(a: &mut App, key: KeyCode) {
+pub(super) fn tap(a: &mut App, key: KeyCode) {
     press(a, &[key]);
     press(a, &[]);
 }
-fn towards(a: (f32, f32), b: (f32, f32), tol: f32) -> (i8, i8) {
+pub(super) fn towards(a: (f32, f32), b: (f32, f32), tol: f32) -> (i8, i8) {
     let (x, y) = (b.0 - a.0, b.1 - a.1);
     if x.hypot(y) <= tol {
         return (0, 0);
@@ -28,7 +28,7 @@ fn towards(a: (f32, f32), b: (f32, f32), tol: f32) -> (i8, i8) {
     let a = (y.atan2(x) / oct).round() * oct;
     (a.cos().round() as i8, a.sin().round() as i8)
 }
-fn keys(m: (i8, i8), aim: (i8, i8)) -> Vec<KeyCode> {
+pub(super) fn keys(m: (i8, i8), aim: (i8, i8)) -> Vec<KeyCode> {
     use KeyCode::*;
     let mut s = Vec::new();
     for (n, a, b) in [
@@ -45,7 +45,7 @@ fn keys(m: (i8, i8), aim: (i8, i8)) -> Vec<KeyCode> {
     }
     s
 }
-fn solve(a: &mut App, id: u8) {
+pub(super) fn solve(a: &mut App, id: u8) {
     use KeyCode::*;
     let spec = protocol(u16::from(id)).unwrap();
     for _ in 0..1600 {
@@ -65,7 +65,12 @@ fn solve(a: &mut App, id: u8) {
                     WeaponScan if r.active_gun_id() == c.item => special = Some(Tab),
                     WeaponScan => {}
                     Orientation => aim = towards(here, c.pin, 0.5),
-                    Airlock => mv = towards(here, c.pin, 8.),
+                    Airlock | Dwell => mv = towards(here, c.pin, 8.),
+                    Sump => {
+                        let dst = (if c.point.0 >= 192. { 166. } else { 222. }, here.1);
+                        mv = towards(here, dst, 9.);
+                    }
+
                     n => panic!("unexpected archive mechanic {n:?}"),
                 },
                 Phase::Rest if e.lock_ready() => match spec.seal {
@@ -79,6 +84,24 @@ fn solve(a: &mut App, id: u8) {
                         }
                     }
                     Seal::Swap => special = Some(Tab),
+                    Seal::Withdraw => {
+                        let dst = (
+                            if spec.lock.0 >= 192. {
+                                spec.lock.0 - 60.
+                            } else {
+                                spec.lock.0 + 60.
+                            },
+                            here.1,
+                        );
+                        mv = towards(here, dst, 3.);
+                    }
+                    Seal::Aim => {
+                        if (here.0 - spec.lock.0).hypot(here.1 - spec.lock.1) > 57. {
+                            mv = towards(here, spec.lock, 50.);
+                        }
+                        aim = towards(here, spec.lock, 0.5);
+                    }
+
                     x => panic!("unexpected archive seal {x:?}"),
                 },
                 _ => {}
