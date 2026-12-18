@@ -86,7 +86,11 @@ pub fn profile(unit: WeaponUnit) -> Option<WeaponProfile> {
             {
                 verbs = verbs.with(Link);
             }
-            (spec.name, WeaponClass::Ranged, verbs, mark && id != 73)
+            let needs_module = !spec
+                .pattern
+                .iter()
+                .any(|ray| ray.motion == Motion::RecoveryMark);
+            (spec.name, WeaponClass::Ranged, verbs, mark && needs_module)
         }
     };
     Some(WeaponProfile {
@@ -671,6 +675,35 @@ mod tests {
             Effect::Cut { bonus: 3 }
         );
         assert_eq!(r.enemies[0].hp, hp - 6);
+    }
+
+    #[test]
+    fn innate_recovery_mark_then_a_melee_hit_applies_cut_without_a_module() {
+        let mut r = duel();
+        r.gun_ids[0] = 73;
+        r.melee_loadout = Some(MeleeId::RushDrill);
+        r.enemies[0].windup = 0;
+        r.enemies[0].recovery = 75;
+        setup(
+            &mut r,
+            WeaponUnit::Ranged(73),
+            WeaponUnit::Melee(MeleeId::RushDrill),
+        );
+        assert!(!r.build.stats().mark);
+        fire(&mut r);
+        step(&mut r, 6);
+        assert!(r.enemies[0].marked > 0);
+        assert_eq!(
+            r.weapon_pair_pending().unwrap().1.trigger,
+            EventKind::MarkApplied
+        );
+        toggle(&mut r);
+        fire(&mut r);
+        step(&mut r, 8);
+        assert_eq!(
+            r.weapon_pair_receipt().unwrap().proc.effect,
+            Effect::Cut { bonus: 3 }
+        );
     }
 
     #[test]

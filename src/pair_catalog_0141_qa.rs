@@ -58,8 +58,16 @@ fn all_real_catalogue_pairs_both_orders_without_mark_each_arm_mark_and_shared_mo
                         let a = profile(pair[lead]).unwrap().traits;
                         let b = profile(pair[1 - lead]).unwrap().traits;
                         let mark_here = global_mark
-                            || matches!(pair[lead], WeaponUnit::Ranged(_))
-                                && mask & (1 << lead) != 0;
+                            || match pair[lead] {
+                                WeaponUnit::Ranged(id) => {
+                                    mask & (1 << lead) != 0
+                                        || GUNS[usize::from(id)]
+                                            .pattern
+                                            .iter()
+                                            .any(|ray| ray.motion == Motion::RecoveryMark)
+                                }
+                                _ => false,
+                            };
                         let special = candidates(a.class, b.class).iter().copied().find(|rule| {
                             a.verbs.contains(rule.opener)
                                 && b.verbs.contains(rule.partner)
