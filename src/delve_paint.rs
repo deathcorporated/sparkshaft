@@ -1891,6 +1891,13 @@ fn rudohod(c: &mut Canvas, x: i32, y: i32, armor: u8, mounted: bool, gait: i32) 
     }
 }
 
+/// Keep the genuine pair strip and marked-target notch above optional overlays.
+pub(crate) fn paint_pair_cues(out: &mut [u8], run: &Run) {
+    if run.mode == Mode::Fight {
+        pair_panel::combat_hud(&mut Canvas(out), run);
+    }
+}
+
 pub fn paint(out: &mut [u8], r: &Run) {
     paint_adjusted(out, r, false);
 }

@@ -127,6 +127,9 @@ pub(super) struct Session {
     notice: Option<&'static str>,
 }
 impl Session {
+    pub(super) fn open(&self) -> bool {
+        self.page.is_some()
+    }
     pub(super) fn load(anchor: Option<&Path>) -> Self {
         let file = anchor.map(|s| s.with_file_name(FILE));
         let raw = file.as_ref().map(std::fs::read_to_string).transpose();

@@ -151,6 +151,7 @@ actions! {
     StartEndless, RunSummary, Press, "start-endless", "Начать бесконечный спуск", Digit3, None;
     PairConsole, PairSetup, Press, "pair-console", "Стенд парных механизмов", KeyP, None;
     RackSlot, Rack, Press, "rack-slot", "Стойка: поменять слот", Tab, None;
+    TownTraining, Town, Press, "town-training", "Учебная площадка", KeyT, None;
 }
 
 macro_rules! key_tokens {
@@ -355,7 +356,10 @@ impl Controls {
         Ok(())
     }
     fn conflict(&self, action: Action) -> Option<Action> {
-        Action::ALL.iter().copied().find(|&other| {
+        self.conflict_in(action, Action::ALL)
+    }
+    fn conflict_in(&self, action: Action, active: &[Action]) -> Option<Action> {
+        active.iter().copied().find(|&other| {
             action != other
                 && action.context().overlaps(other.context())
                 && self.keys(action).iter().flatten().any(|key| {
@@ -367,7 +371,7 @@ impl Controls {
         })
     }
     pub fn encode(&self) -> String {
-        self.encode_rows("controls-v2", Action::ALL)
+        self.encode_rows("controls-v3", Action::ALL)
     }
     fn encode_rows(&self, version: &str, actions: &[Action]) -> String {
         let mut out = String::from(version);
@@ -385,9 +389,9 @@ impl Controls {
         }
         out
     }
-    /// .13's exact v1 is accepted without losing the keys a player chose.
-    /// The only new action takes a free key if its preferred P was already
-    /// used in an overlapping context. A file is written only on an edit.
+    /// Exact released v1 (.13) and v2 (.14) preserve all existing assignments.
+    /// Missing actions choose a free default in order without changing earlier
+    /// assignments. Loading never writes the options file.
     pub fn decode(raw: &str) -> Option<Self> {
         if raw.len() as u64 > MAX_BYTES || !raw.ends_with('\n') {
             return None;
@@ -395,9 +399,11 @@ impl Controls {
         let mut rows = raw.lines();
         let version = rows.next()?;
         let v1 = &Action::ALL[..=Action::StartEndless as usize];
+        let v2 = &Action::ALL[..=Action::RackSlot as usize];
         let expected = match version {
             "controls-v1" => v1,
-            "controls-v2" => Action::ALL,
+            "controls-v2" => v2,
+            "controls-v3" => Action::ALL,
             _ => return None,
         };
         let mut result = Self::default();
@@ -421,20 +427,37 @@ impl Controls {
             return None;
         }
         if version == "controls-v1" {
+            // Reproduce .14's P/rack fallback, ignoring the new training row
+            // until the prior schema is resolved.
             for new_action in [Action::PairConsole, Action::RackSlot] {
-                if result.conflict(new_action).is_some() {
-                    key_candidates()
-                        .iter()
-                        .copied()
-                        .find(|&key| result.set(new_action, Some(key), None).is_ok())?;
-                }
+                result.fit_missing(new_action, v2)?;
             }
+        }
+        if version != "controls-v3" {
+            result.fit_missing(Action::TownTraining, Action::ALL)?;
         }
         Action::ALL
             .iter()
             .all(|&a| result.conflict(a).is_none())
             .then_some(result)
     }
+
+    fn fit_missing(&mut self, action: Action, active: &[Action]) -> Option<()> {
+        if self.conflict_in(action, active).is_none() {
+            return Some(());
+        }
+        for &key in key_candidates() {
+            self.bindings[action as usize] = Binding {
+                primary: key,
+                secondary: None,
+            };
+            if self.conflict_in(action, active).is_none() {
+                return Some(());
+            }
+        }
+        None
+    }
+
     /// Supply the same profile-independent directory used for graphics/audio preferences.
     /// Err preserves the original bad file for diagnosis; missing file simply uses defaults.
     pub fn load(options_directory: &Path) -> io::Result<Self> {
@@ -563,7 +586,7 @@ mod tests {
         let raw = controls.encode();
         assert_eq!(Controls::load(&dir).unwrap().encode(), raw);
         for bad in [
-            raw.replace("controls-v2", "controls-v9"),
+            raw.replace("controls-v3", "controls-v9"),
             raw.replace("fire:Z,X", "fire:A,X"),
             raw.replace("fire:Z,X", "fire:Escape"),
             raw.replace("fire:Z,X\n", ""),
@@ -584,6 +607,29 @@ mod tests {
 #[cfg(test)]
 mod v1_compatibility {
     use super::*;
+    #[test]
+    fn exact_v2_retains_pair_rack_and_global_key_when_training_needs_a_fallback() {
+        use KeyCode::*;
+        let mut settings = Controls::default();
+        settings
+            .set(Action::TownTraining, Some(KeyN), None)
+            .unwrap();
+        settings.set(Action::Bag, Some(KeyT), None).unwrap();
+        settings.set(Action::PairConsole, Some(KeyZ), None).unwrap();
+        settings
+            .set(Action::RackSlot, Some(KeyV), Some(Tab))
+            .unwrap();
+        let v2 = &Action::ALL[..=Action::RackSlot as usize];
+        let old = settings.encode_rows("controls-v2", v2);
+        let migrated = Controls::decode(&old).unwrap();
+        for &action in v2 {
+            assert_eq!(migrated.binding(action), settings.binding(action));
+        }
+        assert_ne!(migrated.binding(Action::TownTraining).primary, KeyT);
+        assert!(migrated.encode().starts_with("controls-v3\n"));
+        assert!(Controls::decode(&migrated.encode()).is_some());
+        assert!(Controls::decode(&old.replace("rack-slot:V,Tab\n", "")).is_none());
+    }
     #[test]
     fn old_bag_on_p_has_priority_and_does_not_block_new_pair_stand() {
         use KeyCode::*;

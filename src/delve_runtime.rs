@@ -83,6 +83,7 @@ struct ArenaPlay {
     loadout: u8,
     loadout_menu: Option<usize>,
     melee_depot: melee_depot::Depot,
+    training_yard: Option<training_yard::TrainingYard>,
     pair_menu: Option<delve_paint::pair_panel::PanelState>,
     last_permit: Option<u8>,
     resumed_checkpoint: bool,
@@ -106,6 +107,7 @@ struct ArenaPlay {
     settings_error: bool,
     mouse_armed: bool,
     settings_open: bool,
+    accessibility_menu: Option<accessibility_settings::Menu>,
     field_guide: Option<crate::field_guide::Guide>,
     settings_selected: usize,
     arcade_smoke: bool,
@@ -160,6 +162,8 @@ fn home(p: &mut ArenaPlay, message: Option<&'static str>) {
     p.pair_menu = None;
     master_wave_a_runtime::close(p);
     p.master_c.close();
+    p.training_yard = None;
+    p.accessibility_menu = None;
     p.story_page = None;
     p.story_save_error = false;
     p.watching = Observation::default();
@@ -1295,7 +1299,7 @@ fn settings_keys(
     let before = *opts;
     if nav != 0 {
         *row = (*row as i32 + nav.signum() as i32)
-            .rem_euclid((crate::options_paint::RESET_ROW + 1) as i32) as usize;
+            .rem_euclid((crate::options_paint::ACCESS_ROW + 1) as i32) as usize;
     }
     if enter && *row == crate::options_paint::RESET_ROW {
         *opts = Default::default();
@@ -1344,7 +1348,14 @@ fn settings_update(
             }
         }
     }
-    if keys.just_pressed(KeyC) || enter && p.settings_selected == crate::options_paint::KEY_ROW {
+    if enter
+        && p.settings_selected == crate::options_paint::ACCESS_ROW
+        && accessibility_settings::available(p)
+    {
+        p.accessibility_menu = Some(accessibility_settings::Menu::default());
+    } else if keys.just_pressed(KeyC)
+        || enter && p.settings_selected == crate::options_paint::KEY_ROW
+    {
         p.controls_menu = Some(ControlsMenu::default());
     }
 }
@@ -1535,6 +1546,8 @@ fn load_play(args: &[String], data_root: Option<PathBuf>) -> std::io::Result<Are
         settings_error: false,
         mouse_armed: false,
         settings_open: false,
+        accessibility_menu: None,
+        training_yard: None,
         field_guide: None,
         settings_selected: 0,
         grimoire_smoke,
@@ -1829,6 +1842,27 @@ fn update(
     if !mouse_in_fight || !pointer.held || pointer.point.is_none() {
         p.mouse_armed = false;
     }
+    if accessibility_settings::take_frame(&mut p, &keys, pointer) {
+        p.pulse = Input::default();
+        p.home_pulse = TownKeys::default();
+        p.lag = 0.;
+        return;
+    }
+    if !p.settings_open && p.controls.just(&keys, Bind::Settings) {
+        if let Some(yard) = &mut p.training_yard {
+            yard.suspend();
+        }
+    } else if !p.settings_open && training_yard_runtime::take_frame(
+        &mut p,
+        &keys,
+        time.delta_secs(),
+        window.is_none_or(|w| w.focused),
+    ) {
+        p.pulse = Input::default();
+        p.home_pulse = TownKeys::default();
+        p.lag = 0.;
+        return;
+    }
     // Capture owns all keys, including F10, until it explicitly returns.
     if p.controls_menu.is_some() {
         let p = &mut *p;
@@ -1922,6 +1956,12 @@ fn update(
         return;
     }
     if p.settings_open {
+        if accessibility_settings::available(&p)
+            && (keys.just_pressed(KeyH) || accessibility_settings::enter_mouse(pointer))
+        {
+            p.accessibility_menu = Some(accessibility_settings::Menu::default());
+            return;
+        }
         let q = &mut *p;
         let screen = monitors
             .single()
@@ -3271,7 +3311,9 @@ fn compose(
     {
         use crate::steam_chrome::{Panel, decorate};
         let panel = if p.settings_open {
-            if let Some(menu) = &p.controls_menu {
+            if let Some(menu) = &p.accessibility_menu {
+                accessibility_settings::paint(out, menu, &p.options);
+            } else if let Some(menu) = &p.controls_menu {
                 crate::controls_paint::paint(out, menu, &p.controls);
             } else {
                 crate::options_paint::paint_with_error(
@@ -3298,6 +3340,7 @@ fn compose(
             }
         } else {
             delve_paint::paint_adjusted(out, &p.run, p.options.reduced);
+            accessibility_settings::paint_arena(out, &p);
             Panel::Arena
         };
         if (!p.smoke || p.feedback_smoke || p.permits_smoke || p.inventory_smoke)
@@ -3440,6 +3483,7 @@ fn compose(
                 );
             }
         }
+        training_yard_runtime::paint(out, &p);
     }
     if let Some(started) = started {
         let elapsed = started.elapsed();
@@ -3937,8 +3981,16 @@ mod inventory_pointer;
 #[path = "inventory_smoke.rs"]
 mod inventory_smoke;
 
+#[path = "accessibility_settings.rs"]
+mod accessibility_settings;
+#[path = "arena_accessibility.rs"]
+mod arena_accessibility;
 #[path = "melee_depot.rs"]
 mod melee_depot;
+#[path = "training_yard.rs"]
+mod training_yard;
+#[path = "training_yard_runtime.rs"]
+mod training_yard_runtime;
 
 #[cfg(test)]
 mod story_input_tests {

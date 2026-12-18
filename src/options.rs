@@ -13,6 +13,8 @@ pub struct Options {
     pub hints: bool,
     pub mouse_combat: bool,
     pub window_scale: u8,
+    pub high_contrast: bool,
+    pub battle_hints: bool,
 }
 
 impl Default for Options {
@@ -27,6 +29,8 @@ impl Default for Options {
             hints: true,
             mouse_combat: false,
             window_scale: 3,
+            high_contrast: false,
+            battle_hints: false,
         }
     }
 }
@@ -63,7 +67,7 @@ impl Options {
 
     pub fn encode(self) -> String {
         format!(
-            "o4:{}:{}:{}:{}:{}:{}:{}:{}:{}",
+            "o5:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
             self.music,
             self.effects,
             u8::from(self.fullscreen),
@@ -73,6 +77,8 @@ impl Options {
             u8::from(self.hints),
             u8::from(self.mouse_combat),
             self.window_scale,
+            u8::from(self.high_contrast),
+            u8::from(self.battle_hints),
         )
     }
 
@@ -102,6 +108,7 @@ impl Options {
             "o2" => 2,
             "o3" => 3,
             "o4" => 4,
+            "o5" => 5,
             _ => return None,
         };
         let result = Self {
@@ -123,6 +130,8 @@ impl Options {
                     _ => return None,
                 }
             },
+            high_contrast: version >= 5 && flag(fields.next()?)?,
+            battle_hints: version >= 5 && flag(fields.next()?)?,
         };
         fields.next().is_none().then_some(result)
     }
@@ -131,6 +140,28 @@ impl Options {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accessibility_flags_are_independent_and_legacy_values_retained() {
+        for previous in [
+            "o1:17:54:0:1",
+            "o2:17:54:0:1:0",
+            "o3:17:54:0:1:0:0:1",
+            "o4:17:54:0:1:0:0:1:1:2",
+        ] {
+            let mut o = Options::decode(previous).unwrap();
+            assert!(!o.high_contrast && !o.battle_hints);
+            assert!(!o.fullscreen && o.reduced);
+            assert_eq!((o.music, o.effects), (17, 54));
+            o.high_contrast = true;
+            assert_eq!(Options::decode(&o.encode()), Some(o));
+            o.battle_hints = true;
+            o.high_contrast = false;
+            assert_eq!(Options::decode(&o.encode()), Some(o));
+        }
+        assert!(Options::decode("o5:17:54:0:1:0:0:1:1:2:1").is_none());
+        assert!(Options::decode("o5:17:54:0:1:0:0:1:1:2:1:4").is_none());
+    }
 
     #[test]
     fn step_direction_and_boundary_are_bounded() {
@@ -156,7 +187,7 @@ mod tests {
         assert!(!options.adjust(2, 0));
         assert!(options.adjust(2, -1));
         assert!(options.adjust(3, 1));
-        assert_eq!(options.encode(), "o4:30:46:1:1:1:1:1:0:3");
+        assert_eq!(options.encode(), "o5:30:46:1:1:1:1:1:0:3:0:0");
         assert!(Options::decode("o1:30:46:0:0").unwrap().auto_aim);
         assert!(options.adjust(4, 1));
         assert!(!Options::decode(&options.encode()).unwrap().auto_aim);

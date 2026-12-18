@@ -201,6 +201,7 @@ fn lever(c: &mut Canvas<'_>, y: i32, on: bool, focused: bool) {
 
 pub const KEY_ROW: usize = Options::ROWS;
 pub const RESET_ROW: usize = Options::ROWS + 1;
+pub const ACCESS_ROW: usize = Options::ROWS + 2;
 
 pub fn paint(out: &mut [u8], options: &Options, selected: usize) {
     paint_with_error(out, options, selected, false);
@@ -209,7 +210,7 @@ pub fn paint_with_error(out: &mut [u8], options: &Options, selected: usize, save
     if out.len() < (W * H * 4) as usize {
         return;
     }
-    let selected = selected.min(RESET_ROW);
+    let selected = selected.min(ACCESS_ROW);
     let mut c = Canvas(out);
     frame(&mut c);
     let sliders = [
@@ -267,6 +268,7 @@ pub fn paint_with_error(out: &mut [u8], options: &Options, selected: usize, save
             "ИГРОВОЙ КАДР, БЕЗ ОБРЕЗКИ",
             "НАСТРОИТЬ ДВА НАЗНАЧЕНИЯ",
             "СБРОСИТЬ ЗВУК, ОКНО И ИНДИКАТОРЫ",
+            "КОНТРАСТ И КЛАВИШИ В БОЮ",
         ])
         .nth(selected)
         .unwrap_or("");
@@ -274,11 +276,12 @@ pub fn paint_with_error(out: &mut [u8], options: &Options, selected: usize, save
     c.t(detail, 39, 166, 1, ICE);
     for (id, x, label) in [
         (KEY_ROW, 31, "C: КЛАВИШИ"),
-        (RESET_ROW, 198, "ENTER: СБРОСИТЬ"),
+        (RESET_ROW, 141, "ENTER: СБРОС"),
+        (ACCESS_ROW, 251, "H: ДОСТУПНОСТЬ"),
     ] {
         let active = selected == id;
-        c.r(x, 177, 155, 15, if active { 0x51404a } else { STEEL });
-        c.border(x, 177, 155, 15, if active { GOLD } else { 0x736064 });
+        c.r(x, 177, 102, 15, if active { 0x51404a } else { STEEL });
+        c.border(x, 177, 102, 15, if active { GOLD } else { 0x736064 });
         c.t(label, x + 7, 182, 1, if active { PAPER } else { MUTE });
     }
     let footer = if save_error {
