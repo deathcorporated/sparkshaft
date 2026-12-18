@@ -35,6 +35,30 @@ pub enum Mechanic {
     BlueShift,
 }
 impl Mechanic {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Spokes => "СПИЦЫ",
+            Self::Sump => "НАСОС",
+            Self::Memory => "ЭХО",
+            Self::Brake => "ТОРМОЗ",
+            Self::Noise => "ТИШИНА",
+            Self::Airlock => "ШЛЮЗ",
+            Self::Counterflow => "ПОТОК",
+            Self::Cantilever => "БАЛКА",
+            Self::GateLatch => "ЗАСОВ",
+            Self::Watchglass => "ЛУЧ",
+            Self::Tension => "НАТЯГ",
+            Self::GravitySeal => "ТЯЖЕСТЬ",
+            Self::Orientation => "КОНТАКТ",
+            Self::TwoFuses => "ДВА ПРЕДОХР.",
+            Self::Dwell => "ПЛИТА",
+            Self::Baffle => "ЭКРАН",
+            Self::WeaponScan => "ОБМЕН",
+            Self::HaulTether => "КАНАТ",
+            Self::SteppingStones => "ДВЕ ПЛИТЫ",
+            Self::BlueShift => "СИНИЙ ШОВ",
+        }
+    }
     pub fn instruction(self) -> &'static str {
         match self {
             Self::Spokes => "ШАГНИ МЕЖДУ СПИЦАМИ",
@@ -250,7 +274,25 @@ pub enum DeskAction {
     Back,
     Start(u16),
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Jump {
+    First,
+    Last,
+    PreviousPage,
+    NextPage,
+}
 impl Desk {
+    pub fn selected(self) -> u16 {
+        FIRST + self.cursor as u16
+    }
+    pub fn jump(&mut self, how: Jump) {
+        self.cursor = match how {
+            Jump::First => 0,
+            Jump::Last => COUNT - 1,
+            Jump::PreviousPage => self.cursor.saturating_sub(PAGE),
+            Jump::NextPage => (self.cursor + PAGE).min(COUNT - 1),
+        };
+    }
     pub fn page(self) -> usize {
         self.cursor / PAGE
     }
@@ -281,7 +323,7 @@ impl Desk {
         } else if !older.unlocked() {
             DeskAction::Locked
         } else {
-            DeskAction::Start(FIRST + self.cursor as u16)
+            DeskAction::Start(self.selected())
         }
     }
     pub fn has(self, key: u16) -> bool {

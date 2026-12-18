@@ -345,6 +345,27 @@ pub(super) fn free_town(p: &ArenaPlay) -> bool {
         && p.loadout_menu.is_none()
         && p.melee_depot.focus.is_none()
 }
+fn archive_jump(
+    controls: &Controls,
+    keys: &ButtonInput<KeyCode>,
+) -> Option<sparkshaft::delve::guardian_programs::Jump> {
+    use sparkshaft::delve::guardian_programs::Jump;
+    [
+        (KeyCode::Home, Jump::First),
+        (KeyCode::End, Jump::Last),
+        (KeyCode::PageUp, Jump::PreviousPage),
+        (KeyCode::PageDown, Jump::NextPage),
+    ]
+    .into_iter()
+    .find_map(|(key, jump)| {
+        (keys.just_pressed(key)
+            && !Bind::ALL.iter().any(|&a| {
+                let b = controls.binding(a);
+                b.primary == key || b.secondary == Some(key)
+            }))
+        .then_some(jump)
+    })
+}
 pub(super) fn route(p: &mut ArenaPlay, keys: &ButtonInput<KeyCode>, dt: f64, enter: bool) -> bool {
     let actions = p.controls.snapshot(keys);
     let hit = |a| actions.hit(a);
@@ -400,6 +421,18 @@ pub(super) fn route(p: &mut ArenaPlay, keys: &ButtonInput<KeyCode>, dt: f64, ent
         return true;
     }
     let toggle = free_town(p) && keys.just_pressed(town_toggle(&p.controls));
+    if p.guardian_desk.open
+        && p.guardian_desk.page == 3
+        && !p.guardian_desk.read_blocked
+        && !escape
+        && !toggle
+        && let Some(jump) = archive_jump(&p.controls, keys)
+    {
+        p.guardian_desk.program_menu.jump(jump);
+        p.home_pulse = TownKeys::default();
+        p.lag = 0.;
+        return true;
+    }
     if p.guardian_desk.ui(
         toggle,
         axis(Bind::MenuRight, Bind::MenuLeft),
@@ -462,7 +495,11 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) -> bool {
     crate::hi_canvas::Canvas::new(out).rect(38 * 4, 185 * 4, 308 * 4, 17 * 4, 0x1e1927);
     font::label(
         out,
-        d.warning.unwrap_or("ВЛЕВО / ВПРАВО: СТРАНИЦА"),
+        d.warning.unwrap_or(if d.page == 3 {
+            "PGUP/DN: ЛИСТ  HOME/END: КРАЙ  ENTER: БОЙ"
+        } else {
+            "ВЛЕВО / ВПРАВО: СТРАНИЦА"
+        }),
         44,
         190,
         1,
@@ -735,6 +772,41 @@ mod tests {
                 .guardian_desk
                 .proof(id as u8)
         );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn archive_page_keys_activate_middle_and_end_without_writing_proof() {
+        use KeyCode::*;
+        let root = temp();
+        let p = migrated(root.clone());
+        let save = p.guardian_desk.file.clone().unwrap();
+        let before = std::fs::read(&save).ok();
+        let mut app = inputs(p);
+        for key in [KeyN, ArrowLeft, End, Home] {
+            tap(&mut app, key);
+        }
+        for _ in 0..15 {
+            tap(&mut app, PageDown);
+        }
+        tap(&mut app, NumpadEnter);
+        let key = |app: &App| {
+            app.world()
+                .resource::<ArenaPlay>()
+                .guardian_desk
+                .arena()
+                .unwrap()
+                .guardian_program
+                .unwrap()
+                .key
+        };
+        assert_eq!(key(&app), 104);
+        tap(&mut app, Escape);
+        for key in [KeyN, End, PageUp, PageDown, NumpadEnter] {
+            tap(&mut app, key);
+        }
+        assert_eq!(key(&app), 199);
+        tap(&mut app, Escape);
+        assert_eq!(std::fs::read(&save).ok(), before);
         std::fs::remove_dir_all(root).unwrap();
     }
     #[test]

@@ -801,21 +801,41 @@ pub(crate) fn page(out: &mut [u8], first: GuardianDesk, desk: Desk) {
         );
         font::label(out, s.title, 52, y + 4, 1, WARN);
         if desk.has(s.key) {
-            font::label(out, "ПРОЙДЕНО", 280, y + 4, 1, SAFE);
+            font::label(out, "ПРОЙДЕНО", 274, y + 4, 1, SAFE);
+        } else {
+            font::label(out, "НЕ ПРОЙДЕНО", 274, y + 4, 1, 0xe1d1bd);
         }
     }
-    font::label(
-        out,
-        if first.unlocked() {
-            "СТРЕЛКИ / ENTER / ESC"
-        } else {
-            "НУЖНА ПЕРВАЯ ЗАЧИСТКА"
-        },
-        46,
-        165,
-        1,
-        WARN,
-    );
+    use sparkshaft::delve::guardian_programs::{program, protocol};
+    if let Some(p) = program(desk.selected()) {
+        let a = p.attacks[0].mechanic.label();
+        let b = p.attacks[1].mechanic.label();
+        let detail = match protocol(p.key).and_then(|q| q.third) {
+            Some(c) => format!("ФАЗЫ: {a} / {b} / {}", c.mechanic.label()),
+            None => format!("ФАЗЫ: {a} / {b}"),
+        };
+        font::label(out, &detail, 46, 161, 1, WARN);
+        let lock = protocol(p.key).map_or("БРОНИ НЕТ", |q| match q.seal {
+            sparkshaft::delve::guardian_programs::Seal::Sequence => "ЧИСТЫЙ ЦИКЛ",
+            sparkshaft::delve::guardian_programs::Seal::Brace => "ВСТАТЬ НА ПЛОМБУ",
+            sparkshaft::delve::guardian_programs::Seal::Bond => "ВСКРЫТЬ ПЛОМБУ",
+            sparkshaft::delve::guardian_programs::Seal::Swap => "СМЕНИТЬ ОРУЖИЕ",
+            sparkshaft::delve::guardian_programs::Seal::Withdraw => "ОТОЙТИ ОТ ПЛОМБЫ",
+            sparkshaft::delve::guardian_programs::Seal::Aim => "ЦЕЛИТЬСЯ В ПЛОМБУ",
+        });
+        font::label(
+            out,
+            if first.unlocked() {
+                lock
+            } else {
+                "НУЖНА ПЕРВАЯ ЗАЧИСТКА"
+            },
+            46,
+            172,
+            1,
+            SAFE,
+        );
+    }
 }
 
 #[cfg(test)]
