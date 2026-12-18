@@ -240,3 +240,68 @@ fn old_v013_p_bag_stays_owned_by_inventory_and_pair_gets_a_free_keyboard_fallbac
         OLD_CONTROLS
     );
 }
+
+#[test]
+fn story_continuity_uses_real_town_dialog_and_recorded_act_receipts() {
+    use sparkshaft::story_act::Witness;
+    let data = Data::new();
+    let slot = data.active();
+    for recipient in [Recipient::Foma, Recipient::Sonya] {
+        fs::write(slot.join(STORY_FILE), StoryAct::Resolved(StoryChoice::KeepIt).encode()).unwrap();
+        fs::write(slot.join(ACT_TWO_FILE), Relay::Reported.encode()).unwrap();
+        fs::write(slot.join(ACT_THREE_FILE), Roster::Warned(Witness::Lamp, recipient).encode()).unwrap();
+        for episode in [Episode::Echo, Episode::Outpost] {
+            if slot.join(episode.file()).is_file() {
+                fs::remove_file(slot.join(episode.file())).unwrap();
+            }
+        }
+        let mut snapshots = std::collections::HashSet::new();
+        for stage in 0..3 {
+            // Fixture the genuine receipt through the same writer as victory,
+            // then reload it. This is not a replay of the already proven battles.
+            if stage > 0 {
+                let mut game = app(&data.0);
+                let mut p = game.world_mut().resource_mut::<ArenaPlay>();
+                assert!(complete_battle(&mut p, if stage == 1 { Episode::Echo } else { Episode::Outpost }));
+            }
+            let mut game = app(&data.0);
+            let mut images = Assets::<Image>::default();
+            let mut image = Image::default();
+            image.data = Some(vec![0; 1536 * 864 * 4]);
+            let texture = images.add(image);
+            game.insert_resource(images).insert_resource(Display { texture: texture.clone(), target: None });
+            game.add_systems(Update, compose.after(update));
+            let town_talk_key = play(&game).controls.binding(Bind::TownTalk).primary;
+            assert_eq!(play(&game).story_exp.echo_done, stage >= 1);
+            assert_eq!(play(&game).story_exp.outpost_done, stage == 2);
+            for (index, speaker) in [(0, Recipient::Foma), (6, Recipient::Sonya)] {
+                {
+                    let mut p = game.world_mut().resource_mut::<ArenaPlay>();
+                    p.home = true;
+                    (p.town.x, p.town.y) = (NPCS[index].x as f32, NPCS[index].y as f32);
+                    (p.town.near, p.town.dialog) = (Some(index), Some(index));
+                }
+                let before = checkpoint(&play(&game).run);
+                key(&mut game, town_talk_key);
+                assert_eq!(play(&game).story_page, Some(StoryPage::RosterTown(speaker)));
+                let assets = game.world().resource::<Assets<Image>>();
+                let frame = assets.get(&texture).unwrap().data.as_ref().unwrap();
+                let body: Vec<_> = (400..530).flat_map(|y| {
+                    frame[(y*1536+208)*4..(y*1536+1360)*4].iter().copied()
+                }).collect();
+                assert!(snapshots.insert(body), "same body for {recipient:?}/{speaker:?}/{stage}");
+                if stage == 2 && recipient == Recipient::Sonya
+                    && let Some(dir) = std::env::var_os("SPARK_CONTINUITY_FRAMES")
+                {
+                    fs::write(PathBuf::from(dir).join(format!("continuity-{index}.rgba")), frame).unwrap();
+                }
+                key(&mut game, Escape);
+                assert!(play(&game).story_page.is_none());
+                assert_eq!(checkpoint(&play(&game).run), before);
+                assert_eq!(play(&game).roster, Roster::Warned(Witness::Lamp, recipient));
+            }
+            assert_eq!(slot.join(Episode::Echo.file()).exists(), stage >= 1);
+            assert_eq!(slot.join(Episode::Outpost.file()).exists(), stage == 2);
+        }
+    }
+}

@@ -234,7 +234,7 @@ fn roster_npc(p: &ArenaPlay) -> Option<Recipient> {
         _ => return None,
     };
     let available = match p.roster {
-        Roster::Warned(_, target) => at == target,
+        Roster::Warned(_, _) => true,
         Roster::Decided(_, target) => at == target || at == Recipient::Sonya,
         _ => at == Recipient::Sonya,
     };
@@ -3579,7 +3579,7 @@ fn compose(
                     page,
                     StoryPage::RosterTown(_) | StoryPage::RosterEvidence(_)
                 ) {
-                    story_act_paint::roster_page(out, page, p.roster, p.story_save_error);
+                    story_act_paint::roster_page(out, page, p.roster, p.story_save_error, p.story_exp);
                 } else if matches!(page, StoryPage::RelayFoma | StoryPage::RelayDevice(_)) {
                     story_act_paint::relay_page(out, page, p.story, p.relay, p.story_save_error);
                 } else {
@@ -4286,7 +4286,7 @@ mod story_input_tests {
             assert!(observe_roster(&mut p, false));
             assert_eq!(p.story_page, Some(StoryPage::RosterEvidence(clue)));
             let mut frame = vec![0; crate::hi_canvas::WIDTH * crate::hi_canvas::HEIGHT * 4];
-            story_act_paint::roster_page(&mut frame, p.story_page.unwrap(), p.roster, false);
+            story_act_paint::roster_page(&mut frame, p.story_page.unwrap(), p.roster, false, p.story_exp);
             assert!(
                 frame
                     .chunks_exact(4)

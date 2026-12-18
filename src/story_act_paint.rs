@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::font;
+#[path = "story_continuity.rs"]
+mod story_continuity;
 use sparkshaft::story_act::{
     Act, Choice, Device, Recipient, Relay, Roster, STATION, WATCH_TICKS, Witness,
 };
@@ -64,7 +66,8 @@ pub fn paint(out: &mut [u8], page: Page, act: Act, save_error: bool) {
                 &[
                     "ПЕРВЫЙ СВИСТОК: СМЕНА ВЫШЛА.",
                     "ВТОРОЙ: ВСЕ ВЕРНУЛИСЬ. ЕГО НЕ БЫЛО.",
-                    "В ПЕРВЫХ КОМНАТАХ ЕСТЬ СТАРЫЙ ПОСТ.",
+                    "ПРИНЕСИ МЕМБРАНУ. УЗНАЕМ, БЫЛ ЛИ ОТБОЙ.",
+                "ПОСТ У ВХОДА В ОДНОЙ ИЗ ПЕРВЫХ КОМНАТ.",
                     "ENTER: ПРОВЕРИТЬ    ESC: НЕ СЕЙЧАС",
                 ],
             ),
@@ -72,7 +75,7 @@ pub fn paint(out: &mut [u8], page: Page, act: Act, save_error: bool) {
                 "ФОМА / МЕДНАЯ МЕМБРАНА",
                 &[
                     "ПОСЛЕ БОЯ ИЩИ МЕДНЫЙ ЗНАК У ВХОДА.",
-                    "ПОДОЙДИ И ВЗАИМОДЕЙСТВУЙ С ПОСТОМ.",
+                    "СНИМИ МЕМБРАНУ И ПРИНЕСИ СЮДА.",
                     "ESC: ЗАКРЫТЬ",
                 ],
             ),
@@ -302,9 +305,18 @@ pub fn roster_markers(out: &mut [u8], near: Option<Witness>, ticks: u8) {
     }
 }
 
-pub fn roster_page(out: &mut [u8], page: Page, roster: Roster, save_error: bool) {
+pub fn roster_page(
+    out: &mut [u8], page: Page, roster: Roster, save_error: bool,
+    progress: sparkshaft::story_expeditions::Progress,
+) {
     if save_error {
         paint(out, page, Act::Unheard, true);
+        return;
+    }
+    if let Page::RosterTown(at) = page
+        && let Some(reply) = story_continuity::reply(at, roster, progress)
+    {
+        card(out, 83, reply.title, &reply.lines);
         return;
     }
     let (name, body): (&str, &[&str]) = match (page, roster) {
@@ -372,22 +384,6 @@ pub fn roster_page(out: &mut [u8], page: Page, roster: Roster, save_error: bool)
                 } else {
                     "ПРЕДУПРЕДИ ФОМУ В РАЗГОВОРЕ."
                 },
-                "ESC: ПРОДОЛЖИТЬ",
-            ],
-        ),
-        (Page::RosterTown(_), Roster::Warned(_, Recipient::Sonya)) => (
-            "СОНЯ / ОТВЕТ",
-            &[
-                "СОНЯ ПЕРЕЧЁРКИВАЕТ УКАЗАТЕЛЬ У ШЛЮЗА.",
-                "«ПУСТЬ ОБРАТЧИК СНАЧАЛА ИЩЕТ ДВЕРЬ».",
-                "ESC: ПРОДОЛЖИТЬ",
-            ],
-        ),
-        (Page::RosterTown(_), Roster::Warned(_, Recipient::Foma)) => (
-            "ФОМА / ОТВЕТ",
-            &[
-                "ФОМА ВПИСЫВАЕТ ФАМИЛИЮ ОБРАТНО.",
-                "«В ЭТОТ РАЗ ВСТРЕЧУ СМЕНУ ЛИЧНО».",
                 "ESC: ПРОДОЛЖИТЬ",
             ],
         ),
