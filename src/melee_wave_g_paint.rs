@@ -19,7 +19,7 @@ pub(super) fn draw(m: &mut Model<'_, '_>, id: MeleeId) {
                 ],
                 COPPER,
             );
-            m.ring((40, 0), 11, ICE);
+            m.ring((40, 0), 11, PATINA);
             m.part(&[(47, -13), (61, -16), (62, -12), (51, -8)], LIGHT);
             m.part(&[(49, -2), (65, -2), (65, 2), (49, 2)], LIGHT);
             m.part(&[(49, 8), (61, 13), (61, 17), (45, 12)], LIGHT);
@@ -38,7 +38,7 @@ pub(super) fn draw(m: &mut Model<'_, '_>, id: MeleeId) {
                 COPPER,
             );
             m.part(&[(29, -11), (49, -14), (49, 15), (30, 9)], LIGHT);
-            m.part(&[(35, -9), (40, -8), (38, 12), (33, 10)], INK);
+            m.part(&[(35, -9), (40, -8), (38, 12), (33, 10)], EDGE);
             for i in [-8, 0, 8] {
                 m.part(&[(45, i - 1), (57, i - 2), (57, i + 1), (45, i + 2)], IRON);
             }
@@ -63,7 +63,7 @@ pub(super) fn draw(m: &mut Model<'_, '_>, id: MeleeId) {
                 ],
                 COPPER,
             );
-            m.ring((40, 0), 8, ICE);
+            m.ring((40, 0), 8, PATINA);
             m.part(
                 &[
                     (48, -10),
@@ -94,7 +94,7 @@ pub(super) fn draw(m: &mut Model<'_, '_>, id: MeleeId) {
                 ],
                 IRON,
             );
-            m.part(&[(45, -7), (55, -10), (51, -3), (42, 2)], ICE);
+            m.part(&[(45, -7), (55, -10), (51, -3), (42, 2)], PATINA);
             m.ring((33, -7), 4, LIGHT);
         }
         AftershockProbe => {
@@ -116,7 +116,7 @@ pub(super) fn draw(m: &mut Model<'_, '_>, id: MeleeId) {
                     (52, 7),
                     (49, 7),
                 ],
-                ICE,
+                PATINA,
             );
         }
         DashDynamo => {
@@ -142,7 +142,7 @@ pub(super) fn draw(m: &mut Model<'_, '_>, id: MeleeId) {
                 ],
                 COPPER,
             );
-            m.part(&[(37, -2), (56, -2), (55, 2), (36, 3)], ICE);
+            m.part(&[(37, -2), (56, -2), (55, 2), (36, 3)], PATINA);
             m.ring((42, 0), 5, LIGHT);
         }
         PairTribunal => {
@@ -161,7 +161,7 @@ pub(super) fn draw(m: &mut Model<'_, '_>, id: MeleeId) {
             );
             m.ring((41, -5), 8, COPPER);
             m.ring((49, 5), 8, LIGHT);
-            m.part(&[(37, 4), (41, 2), (51, -6), (53, -4), (43, 7)], ICE);
+            m.part(&[(37, 4), (41, 2), (51, -6), (53, -4), (43, 7)], PATINA);
         }
         KillAbacus => {
             m.shaft(25, 4);
@@ -176,9 +176,9 @@ pub(super) fn draw(m: &mut Model<'_, '_>, id: MeleeId) {
                 ],
                 COPPER,
             );
-            m.part(&[(29, -7), (51, -8), (51, 8), (30, 7)], INK);
+            m.part(&[(29, -7), (51, -8), (51, 8), (30, 7)], EDGE);
             for (x, y) in [(34, -5), (42, 0), (36, 6), (47, -5), (46, 6)] {
-                m.ring((x, y), 3, if y == 0 { ICE } else { LIGHT });
+                m.ring((x, y), 3, if y == 0 { PATINA } else { LIGHT });
             }
         }
         _ => {}

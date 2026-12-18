@@ -366,7 +366,8 @@ pub(super) fn tick(r: &mut Run) {
                 f.done = true;
             }
         }
-        _ => f.done = melee_wave_g::advance(r, &mut f),
+        _ if f.watcher.is_some() => f.done = melee_wave_g::advance(r, &mut f),
+        _ => {}
     }
     if !f.done {
         r.melee.fixture = Some(f);
