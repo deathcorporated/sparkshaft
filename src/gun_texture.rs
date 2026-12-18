@@ -1927,6 +1927,9 @@ fn miniature_sample(id: usize) -> [u8; 7] {
         .fold(0u8, |a, b| a | b)
     })
 }
+// Slots store only a pointer until each specific portrait is first requested.
+type BadgeSlot = std::sync::OnceLock<Box<Badge>>;
+
 struct Badge {
     pixels: Stamp,
     left: i32,
@@ -1978,13 +1981,13 @@ pub(super) fn native_badge(out: &mut [u8], id: usize, x: i32, y: i32, size: i32,
     const FW: i32 = 1536;
     const FH: i32 = 864;
     use std::sync::OnceLock;
-    static CACHE: OnceLock<Vec<OnceLock<Badge>>> = OnceLock::new();
+    static CACHE: OnceLock<Vec<BadgeSlot>> = OnceLock::new();
     if id >= COUNT || out.len() < (FW * FH * 4) as usize || !(4..=112).contains(&size) {
         return;
     }
     let badge = CACHE
         .get_or_init(|| (0..COUNT).map(|_| OnceLock::new()).collect())[id]
-        .get_or_init(|| Badge::new(id));
+        .get_or_init(|| Box::new(Badge::new(id)));
     if badge.width == 0 || badge.height == 0 {
         return;
     }
@@ -2095,6 +2098,12 @@ mod tests {
         }
         assert_eq!(ids.len(), SPECS.len());
     }
+    #[test]
+    fn unopened_native_catalog_slots_do_not_allocate_sprite_arrays() {
+        assert!(std::mem::size_of::<BadgeSlot>() <= 4 * std::mem::size_of::<usize>());
+        assert!(std::mem::size_of::<Badge>() >= 144 * 92 * 4);
+    }
+
     #[test]
     fn native_parts_have_quarter_pixel_detail_and_distinct_silhouettes() {
         let mut seen = HashSet::new();
