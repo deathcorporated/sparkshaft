@@ -38,7 +38,8 @@ shopt -s nullglob
 for doc in README.md LICENSE* COPYING* NOTICE* THIRD_PARTY*; do
     [[ -f "$doc" && ! -L "$doc" ]] && install -m 644 -- "$doc" "$stage/$base/"
 done
-# Only runtime files and notices. No checkout, compiler cache, libraries, or credentials.
+install -D -m 644 -- docs/PLAY-0141.md "$stage/$base/docs/PLAY-0141.md"
+# Only runtime files, the player guide, and notices. No checkout, compiler cache or credentials.
 tar --sort=name --mtime="@${SOURCE_DATE_EPOCH:-0}" --owner=0 --group=0 --numeric-owner \
     -C "$stage" -cJf "$stage/$base.tar.xz" "$base"
 (
