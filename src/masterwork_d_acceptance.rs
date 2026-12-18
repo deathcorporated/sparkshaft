@@ -80,6 +80,35 @@ pub(super) fn solve(a: &mut App, id: u8) {
                         mv = towards(here, dst, 9.);
                     }
 
+                    Memory if c.phase == Phase::Tell && c.tick >= 44 => {
+                        let goal = (
+                            if c.history[2].0 >= 192. { 147. } else { 235. },
+                            c.history[2].1,
+                        );
+                        mv = towards(here, goal, 8.);
+                    }
+                    Memory => {}
+                    Baffle => {
+                        let bore = (c.pin.0, c.pin.1 + 48.);
+                        mv = towards(here, bore, 5.);
+                        if (here.0 - bore.0).hypot(here.1 - bore.1) < 6. && !c.marked {
+                            aim = (0, -1);
+                            special = Some(KeyJ);
+                        }
+                    }
+                    HaulTether => {
+                        let side = if c.pin.0 > c.point.0 { -1. } else { 1. };
+                        let x = (c.point.0 + side * 62.).clamp(25., 356.);
+                        mv = towards(here, (x, 179.), 7.);
+                    }
+                    SteppingStones => {
+                        let goal = if c.phase == Phase::Live && c.tick >= 8 {
+                            (224., 136.)
+                        } else {
+                            c.pin
+                        };
+                        mv = towards(here, goal, 6.);
+                    }
                     n => panic!("unexpected archive mechanic {n:?}"),
                 },
                 Phase::Rest if e.lock_ready() => match spec.seal {

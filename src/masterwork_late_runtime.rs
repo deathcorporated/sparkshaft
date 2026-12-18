@@ -7,6 +7,7 @@ use super::{
 use sparkshaft::delve::masterwork_g::{Cue, Id as G};
 use sparkshaft::delve::masterwork_h::{Cue as CueH, Id as H};
 use sparkshaft::delve::masterwork_i::{Cue as CueI, GAP_HALF, Id as I};
+use sparkshaft::delve::masterwork_j::{Cue as CueJ, Id as J};
 pub(super) const FILE: &str = "master-workshop-late-v1.txt";
 pub(super) type Shelf = Kernel<Id>;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -14,6 +15,7 @@ pub(super) enum Id {
     G(G),
     H(H),
     I(I),
+    J(J),
 }
 pub(super) const SHEET_G: [Id; 4] = [
     Id::G(G::Chute),
@@ -33,9 +35,15 @@ pub(super) const SHEET_I: [Id; 4] = [
     Id::I(I::Insulate),
     Id::I(I::Fork),
 ];
-const LATE_ALL: [Id; 12] = [
+pub(super) const SHEET_J: [Id; 4] = [
+    Id::J(J::Sling),
+    Id::J(J::Ratchet),
+    Id::J(J::Lens),
+    Id::J(J::Sled),
+];
+const LATE_ALL: [Id; 16] = [
     SHEET_G[0], SHEET_G[1], SHEET_G[2], SHEET_G[3], SHEET_H[0], SHEET_H[1], SHEET_H[2], SHEET_H[3],
-    SHEET_I[0], SHEET_I[1], SHEET_I[2], SHEET_I[3],
+    SHEET_I[0], SHEET_I[1], SHEET_I[2], SHEET_I[3], SHEET_J[0], SHEET_J[1], SHEET_J[2], SHEET_J[3],
 ];
 impl Id {
     pub(super) fn spec(self) -> (&'static str, &'static str, u16, usize, u8) {
@@ -52,6 +60,10 @@ impl Id {
                 let s = id.spec();
                 (s.name, s.desc, s.price, s.depth, s.proof)
             }
+            Self::J(id) => {
+                let s = id.spec();
+                (s.name, s.desc, s.price, s.depth, s.proof)
+            }
         }
     }
     pub(super) fn from_run(r: &Run) -> Option<Self> {
@@ -60,6 +72,7 @@ impl Id {
             .map(Self::G)
             .or_else(|| r.workshop_h.selected().map(Self::H))
             .or_else(|| r.workshop_i.selected().map(Self::I))
+            .or_else(|| r.workshop_j.selected().map(Self::J))
     }
 }
 impl Catalog for Id {
@@ -74,6 +87,7 @@ impl Catalog for Id {
             Self::G(id) => id as u8,
             Self::H(id) => 4 + id as u8,
             Self::I(id) => 8 + id as u8,
+            Self::J(id) => 12 + id as u8,
         }
     }
     fn from_code(n: u8) -> Option<Self> {
@@ -89,6 +103,7 @@ impl Catalog for Id {
         r.equip_workshop_g(id.and_then(|x| if let Self::G(id) = x { Some(id) } else { None }));
         r.equip_workshop_h(id.and_then(|x| if let Self::H(id) = x { Some(id) } else { None }));
         r.equip_workshop_i(id.and_then(|x| if let Self::I(id) = x { Some(id) } else { None }));
+        r.equip_workshop_j(id.and_then(|x| if let Self::J(id) = x { Some(id) } else { None }));
         if id.is_some() {
             r.equip_workshop_c(None);
             r.equip_workshop_d(None);
@@ -99,6 +114,10 @@ impl Catalog for Id {
     }
 }
 pub(super) fn sigil(out: &mut [u8], id: Id, x: i32, y: i32) {
+    if let Id::J(id) = id {
+        sigil_j(out, id, x, y);
+        return;
+    }
     if let Id::I(id) = id {
         sigil_i(out, id, x, y);
         return;
@@ -140,6 +159,10 @@ pub(super) fn sigil(out: &mut [u8], id: Id, x: i32, y: i32) {
 }
 pub(super) fn combat(out: &mut [u8], r: &Run, bind: &str) {
     use crate::{font, hi_canvas::Canvas};
+    if r.workshop_j.selected().is_some() {
+        combat_j(out, r, bind);
+        return;
+    }
     if r.workshop_i.selected().is_some() {
         combat_i(out, r, bind);
         return;
@@ -424,5 +447,99 @@ fn combat_i(out: &mut [u8], r: &Run, bind: &str) {
         None => id.spec().name,
     };
     font::rect(out, 9, 190, 162, 11, 0x202c34);
+    font::label(out, &format!("{bind}: {msg}"), 14, 192, 1, 0xefd1a5);
+}
+
+fn sigil_j(out: &mut [u8], id: J, x: i32, y: i32) {
+    let r = crate::font::rect;
+    let brass = 0xdab17d;
+    let mint = 0x92d8d0;
+    r(out, x, y, 12, 11, 0x17252f);
+    match id {
+        J::Sling => {
+            r(out, x + 2, y + 2, 8, 2, brass);
+            r(out, x + 3, y + 3, 2, 6, mint);
+            r(out, x + 3, y + 7, 6, 2, mint);
+        }
+        J::Ratchet => {
+            r(out, x + 2, y + 2, 3, 7, brass);
+            r(out, x + 7, y + 2, 3, 7, mint);
+            r(out, x + 3, y + 4, 5, 2, brass);
+        }
+        J::Lens => {
+            r(out, x + 2, y + 2, 8, 7, brass);
+            r(out, x + 3, y + 3, 6, 5, 0x17252f);
+            r(out, x + 5, y + 4, 2, 3, mint);
+        }
+        J::Sled => {
+            r(out, x + 1, y + 7, 10, 2, mint);
+            r(out, x + 2, y + 5, 7, 2, brass);
+            r(out, x + 4, y + 3, 5, 2, brass);
+        }
+    }
+}
+fn combat_j(out: &mut [u8], r: &Run, bind: &str) {
+    use crate::{font, hi_canvas::Canvas};
+    let Some(id) = r.workshop_j.selected() else {
+        return;
+    };
+    let mut c = Canvas::new(out);
+    let p = |(x, y): (f32, f32)| ((x * 4.).round() as i32, (y * 4.).round() as i32);
+    let line = |c: &mut Canvas<'_>, a, b, col| {
+        let (a, b) = (p(a), p(b));
+        c.line(a.0, a.1, b.0, b.1, col);
+    };
+    let gold = 0xdab17d;
+    let mint = 0x92d8d0;
+    let tag = |c: &mut Canvas<'_>, at| {
+        let (x, y) = p(at);
+        c.rect(x - 10, y - 7, 20, 14, 0x17252f);
+        c.line(x - 11, y - 6, x + 11, y - 6, gold);
+        c.rect(x - 3, y - 2, 6, 3, mint);
+    };
+    let msg = match r.workshop_j.cue() {
+        Some(CueJ::Sling { at, axis, used, .. }) => {
+            tag(&mut c, at);
+            line(&mut c, at, (at.0 + axis.0 * 14., at.1 + axis.1 * 14.), mint);
+            if used {
+                "ГРАВИТАЦИЯ ВЕДЁТ ВБОК"
+            } else {
+                "ЖДУ РЕАЛЬНУЮ ТЯГУ"
+            }
+        }
+        Some(CueJ::Plate { at, .. }) => {
+            tag(&mut c, at);
+            "СТЯЖКА ЖДЁТ ПРОМАХ"
+        }
+        Some(CueJ::Catch { target, at, .. }) => {
+            if let Some(e) = r.enemies.get(target) {
+                tag(&mut c, at);
+                line(&mut c, at, (e.x, e.y), mint);
+            }
+            "ШАГ ВРАГА СТЯНУТ"
+        }
+        Some(CueJ::Lens { at, .. }) => {
+            tag(&mut c, at);
+            let (x, y) = p(at);
+            c.poly(&[(x - 16, y), (x, y - 12), (x + 16, y), (x, y + 12)], gold);
+            c.rect(x - 2, y - 3, 5, 7, mint);
+            "ФОКУС ЖДЁТ ЗАКЛИНАНИЕ"
+        }
+        Some(CueJ::Sled { axis, .. }) => {
+            let mut here = (r.px, r.py);
+            here.0 += axis.0 * 5.;
+            here.1 += axis.1 * 5.;
+            line(
+                &mut c,
+                here,
+                (here.0 + axis.0 * 15., here.1 + axis.1 * 15.),
+                mint,
+            );
+            "ОТКАТ ОТ ОДНОГО УДАРА"
+        }
+        None if r.workshop_j.cooldown() > 0 => "ПЕРЕЗАРЯДКА",
+        None => id.spec().name,
+    };
+    font::rect(out, 9, 190, 166, 11, 0x202c34);
     font::label(out, &format!("{bind}: {msg}"), 14, 192, 1, 0xefd1a5);
 }
