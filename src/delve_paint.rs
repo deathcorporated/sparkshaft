@@ -981,6 +981,53 @@ fn hazard_tiles(c: &mut Canvas<'_>, r: &Run) {
 }
 
 fn arena_props(c: &mut Canvas<'_>, r: &Run) {
+    if let Some(screen) = r.counterplay_screen() {
+        let (x, y) = (screen.at.0.round() as i32, screen.at.1.round() as i32);
+        c.circle(x, y, 13, INK, false);
+        c.circle(x, y, 12, 0xb4e3c2, false);
+        c.r(x - 3, y - 2, 7, 5, 0x405e56);
+        c.r(x - 1, y - 4, 3, 9, 0xb4e3c2);
+    }
+    if let Some(at) = r.counterplay_shunt() {
+        let (x, y) = (at.0.round() as i32, at.1.round() as i32);
+        c.r(x - 5, y - 3, 11, 7, INK);
+        c.line((x - 5, y + 2), (x - 2, y - 2), 0x83cee9, false);
+        c.line((x - 1, y + 2), (x + 2, y - 2), 0x83cee9, false);
+        c.line((x + 3, y + 2), (x + 6, y - 2), 0x83cee9, false);
+    }
+    if let Some(e) = r
+        .counterplay_bearer()
+        .and_then(|i| r.enemies.get(i))
+        .filter(|e| e.hp > 0)
+    {
+        let (x, y) = (e.x.round() as i32, e.y.round() as i32);
+        c.circle(x, y, 12, INK, false);
+        c.circle(x, y, 11, 0xbfe9a6, true);
+        c.r(x - 2, y - 12, 5, 3, 0xbfe9a6);
+    }
+    if let Some((dir, ticks)) = r.counterplay_release() {
+        let (x, y) = (r.px.round() as i32, r.py.round() as i32);
+        let ready = ticks >= 8;
+        let color = if ready { 0xd4e7a5 } else { 0xb2a5d4 };
+        let from = (
+            x + (dir.0 * 10.).round() as i32,
+            y + (dir.1 * 10.).round() as i32,
+        );
+        let to = (
+            x + (dir.0 * 21.).round() as i32,
+            y + (dir.1 * 21.).round() as i32,
+        );
+        c.line(from, to, color, false);
+        c.r(to.0 - 1, to.1 - 1, 3, 3, color);
+        c.r(x - 8, y + 12, 17, 3, INK);
+        c.r(
+            x - 7,
+            y + 13,
+            ((i32::from(ticks) * 14) / 18).max(1),
+            1,
+            color,
+        );
+    }
     use sparkshaft::delve::ranged_wave_e::BeatPhase;
     if let Some(beat) = r.signal_beat() {
         let (x, y) = (beat.pos.0.round() as i32, beat.pos.1.round() as i32);
@@ -2517,5 +2564,56 @@ mod signal_raster_tests {
         }
         let (pos, _) = r.signal_suspended().unwrap();
         assert!(native_tone(&r, pos, [0xc0, 0xb5, 0xeb]) > 40);
+    }
+}
+
+#[cfg(test)]
+mod counterplay_raster_tests {
+    use super::paint_adjusted;
+    use sparkshaft::delve::{Input, Run};
+    #[test]
+    fn actual_dash_trigger_and_release_window_keep_distinct_native_cues() {
+        for id in [72, 77] {
+            let mut r = Run::new();
+            r.step(Input {
+                confirm: true,
+                ..Input::default()
+            });
+            r.layout.cover.clear();
+            r.props.clear();
+            r.px = 140.;
+            r.py = 110.;
+            r.auto_aim = false;
+            r.gun_ids[0] = id;
+            for (i, e) in r.enemies.iter_mut().enumerate() {
+                e.x = 260. + i as f32 * 36.;
+                e.y = 159.;
+                e.hp = 60;
+                e.windup = 100;
+            }
+            let held = Input {
+                fire: true,
+                ax: 1,
+                ..Input::default()
+            };
+            r.step(held);
+            for _ in 0..8 {
+                r.step(if id == 72 { Input::default() } else { held });
+            }
+            let (at, tone) = if id == 72 {
+                (r.counterplay_shunt().unwrap(), [0x83, 0xce, 0xe9])
+            } else {
+                assert!(r.shots.is_empty() && r.counterplay_release().unwrap().1 >= 8);
+                ((r.px, r.py + 13.), [0xd4, 0xe7, 0xa5])
+            };
+            let mut dst = vec![0; 1536 * 864 * 4];
+            paint_adjusted(&mut dst, &r, true);
+            let (x, y) = (at.0.round() as usize * 4, at.1.round() as usize * 4);
+            let hits = (y - 16..y + 17)
+                .flat_map(|v| (x - 25..x + 26).map(move |u| (v * 1536 + u) * 4))
+                .filter(|&i| dst[i..i + 3] == tone)
+                .count();
+            assert!(hits > 30, "missing reduced-motion cue for {id}");
+        }
     }
 }

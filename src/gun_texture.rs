@@ -169,11 +169,19 @@ enum Form {
     BatonRail,
     CeramicPincer,
     TwinChord,
+    InsulatorCap,
+    ReplyYoke,
+    DashShunt,
+    RecoveryDial,
+    ScreenHalter,
+    ChannelScoop,
+    LaneGauge,
+    TriggerSpring,
 }
 
 #[derive(Clone, Copy)]
 struct Spec(Form, u32, u32, u32);
-const SPECS: [Spec; 70] = [
+const SPECS: [Spec; 78] = [
     Spec(Form::Relay, 0xae663a, 0xf2bb72, 0xf9df9e),
     Spec(Form::Fan, 0x885795, 0xd899ce, 0xfcb8dc),
     Spec(Form::Drill, 0x8e744e, 0xe0b778, 0xa9d9cf),
@@ -244,6 +252,14 @@ const SPECS: [Spec; 70] = [
     Spec(Form::BatonRail, 0x834f49, 0xc47a71, 0xf3a59b),
     Spec(Form::CeramicPincer, 0x7d654a, 0xbf966d, 0xf3cca3),
     Spec(Form::TwinChord, 0x3f6570, 0x7fabb6, 0xc3e6e9),
+    Spec(Form::InsulatorCap, 0x547365, 0x90b9a2, 0xd4edc8),
+    Spec(Form::ReplyYoke, 0x805047, 0xbc806d, 0xe9aa91),
+    Spec(Form::DashShunt, 0x436d80, 0x81b3c9, 0xbbe8f5),
+    Spec(Form::RecoveryDial, 0x77567f, 0xb484be, 0xe6b8eb),
+    Spec(Form::ScreenHalter, 0x55774f, 0x92be80, 0xccecae),
+    Spec(Form::ChannelScoop, 0x3e6d6d, 0x76b8b2, 0xa9e6d7),
+    Spec(Form::LaneGauge, 0x78534a, 0xc48e79, 0xe5b69d),
+    Spec(Form::TriggerSpring, 0x654e7b, 0x9a83b1, 0xd6c3ef),
 ];
 
 fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
@@ -844,6 +860,74 @@ fn shape(id: usize, tick: u32, relic: u8) -> Stamp {
             s.line(13, 6, 26, -5, 2, hi);
             s.spindle(20, 1, 4, base, lamp);
             s.box_at(26, -6, 4, 2, lamp);
+        }
+        InsulatorCap => {
+            s.plate(9, -6, 9, 12, base, hi);
+            s.plate(16, -9, 10, 17, STEEL, EDGE);
+            s.plate(18, -7, 7, 14, base, hi);
+            for y in [-5, -1, 3] {
+                s.box_at(20, y, 4, 1, lamp);
+            }
+            s.plate(25, -3, 4, 6, STEEL, EDGE);
+        }
+        ReplyYoke => {
+            s.line(4, -4, 12, -9, 3, INK);
+            s.line(4, -3, 12, -8, 2, hi);
+            s.line(7, 4, 18, 8, 3, STEEL);
+            s.spindle(15, 1, 6, base, lamp);
+            s.line(18, -3, 27, -6, 3, INK);
+            s.box_at(26, -5, 4, 2, lamp);
+        }
+        DashShunt => {
+            s.plate(8, -5, 15, 10, base, hi);
+            s.line(11, -5, 19, -9, 3, INK);
+            s.line(12, -5, 20, -8, 2, lamp);
+            s.line(16, 3, 24, 7, 3, STEEL);
+            s.plate(22, 5, 6, 4, base, hi);
+            s.plate(25, -2, 5, 4, STEEL, EDGE);
+        }
+        RecoveryDial => {
+            s.plate(8, -3, 19, 7, base, hi);
+            s.spindle(15, -4, 6, base, lamp);
+            s.line(9, 4, 24, 7, 2, INK);
+            s.box_at(20, 6, 5, 2, lamp);
+            s.plate(24, -1, 5, 3, STEEL, EDGE);
+        }
+        ScreenHalter => {
+            s.disc(19, 1, 8, INK);
+            s.disc(20, 1, 7, base);
+            s.disc(20, 1, 4, 0);
+            s.box_at(23, -2, 7, 6, 0);
+            s.plate(10, -6, 5, 13, base, hi);
+            s.plate(25, -6, 4, 3, STEEL, lamp);
+            s.plate(25, 4, 4, 3, STEEL, lamp);
+        }
+        ChannelScoop => {
+            s.plate(8, 1, 15, 5, base, hi);
+            s.line(13, -3, 26, -8, 4, INK);
+            s.line(14, -2, 27, -7, 2, hi);
+            s.line(18, 3, 27, 6, 3, STEEL);
+            s.box_at(26, 6, 4, 2, lamp);
+            s.line(15, -2, 27, 1, 1, lamp);
+        }
+        LaneGauge => {
+            s.plate(8, -2, 12, 6, base, hi);
+            s.plate(16, -4, 13, 3, STEEL, EDGE);
+            s.plate(18, 2, 11, 3, STEEL, EDGE);
+            s.box_at(21, -2, 2, 6, base);
+            s.box_at(27, -4, 3, 1, lamp);
+            s.box_at(27, 4, 3, 1, lamp);
+            s.line(9, 4, 17, 8, 2, INK);
+        }
+        TriggerSpring => {
+            s.plate(8, -2, 20, 7, base, hi);
+            for (i, y) in [-5, -8, -5, -8, -5].into_iter().enumerate() {
+                let x = 9 + i as i32 * 4;
+                s.line(x, y, x + 3, -2, 2, STEEL);
+                s.box_at(x, y, 2, 2, lamp);
+            }
+            s.plate(24, -2, 5, 5, STEEL, EDGE);
+            s.box_at(16, 5, 4, 3, INK);
         }
     }
     s.micro(0, -5, 23, 8, 0x202838);

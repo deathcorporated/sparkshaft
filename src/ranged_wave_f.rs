@@ -152,7 +152,11 @@ impl Run {
             return;
         }
         self.ranged_f.shunt = None;
+        let n = self.shots.len();
         self.friendly(s.at.0, s.at.1, s.dir, s.stat, true, false, s.frame);
+        if let Some(p) = self.shots.get_mut(n) {
+            p.ghost = false;
+        }
         self.effect(s.at.0, s.at.1, 8., 13, 2);
     }
     pub(super) fn wave_f_insulate(&mut self, p: &Shot, next: Pos) -> bool {
@@ -186,7 +190,7 @@ impl Run {
         if guardian(e.kind) || !line_clear(&self.layout.cover, (self.px, self.py), pos) {
             return true;
         }
-        if p.motion == Motion::RecoveryMark && e.recovery > 0 {
+        if p.motion == Motion::RecoveryMark && e.recovery > 0 && e.marked < 65 {
             self.enemies[n].recovery = 0;
             self.enemies[n].marked = self.enemies[n].marked.max(65);
             if let Some(root) = p.pair {
@@ -287,6 +291,298 @@ impl Run {
             self.ranged_f.discharge.take()
         } else {
             None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        delve::{Enemy, Input, Mode, Prop},
+        delve_build::Build,
+        gun_catalog::GUNS,
+    };
+
+    fn enemy(x: f32, y: f32) -> Enemy {
+        Enemy {
+            x,
+            y,
+            kind: 0,
+            hp: 50,
+            max_hp: 50,
+            windup: 800,
+            recovery: 0,
+            attack_dir: (0., 0.),
+            marked: 0,
+            cooldown: 0,
+            lunge: 0,
+        }
+    }
+    fn duel(id: usize) -> Run {
+        let mut r = Run::new();
+        r.mode = Mode::Fight;
+        r.px = 170.;
+        r.py = 100.;
+        r.layout.cover.clear();
+        r.props.clear();
+        r.enemies = vec![enemy(334., 168.)];
+        r.gun_ids[0] = id as u16;
+        r.auto_aim = false;
+        r
+    }
+    fn fire(r: &mut Run) {
+        r.step(Input {
+            fire: true,
+            ax: 1,
+            ..Input::default()
+        });
+    }
+    fn step(r: &mut Run, n: usize) {
+        for _ in 0..n {
+            r.step(Input::default());
+        }
+    }
+    fn bullet(r: &mut Run, x: f32, y: f32) {
+        r.friendly(x, y, (-1., 0.), r.build.stats(), false, false, 0);
+        r.shots.last_mut().unwrap().hostile = true;
+    }
+
+    #[test]
+    fn insulation_only_stops_the_matching_active_hazard_in_a_small_region() {
+        let mut r = duel(70);
+        r.difficulty = 4;
+        r.hazards.push(Hazard {
+            kind: 0,
+            x: 211.,
+            y: 100.,
+            radius: 18.,
+            warn: 0,
+            active: 110,
+        });
+        fire(&mut r);
+        step(&mut r, 9);
+        let s = r.counterplay_screen().unwrap();
+        assert_eq!(s.hazard, (0, (211., 100.)));
+        (r.px, r.py) = (s.at.0 + 8., s.at.1);
+        let hp = r.hp;
+        step(&mut r, 1);
+        assert_eq!(r.hp, hp);
+        assert!(r.hazards[0].active > 0);
+        step(&mut r, 25);
+        assert!(r.counterplay_screen().is_none());
+        assert!(r.hp < hp);
+        let mut r = duel(70);
+        r.difficulty = 4;
+        r.hazards.push(Hazard {
+            kind: 0,
+            x: 211.,
+            y: 100.,
+            radius: 18.,
+            warn: 100,
+            active: 110,
+        });
+        fire(&mut r);
+        step(&mut r, 9);
+        assert!(r.counterplay_screen().is_none()); // warning is not an active hazard
+    }
+
+    #[test]
+    fn retort_turns_one_existing_round_only_after_real_hp_loss() {
+        let mut r = duel(71);
+        fire(&mut r);
+        step(&mut r, 6);
+        assert!(
+            r.shots
+                .iter()
+                .any(|p| p.motion == Motion::Retort && p.vx > 0.)
+        );
+        bullet(&mut r, 176., 100.);
+        step(&mut r, 3);
+        assert!(r.hp < crate::delve::HP);
+        assert!(
+            r.shots
+                .iter()
+                .any(|p| !p.hostile && p.motion == Motion::Normal && p.vx < 0.)
+        );
+
+        let mut r = duel(71);
+        r.invuln = 100;
+        fire(&mut r);
+        step(&mut r, 6);
+        bullet(&mut r, 176., 100.);
+        step(&mut r, 3);
+        assert_eq!(r.hp, crate::delve::HP);
+        assert!(
+            r.shots
+                .iter()
+                .any(|p| p.motion == Motion::Retort && p.vx > 0.)
+        );
+    }
+
+    #[test]
+    fn a_real_dash_crosses_the_shunt_and_spends_one_stored_round() {
+        let mut r = duel(72);
+        fire(&mut r);
+        step(&mut r, 8);
+        let at = r.counterplay_shunt().unwrap();
+        assert!(r.shots.is_empty());
+        (r.px, r.py) = (at.0 - 10., at.1);
+        r.step(Input {
+            dx: 1,
+            ..Default::default()
+        }); // a normal walk is not a trigger
+        assert!(r.counterplay_shunt().is_some() && r.shots.is_empty());
+        r.step(Input {
+            dodge: true,
+            dx: 1,
+            ..Default::default()
+        });
+        step(&mut r, 1);
+        assert!(r.counterplay_shunt().is_none());
+        assert_eq!(r.shots.len(), 1);
+        assert_eq!(r.shots[0].origin, at);
+        assert!(!r.shots[0].ghost);
+    }
+
+    #[test]
+    fn recovery_mark_costs_the_foes_recovery_but_does_not_add_damage() {
+        let mut r = duel(73);
+        r.enemies[0] = enemy(211., 100.);
+        r.enemies[0].windup = 0;
+        r.enemies[0].recovery = 70;
+        fire(&mut r);
+        step(&mut r, 8);
+        assert_eq!(r.enemies[0].hp, 50);
+        assert_eq!(r.enemies[0].recovery, 0);
+        assert!(r.enemies[0].marked > 50);
+        let mut r = duel(73);
+        r.enemies[0] = enemy(211., 100.);
+        fire(&mut r);
+        step(&mut r, 8);
+        assert_eq!(r.enemies[0].marked, 0);
+    }
+
+    #[test]
+    fn unhurt_bearer_carries_one_shot_shield_at_its_current_position() {
+        let mut r = duel(74);
+        r.enemies[0] = enemy(210., 100.);
+        fire(&mut r);
+        step(&mut r, 8);
+        assert_eq!(r.counterplay_bearer(), Some(0));
+        assert_eq!(r.enemies[0].hp, 50);
+        r.enemies[0].y = 116.;
+        bullet(&mut r, 223., 116.);
+        bullet(&mut r, 225., 117.);
+        step(&mut r, 2);
+        assert_eq!(r.counterplay_bearer(), None);
+        assert_eq!(r.shots.iter().filter(|p| p.hostile).count(), 1);
+    }
+
+    #[test]
+    fn fan_lane_uses_only_a_running_vent_and_keeps_the_vent_active() {
+        let mut r = duel(75);
+        r.props.push(Prop {
+            x: 195.,
+            y: 100.,
+            kind: VENT,
+            fuse: 70,
+            spent: false,
+        });
+        fire(&mut r);
+        step(&mut r, 7);
+        let p = &r.shots[0];
+        assert!((p.x - 195.).abs() < 0.01 && p.y > 104. && p.vx == 0.);
+        assert!(r.props[0].fuse > 50);
+        let mut r = duel(75);
+        r.props.push(Prop {
+            x: 195.,
+            y: 100.,
+            kind: VENT,
+            fuse: 0,
+            spent: false,
+        });
+        fire(&mut r);
+        step(&mut r, 7);
+        assert!(r.shots[0].vx > 0. && r.shots[0].y == 100.);
+    }
+
+    #[test]
+    fn skip_lead_passes_the_first_body_without_damage_and_hits_the_second() {
+        let mut r = duel(76);
+        r.enemies = vec![enemy(204., 100.), enemy(235., 100.)];
+        fire(&mut r);
+        step(&mut r, 14);
+        assert_eq!([r.enemies[0].hp, r.enemies[1].hp], [50, 49]);
+    }
+
+    #[test]
+    fn release_gun_fires_once_only_inside_the_actual_input_window() {
+        let mut r = duel(77);
+        for _ in 0..4 {
+            fire(&mut r);
+        }
+        step(&mut r, 1);
+        assert!(r.shots.is_empty());
+        fire(&mut r);
+        for _ in 0..8 {
+            r.step(Input {
+                fire: true,
+                ay: -1,
+                ..Default::default()
+            });
+        }
+        assert!(r.shots.is_empty() && r.counterplay_release().unwrap().1 >= 8);
+        step(&mut r, 1);
+        assert_eq!(r.shots.len(), 1);
+        assert!(r.shots[0].vx > 0. && r.shots[0].vy.abs() < 0.0001);
+        assert!(r.counterplay_release().is_none());
+        let mut r = duel(77);
+        for _ in 0..23 {
+            fire(&mut r);
+        }
+        step(&mut r, 1);
+        assert!(r.shots.is_empty());
+    }
+
+    #[test]
+    fn every_wave_f_model_fabricates_and_both_extra_refills_have_a_real_fixed_depth() {
+        for id in FIRST..=LAST {
+            let d = [6, 18, 30, 42]
+                .into_iter()
+                .find(|&d| d >= GUNS[id].unlock)
+                .unwrap();
+            let mut r = Run::from_checkpoint(d - 1, 0, Build::default(), 6).unwrap();
+            assert!(r.fusion.open(d, false, false));
+            r.open_atelier();
+            r.atelier_sel = id;
+            r.atelier_step(Input {
+                confirm: true,
+                ..Default::default()
+            });
+            assert_eq!(r.active_gun_id(), id);
+        }
+        for (depth, id) in [(20, 72), (33, 74)] {
+            let mut r = Run::new();
+            r.resume_seeded(depth - 1, 0, 1, 311);
+            if r.mode == Mode::Fight {
+                r.enemies.clear();
+                step(&mut r, 1);
+            }
+            if r.mode == Mode::Reward {
+                r.step(Input {
+                    confirm: true,
+                    ..Default::default()
+                });
+            }
+            assert_eq!(r.mode, Mode::Fork);
+            r.bag_transfer(5, 0).unwrap();
+            (r.px, r.py) = r.crate_spot();
+            r.step(Input {
+                forge: true,
+                ..Default::default()
+            });
+            assert!(r.gun_ids.contains(&id));
         }
     }
 }
