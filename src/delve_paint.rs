@@ -1811,7 +1811,7 @@ fn world_fixtures(
     }
 }
 
-fn world_contour(c: &mut Canvas<'_>, r: &Run) {
+fn world_contour(c: &mut Canvas<'_>, r: &Run, controls: Option<&Controls>) {
     use sparkshaft::delve::side_contour::{Contour, EVENT, PANELS};
     if r.side_event != EVENT {
         return;
@@ -1843,17 +1843,12 @@ fn world_contour(c: &mut Canvas<'_>, r: &Run) {
     let msg = if done {
         "КОНТУР НАСТРОЕН".to_owned()
     } else {
-        format!(
-            "{}{} > {} > {}",
-            if r.contour.fault {
-                "СБРОС: "
-            } else {
-                "F: "
-            },
-            order[0] + 1,
-            order[1] + 1,
-            order[2] + 1
-        )
+        let cue = if r.contour.fault {
+            "СБРОС"
+        } else {
+            quick_key(controls, BindingAction::ForkInteract)
+        };
+        format!("{cue}: {} > {} > {}", order[0] + 1, order[1] + 1, order[2] + 1)
     };
     world_label(
         c,
@@ -2406,7 +2401,7 @@ pub fn paint_adjusted_bound(
     if matches!(r.mode, Mode::Fork) && r.run_seed != 0 && !r.bench_ui {
         world_doors(&mut c, r, reduced);
         world_fixtures(&mut c, r, reduced, controls);
-        world_contour(&mut c, r);
+        world_contour(&mut c, r, controls);
     }
     if let Some(encounter) = r.guardian_program {
         crate::guardian_programs_paint::protocol_mark(c.0, encounter);
@@ -2902,6 +2897,62 @@ mod tests {
         assert_eq!(&out[middle..middle + 4], &[0x22, 0x33, 0x44, 255]);
         let footer = ((204 * W + 365) * 4) as usize;
         assert_eq!(&out[footer..footer + 4], &[0x10, 0x0e, 0x19, 255]);
+    }
+
+    #[test]
+    fn rainbow_contour_draws_the_same_binding_used_by_its_footstep_interaction() {
+        use bevy::prelude::{ButtonInput, KeyCode};
+        use sparkshaft::delve::side_contour::{Contour, EVENT, PANELS};
+        let mut r = Run::new();
+        let seed = (1..4096)
+            .find(|&s| {
+                r.resume_seeded(3, 3, 1, s);
+                r.side_event == EVENT
+            })
+            .unwrap();
+        assert_eq!(r.mode, Mode::Fork);
+        let order = Contour::order(seed, r.room);
+        let position = PANELS[order[0]];
+        (r.px, r.py) = (position.0 as f32, position.1 as f32);
+
+        for density in [1, 4] {
+            let stride = (W * density * 4) as usize;
+            let caption = |out: &[u8]| {
+                ((161 * density) as usize..(178 * density) as usize)
+                    .flat_map(|y| {
+                        let row = y * stride;
+                        &out[row + (140 * density * 4) as usize..row + (244 * density * 4) as usize]
+                    })
+                    .copied()
+                    .collect::<Vec<_>>()
+            };
+            let frame = |controls: Option<&Controls>| {
+                let mut out = vec![0; stride * (H * density) as usize];
+                world_contour(&mut Canvas(&mut out), &r, controls);
+                caption(&out)
+            };
+            let expected = |key| {
+                let mut out = vec![0; stride * (H * density) as usize];
+                let text = format!("{key}: {} > {} > {}", order[0]+1, order[1]+1, order[2]+1);
+                world_label(&mut Canvas(&mut out), 192, 162, &text, ICE);
+                caption(&out)
+            };
+            let mut keys = Controls::default();
+            assert_eq!(frame(None), expected("F"));
+            assert_eq!(frame(Some(&keys)), expected("F"));
+            keys.set(BindingAction::ForkInteract, Some(KeyCode::F12), None).unwrap();
+            assert_eq!(frame(Some(&keys)), expected("F12"));
+            assert_ne!(frame(None), frame(Some(&keys)));
+        }
+        let mut controls = Controls::default();
+        controls.set(BindingAction::ForkInteract, Some(KeyCode::F12), None).unwrap();
+        for (key, progress) in [(KeyCode::KeyF, 0), (KeyCode::F12, 1)] {
+            let mut input = ButtonInput::default();
+            input.press(key);
+            let forge = controls.just(&input, BindingAction::ForkInteract);
+            r.step(Input { forge, ..Input::default() });
+            assert_eq!(r.contour.progress, progress);
+        }
     }
 
     #[test]
