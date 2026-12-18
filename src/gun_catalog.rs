@@ -942,10 +942,92 @@ pub const TREADWORK_FIRST: usize = crate::ranged_treadwork_catalog::first(&GUNS)
 pub const THREADWORK_FIRST: usize = crate::ranged_threadwork_catalog::first(&GUNS);
 pub const CLEARANCE_FIRST: usize = crate::ranged_clearance_catalog::first(&GUNS);
 
+/// Weapon choice after the unchanged case category has already rolled.
+/// The eligible pool must be in ascending catalogue order. Preserve all
+/// pre-38 seed identities and only fix pools that actually lose entire
+/// residue classes by using the category roll as the item roll.
+pub fn case_gun_from_roll(pool: &[GunId], rng: u64) -> Option<GunId> {
+    const CATEGORY_CYCLE: usize = 100;
+    const MAX_GUN_CATEGORY_REMAINDER: usize = 42;
+    const FIRST_EXPANSION_GUN: GunId = 38;
+    let len = pool.len();
+    if len == 0 {return None;}
+    let old = pool[(rng as usize) % len];
+    if old < FIRST_EXPANSION_GUN {return Some(old);}
+    let (mut a,mut b)=(CATEGORY_CYCLE,len);
+    while b!=0 {(a,b)=(b,a%b);}
+    if a <= MAX_GUN_CATEGORY_REMAINDER {return Some(old);}
+    let unlocked_new = &pool[pool.partition_point(|&id| id < FIRST_EXPANSION_GUN)..];
+    // Moving by one LCM block preserves both category and old item index.
+    // Its independent quotient can therefore cover the entire expansion
+    // slice without changing an earlier model or any category roll.
+    let joint_cycle = (len/a) as u64 * CATEGORY_CYCLE as u64;
+    let ticket = rng / joint_cycle;
+    Some(unlocked_new[(ticket % unlocked_new.len() as u64) as usize])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn pathological_case_pool_recovers_all_expansion_slots_and_preserves_legacy() {
+        use std::collections::BTreeSet;
+        for len in [50,100,150,200,250,300] {
+            let pool:Vec<GunId>=(3..3+len as u16).collect();
+            let mut seen=BTreeSet::new();
+            for q in 0..len*6 {
+                for r in 1..=42 {
+                    let rng=(100*q+r) as u64;
+                    let old=pool[(rng as usize)%len];
+                    let now=case_gun_from_roll(&pool,rng).unwrap();
+                    if old<38 {assert_eq!(old,now);}
+                    else {assert!(now>=38);}
+                    seen.insert(now);
+                }
+            }
+            assert!(pool.iter().filter(|&&id|id>=38).all(|id|seen.contains(id)),"pool {len}");
+        }
+    }
+
+    #[test]
+    fn healthy_case_pools_preserve_seeded_selection_including_high_ids() {
+        for len in [14,97,112,193,307] {
+            let pool:Vec<GunId>=(3..3+len as u16).collect();
+            for rng in [1u64,35,42,100_040,18293_001_041,98653742_500_024] {
+                assert_eq!(case_gun_from_roll(&pool,rng),Some(pool[(rng as usize)%len]));
+            }
+        }
+        assert_eq!(case_gun_from_roll(&[],1),None);
+    }
+
+    #[test]
+    fn directly_seeded_case_at_a_constrained_depth_can_award_previously_missing_high_ids() {
+        use crate::delve::Run;
+        let mut run=Run::new();
+        let mut witnessed=None;
+        for room in 3..47 {
+            let pool:Vec<GunId>=GUNS.iter().enumerate().filter_map(|(i,g)|
+                (i>=3&&g.unlock<=room+4).then_some(i as GunId)).collect();
+            if pool.len()<50 || pool.len()%50!=0 {continue;}
+            let g=if pool.len()%100==0 {100} else {50};
+            for seed in 1..=4096 {
+                run.resume_seeded(room,0,1,seed);
+                let (category,rng)=run.chest_roll();
+                if category!=1||!run.has_case(){continue;}
+                let id=case_gun_from_roll(&pool,rng).unwrap();
+                let index=pool.binary_search(&id).unwrap();
+                if id>u8::MAX as GunId && !(1..=42).any(|r|r%g==index%g) {
+                    witnessed=Some((room+1,seed,id));
+                    break;
+                }
+            }
+            if witnessed.is_some(){break;}
+        }
+        assert!(witnessed.is_some(),"expected an actual natural high-ID case witness in this 310-model catalogue");
+        println!("former zero-support gun: {:?}",witnessed.unwrap());
+    }
 
     #[test]
     fn blueprints_have_distinct_mechanical_signatures() {

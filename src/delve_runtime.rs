@@ -911,11 +911,8 @@ fn choose_cache_reward(p: &ArenaPlay) -> CaseReward {
                 .filter(|&(i, g)| i >= 3 && g.unlock <= p.run.room + 4)
                 .map(|(i, _)| i as sparkshaft::gun_catalog::GunId)
                 .collect::<Vec<_>>();
-            CaseReward::Gun(if pool.is_empty() {
-                (rng % 3) as sparkshaft::gun_catalog::GunId
-            } else {
-                pool[rng as usize % pool.len()]
-            })
+            CaseReward::Gun(sparkshaft::gun_catalog::case_gun_from_roll(&pool, rng)
+                .unwrap_or((rng % 3) as sparkshaft::gun_catalog::GunId))
         }
         2 => (0..3)
             .map(|i| (rng as usize + i) % 3)
