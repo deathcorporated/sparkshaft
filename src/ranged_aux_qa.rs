@@ -103,10 +103,10 @@ fn independent_ranges_real_crafts_and_blue_cache_rewards_use_stable_relative_ids
             std::fs::write(path.join("ranged-aux-case-receipt.rgba"), pixels).unwrap();
             let mut atlas = vec![0; 1536 * 864 * 4];
             crate::hi_canvas::Canvas::new(&mut atlas).rect(0, 0, 1536, 864, 0x1b2535);
-            for offset in 0..COUNT {
+            for (tile, offset) in (COUNT.saturating_sub(8)..COUNT).enumerate() {
                 let id = aux_id(offset).unwrap();
-                let x = 10 + 93 * (offset % 4) as i32;
-                let y = 8 + 51 * (offset / 4) as i32;
+                let x = 10 + 93 * (tile % 4) as i32;
+                let y = 57 + 51 * (tile / 4) as i32;
                 crate::hi_canvas::Canvas::new(&mut atlas).rect(
                     x * 4,
                     y * 4,

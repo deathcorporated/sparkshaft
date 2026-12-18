@@ -63,6 +63,38 @@ first-band ID; place each individual eight-record band contiguously.
 * **15 / Фитильная коробка:** a real spent barrel or valve is a deflector
   for one short perpendicular shard. It never restores the consumed prop.
 
+## Third band (relative 16–23)
+
+These tools interact exclusively with real battlefield items, weapon slots
+and sequences. No changes to saves, inventory amounts, controls or scoring.
+
+* **16 / Муфта слота:** the original physical slot follows the existing
+  launch. Other-slot selection parks the bolt; returning resumes it without
+  restoring its elapsed time. Going to melee doesn't silently change its slot.
+* **17 / Перекрёстная ось:** two friendly bolts of different chassis
+  actually crossing exchange courses once. Both speeds and damage survive
+  unchanged. Mere proximity or parallel travel isn't a crossing.
+* **18 / Резервный калибр:** after a short straight segment, the first
+  actual bag weapon selects a left curve, right curve or one extra penetration
+  by chassis. It never equips or removes the reserve.
+* **19 / Разъём двойного тапа:** release the trigger and press it again
+  during cooldown while the original in-flight bolt is between frames
+  4 and 17. Eight stamina pays for two weak non-piercing branches; each
+  keeps no more flight time than the original remaining life.
+* **20 / Ручной взвод:** briefly hold your real directional aim near the
+  bolt's course after firing to arm contact. Aim assist alone cannot arm it.
+  Unarmed contact does not wound a target.
+* **21 / Переходная игла:** the short-cycle primary can leave at most one
+  delayed needle in flight preparation. A real shot from the other physical
+  hand may relocate that pending muzzle point along existing visible space,
+  without bringing the release earlier.
+* **22 / Карманный штырь:** waits at its actual stopping point. Walk through
+  the parked projectile to let it continue along the current manual aim.
+  It doesn't clone or refill its finite timer.
+* **23 / Муфта квитанции:** one already-flying charge redirects toward the
+  living visible target of a genuinely applied new pair receipt. It will not
+  react to a mere armed opportunity or produce another pair receipt.
+
 ## Four paid spell conduits
 The four additional models remain an independent block, located by its own
 motion marker. Fire (Burst/Burn) turns one already-fired ray toward the
