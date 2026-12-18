@@ -77,3 +77,18 @@ pub(super) fn stamp(s: &mut Stamp,i:usize) -> bool {
     }
     true
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::aux_miniature;
+    use sparkshaft::ranged_spell_conduit as conduit;
+    #[test]
+    fn conduits_have_distinct_nonempty_inventory_and_muted_icon_glyphs() {
+        let mini:std::collections::BTreeSet<_>=(0..conduit::COUNT).map(|i| {
+            let rows=aux_miniature(conduit::FIRST+i).unwrap();
+            assert!(rows.iter().any(|&r|r!=0));
+            rows
+        }).collect();
+        assert_eq!(mini.len(),conduit::COUNT);
+    }
+}

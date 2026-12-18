@@ -1514,19 +1514,24 @@ pub(super) fn aux_miniature(id: usize) -> Option<[u8; 7]> {
     use sparkshaft::ranged_aux_catalog::{self, COUNT};
     use std::sync::OnceLock;
     static GLYPHS: OnceLock<[[u8; 7]; COUNT]> = OnceLock::new();
-    let r = ranged_aux_catalog::relative(id)?;
-    GLYPHS
-        .get_or_init(|| std::array::from_fn(aux_sample))
-        .get(r)
-        .copied()
+    if let Some(r) = ranged_aux_catalog::relative(id) {
+        return GLYPHS
+            .get_or_init(|| {
+                std::array::from_fn(|i| {
+                    miniature_sample(ranged_aux_catalog::id(i).expect("registered auxiliary"))
+                })
+            })
+            .get(r)
+            .copied();
+    }
+    use sparkshaft::ranged_spell_conduit as conduit;
+    static CONDUITS: OnceLock<[[u8; 7]; conduit::COUNT]> = OnceLock::new();
+    let r = conduit::relative(id)?;
+    CONDUITS.get_or_init(|| std::array::from_fn(|i| miniature_sample(conduit::FIRST+i))).get(r).copied()
 }
 
-fn aux_sample(relative: usize) -> [u8; 7] {
-    let src = shape(
-        sparkshaft::ranged_aux_catalog::id(relative).expect("validated auxiliary icon index"),
-        0,
-        0,
-    );
+fn miniature_sample(id: usize) -> [u8; 7] {
+    let src = shape(id, 0, 0);
     std::array::from_fn(|y| {
         std::array::from_fn::<_, 7, _>(|x| {
             let (x0, x1) = (x * SW as usize / 7, (x + 1) * SW as usize / 7);
