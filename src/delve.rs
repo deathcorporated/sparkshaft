@@ -3069,6 +3069,9 @@ impl Run {
             }
             let px = p.x + p.vx;
             let py = p.y + p.vy;
+            if !self.rescue_spacing_clear(&p, (px, py)) {
+                continue;
+            }
             if self.wave_b_projectile(&p, (px, py)) || self.workshop_d_capture(&p, (px, py)) {
                 continue;
             }
@@ -3262,6 +3265,15 @@ impl Run {
                     .then_some(n)
                 });
                 if let Some(n) = hit {
+                    match self.rescue_spacing_hit(&mut p, n) {
+                        ranged_rescue::Contact::Ordinary => {}
+                        ranged_rescue::Contact::Slip => {
+                            self.effect(p.x, p.y, 6., 8, 0);
+                            kept.push(p);
+                            continue;
+                        }
+                        ranged_rescue::Contact::Stop => continue,
+                    }
                     if p.motion == Motion::SkipLead {
                         p.hit_mask |= hit_bit(n);
                         p.motion = Motion::Normal;

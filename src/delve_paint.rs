@@ -2391,6 +2391,21 @@ pub fn paint_adjusted_bound(
             !reduced && fx.ttl % 4 < 2,
         );
     }
+    if let Some(((tx, ty), spacing)) = r.rescue_spacing_hint() {
+        use sparkshaft::delve::ranged_rescue::Spacing;
+        let (label, color) = match spacing {
+            Spacing::Near => ("СЛИШКОМ БЛИЗКО", GOLD),
+            Spacing::InBand => ("В ДИАПАЗОНЕ", ICE),
+            Spacing::Far => ("СЛИШКОМ ДАЛЕКО", GOLD),
+        };
+        let x = (r.px as i32 + 12).clamp(10, 273);
+        let y = (r.py as i32 + 12).clamp(55, 185);
+        c.r(x - 2, y - 2, 103, 12, INK);
+        c.t(label, x, y, 1, color);
+        let (tx, ty) = (tx as i32, ty as i32);
+        c.r(tx - 10, ty + 9, 5, 1, color);
+        c.r(tx + 6, ty + 9, 5, 1, color);
+    }
     if r.rescue_survey_ready() {
         let x = r.px as i32;
         let y = r.py as i32 + 12;

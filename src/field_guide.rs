@@ -253,6 +253,7 @@ fn motion_name(motion: Motion) -> &'static str {
         Motion::RescueInterlock => "РОВНЫЙ ЧИСТЫЙ ПРИЦЕЛ",
         Motion::RescueSurvey => "БЛИЖНИЙ ЗАМЕР",
         Motion::RescueSurveyExtended => "ЗАМЕР: ДАЛЬНИЙ ЗАРЯД",
+        Motion::RescueSpacing => "ДИСТАНЦИЯ ОТ ГЕРОЯ",
     }
 }
 

@@ -8,6 +8,7 @@ pub(super) fn stamp(s: &mut Stamp, i: usize) -> bool {
         0 => (0x315453, 0x8bcea7, 0xdbffd5),
         1 => (0x8b5036, 0xe1ac70, 0xfde5a2),
         2 => (0x5a466e, 0xc5a3e8, 0xdce4ff),
+        3 => (0x654d48, 0xf0b58b, 0xf4ead4),
         _ => return false,
     };
     match i {
@@ -41,7 +42,7 @@ pub(super) fn stamp(s: &mut Stamp, i: usize) -> bool {
                 s.micro(x, -10, 2, 19, 0x754c3d);
             }
         }
-        _ => {
+        2 => {
             // Square survey stock above a visibly offset, ruler-like lower arm.
             s.plate(-1, -5, 8, 9, STEEL, STEEL_EDGE);
             s.plate(7, -5, 8, 7, body, edge);
@@ -52,6 +53,19 @@ pub(super) fn stamp(s: &mut Stamp, i: usize) -> bool {
                 s.micro(x, 12, 1, if x == 60 { 6 } else { 4 }, glass);
             }
             s.box_at(26, -1, 2, 2, glass);
+        }
+        _ => {
+            // Two separate brass sight posts atop an open, elongated receiver.
+            s.plate(-2, 1, 8, 5, STEEL, STEEL_EDGE);
+            s.plate(4, -4, 10, 9, body, edge);
+            s.plate(6, -9, 4, 4, STEEL, glass);
+            s.plate(14, 0, 10, 3, STEEL, STEEL_EDGE);
+            s.plate(22, -7, 4, 8, body, glass);
+            s.plate(24, -3, 7, 5, STEEL, edge);
+            s.plate(28, 3, 5, 4, body, edge);
+            for x in [21, 34, 47, 60, 73] {
+                s.micro(x, 12, 2, 3, glass);
+            }
         }
     }
     for x in [13, 18, 23] {

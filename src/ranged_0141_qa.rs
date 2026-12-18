@@ -1418,3 +1418,36 @@ fn actual_line_rake_draws_its_native_stroke_and_stops_on_one_pixel_cover() {
     assert_eq!(p(&a).run.enemies[0].hp, 20);
     assert!(p(&a).run.shots.iter().all(|q| q.hostile));
 }
+
+#[test]
+fn rescue_distance_app_aim_and_movement_report_real_range() {
+    use sparkshaft::delve::ranged_rescue::{FIRST, Spacing};
+    let home = Profile::new();
+    let mut a = app(&home.0);
+    {
+        let mut p = a.world_mut().resource_mut::<ArenaPlay>();
+        p.home = false;
+        p.run.resume_seeded(10, 0, 1, 0);
+        p.run.layout.cover.clear();
+        (p.run.px, p.run.py) = (150., 140.);
+        p.run.enemies.truncate(1);
+        let e = &mut p.run.enemies[0];
+        (e.x, e.y, e.windup, e.kind) = (171., 140., 120, 0);
+        p.run.gun_ids[0] = (FIRST + 3) as _;
+        p.options.auto_aim = false;
+        p.options.reduced = true;
+    }
+    key(&mut a, ArrowRight);
+    assert!(matches!(p(&a).run.rescue_spacing_hint(), Some((_, Spacing::Near))));
+    if let Some(path) = std::env::var_os("SPARK_RESCUE_DISTANCE_FRAME") {
+        let mut frame = vec![0; crate::hi_canvas::WIDTH * crate::hi_canvas::HEIGHT * 4];
+        crate::delve_paint::paint_adjusted(&mut frame, &p(&a).run, true);
+        fs::write(path, frame).unwrap();
+    }
+    key(&mut a, KeyJ);
+    key(&mut a, KeyA);
+    key(&mut a, KeyA);
+    key(&mut a, ArrowRight);
+    assert!(matches!(p(&a).run.rescue_spacing_hint(), Some((_, Spacing::InBand))));
+    assert_eq!(p(&a).run.attack_count, 1);
+}

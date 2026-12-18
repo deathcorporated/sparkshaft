@@ -284,6 +284,7 @@ pub enum Motion {
     RescueInterlock,
     RescueSurvey,
     RescueSurveyExtended,
+    RescueSpacing,
     StormDrip,
     StormRail,
     StormSteam,
@@ -782,6 +783,8 @@ pub const GUNS: [GunSpec; 158 + crate::ranged_aux_catalog::COUNT + crate::ranged
         ray(0.,0,RescueInterlock,1.25)),
     gun!("МЕРНИК","Первая пуля гаснет вблизи. Подтверждённое попадание из неё даёт следующий дальний выстрел; дальний не пополняет запас.",29,0,17;
         ray(0.,0,RescueSurvey,1.12)),
+    gun!("ДИСТАНЦИЯ","Бьёт только с расстояния 24–58 от героя до цели. Пропускает одного ближнего малого врага, но не стену.",35,0,21;
+        ray(0.,0,RescueSpacing,1.09)),
     crate::ranged_guardrails::CATALOG[0],
     crate::ranged_guardrails::CATALOG[1],
     crate::ranged_guardrails::CATALOG[2],

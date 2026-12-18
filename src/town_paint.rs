@@ -993,6 +993,7 @@ fn arsenal(c: &mut Canvas<'_>, h: &Town) {
             RescueBeacon => 0x8bcea7,
             RescueInterlock => 0xe1ac70,
             RescueSurvey | RescueSurveyExtended => 0xc5a3e8,
+            RescueSpacing => 0xf0b58b,
         };
         let x = 237 + i32::from(ray.delay).min(24) * 4;
         let y = 154 + (ray.angle * 5.0).round().clamp(-4., 4.) as i32;

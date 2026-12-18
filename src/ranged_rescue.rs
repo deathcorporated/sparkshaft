@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! A rescue beacon terminates at the actual room entry, not an unearned teleport.
-//! Only the real paid projectile turns; ordinary cover and damage still apply.
+//! Four independent rescue tools, driven by real line, movement and impact.
+//! Only genuine shots create tactical state; terrain and damage still apply.
 use super::*;
 
-pub const COUNT: usize = 3;
+pub const COUNT: usize = 4;
 pub const FIRST: usize = {
     let mut i = 0;
     while i < GUNS.len() {
@@ -26,6 +26,7 @@ pub(super) fn controlled(m: Motion) -> bool {
             | Motion::RescueInterlock
             | Motion::RescueSurvey
             | Motion::RescueSurveyExtended
+            | Motion::RescueSpacing
     )
 }
 
@@ -33,6 +34,60 @@ type Point = (f32, f32);
 const HOMING_FROM: u16 = 6;
 const ARRIVAL: f32 = 7.;
 const REACH: f32 = 84.;
+const SPACING_NEAR: f32 = 24.;
+const SPACING_FAR: f32 = 58.;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Spacing {
+    Near,
+    InBand,
+    Far,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Contact {
+    Ordinary,
+    Slip,
+    Stop,
+}
+fn spacing(from: Point, target: Point) -> Spacing {
+    let d = (target.0 - from.0).hypot(target.1 - from.1);
+    if d < SPACING_NEAR {
+        Spacing::Near
+    } else if d <= SPACING_FAR {
+        Spacing::InBand
+    } else {
+        Spacing::Far
+    }
+}
+
+// Continuous segment/rectangle test: even a thin cover edge cannot be
+// threaded by crossing between two discrete projectile or aim samples.
+fn segment_clear(cover: &[Rect], from: Point, to: Point) -> bool {
+    cover.iter().all(|wall| {
+        let mut enter = 0_f32;
+        let mut exit = 1_f32;
+        for (a, b, lo, hi) in [
+            (from.0, to.0, wall.x as f32, (wall.x + wall.w) as f32),
+            (from.1, to.1, wall.y as f32, (wall.y + wall.h) as f32),
+        ] {
+            let d = b - a;
+            if d.abs() <= f32::EPSILON {
+                if a < lo || a > hi {
+                    return true;
+                }
+            } else {
+                let t0 = (lo - a) / d;
+                let t1 = (hi - a) / d;
+                enter = enter.max(t0.min(t1));
+                exit = exit.min(t0.max(t1));
+                if enter > exit {
+                    return true;
+                }
+            }
+        }
+        false
+    })
+}
 
 #[derive(Default)]
 pub(super) struct Station {
@@ -52,6 +107,61 @@ impl Station {
 }
 
 impl Run {
+    /// Indicator follows a real visible focus, not a target selected through cover.
+    pub fn rescue_spacing_hint(&self) -> Option<(Point, Spacing)> {
+        if index(self.active_gun_id()) != Some(3) {
+            return None;
+        }
+        let at = (self.px, self.py);
+        let trace = |e: &Enemy| e.hp > 0 && segment_clear(&self.layout.cover, at, (e.x, e.y));
+        self.aim_target
+            .and_then(|i| self.enemies.get(i))
+            .filter(|e| trace(e))
+            .or_else(|| {
+                self.enemies
+                    .iter()
+                    .filter(|e| trace(e))
+                    .filter_map(|e| {
+                        let (dx, dy) = (e.x - at.0, e.y - at.1);
+                        let forward = dx * self.aim.0 + dy * self.aim.1;
+                        let side = (dx * self.aim.1 - dy * self.aim.0).abs();
+                        (forward > 0. && forward < 120. && side <= e.radius() + 1.)
+                            .then_some((e, forward))
+                    })
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                    .map(|(e, _)| e)
+            })
+            .map(|e| ((e.x, e.y), spacing(at, (e.x, e.y))))
+    }
+
+    pub(super) fn rescue_spacing_clear(&self, p: &Shot, next: Point) -> bool {
+        p.motion != Motion::RescueSpacing || segment_clear(&self.layout.cover, (p.x, p.y), next)
+    }
+
+    pub(super) fn rescue_spacing_hit(&self, p: &mut Shot, enemy: usize) -> Contact {
+        if p.motion != Motion::RescueSpacing
+            || p.hostile
+            || p.subshot
+            || p.donor_impression.is_some()
+        {
+            return Contact::Ordinary;
+        }
+        let e = &self.enemies[enemy];
+        let at = (self.px, self.py);
+        if !segment_clear(&self.layout.cover, at, (e.x, e.y)) {
+            return Contact::Stop;
+        }
+        match spacing(at, (e.x, e.y)) {
+            Spacing::InBand => Contact::Ordinary,
+            Spacing::Near if e.radius() <= 7. && !p.rescue_hook => {
+                p.rescue_hook = true;
+                p.hit_mask |= hit_bit(enemy);
+                Contact::Slip
+            }
+            _ => Contact::Stop,
+        }
+    }
+
     pub fn rescue_survey_ready(&self) -> bool {
         index(self.active_gun_id()) == Some(2) && self.rescue.measured
     }
@@ -107,7 +217,7 @@ impl Run {
         let nose = (at.0 + aim.0 * 23., at.1 + aim.1 * 23.);
         let clear = aim.0.hypot(aim.1) > 0.9
             && !blocked(&self.layout.cover, nose.0, nose.1, 0.)
-            && line_clear(&self.layout.cover, at, nose);
+            && segment_clear(&self.layout.cover, at, nose);
         if !clear {
             self.rescue.settled = 0;
             return false;
@@ -149,8 +259,8 @@ impl Run {
         if p.elapsed == HOMING_FROM
             && aiming_back
             && d <= REACH
-            && line_clear(&self.layout.cover, p.origin, entry)
-            && line_clear(&self.layout.cover, at, entry)
+            && segment_clear(&self.layout.cover, p.origin, entry)
+            && segment_clear(&self.layout.cover, at, entry)
         {
             // Only the true apex installs the hook; use this projectile's
             // own transient state. An ordinary shot never tries again later.
@@ -159,7 +269,7 @@ impl Run {
         if !p.rescue_hook {
             return false;
         }
-        if !line_clear(&self.layout.cover, at, entry) {
+        if !segment_clear(&self.layout.cover, at, entry) {
             p.rescue_hook = false;
             return false;
         }
@@ -319,5 +429,95 @@ mod survey_tests {
         assert!(!r.rescue_survey_ready());
         r.shoot((1., 0.), stats, false, FIRST + 2);
         assert_eq!(r.shots[0].motion, Motion::RescueSurvey);
+    }
+}
+
+#[cfg(test)]
+mod spacing_tests {
+    use super::*;
+
+    fn range() -> Run {
+        let mut r = Run::new();
+        r.enter(7, 0);
+        r.layout.cover.clear();
+        r.px = 150.;
+        r.py = 140.;
+        r.gun_ids[0] = (FIRST + 3) as _;
+        r.auto_aim = false;
+        assert!(r.enemies.len() >= 2);
+        r.enemies.truncate(2);
+        for (i, e) in r.enemies.iter_mut().enumerate() {
+            e.x = [169., 192.][i];
+            e.y = 140.;
+            e.kind = 0;
+            e.hp = 10;
+            e.windup = 120;
+        }
+        r
+    }
+
+    #[test]
+    fn one_small_near_body_is_skipped_for_a_real_farther_contact() {
+        let mut r = range();
+        let s = r.build.stats();
+        r.shoot((1., 0.), s, false, FIRST + 3);
+        for _ in 0..18 {
+            r.move_shots(s);
+        }
+        assert_eq!(r.enemies[0].hp, 10);
+        assert_eq!(r.enemies[1].hp, 9);
+        assert!(r.shots.is_empty());
+    }
+
+    #[test]
+    fn moving_after_launch_changes_range_but_thin_cover_still_blocks() {
+        let mut stationary = range();
+        let mut moving = range();
+        let mut blocked = range();
+        blocked.layout.cover.push(Rect {
+            x: 155,
+            y: 128,
+            w: 1,
+            h: 24,
+        });
+        for r in [&mut stationary, &mut moving, &mut blocked] {
+            r.enemies[0].x = 172.;
+            r.enemies.truncate(1);
+            r.shoot((1., 0.), r.build.stats(), false, FIRST + 3);
+        }
+        for _ in 0..8 {
+            stationary.step(Input::default());
+            moving.step(Input {
+                dx: -1,
+                ..Input::default()
+            });
+            blocked.step(Input::default());
+        }
+        assert!(moving.px < stationary.px - 8.);
+        assert_eq!(stationary.enemies[0].hp, 10);
+        assert_eq!(moving.enemies[0].hp, 9);
+        assert_eq!(blocked.enemies[0].hp, 10);
+        assert!(blocked.shots.is_empty());
+        assert!(!segment_clear(
+            &blocked.layout.cover,
+            (150., 140.),
+            (160., 140.)
+        ));
+    }
+
+    #[test]
+    fn same_paid_piercing_root_does_not_hit_a_guardian_twice() {
+        let mut r = range();
+        r.enemies.truncate(1);
+        r.enemies[0].kind = 4;
+        assert!(guardian(r.enemies[0].kind));
+        r.enemies[0].x = 190.;
+        let mut s = r.build.stats();
+        s.pierce = 3;
+        r.shoot((1., 0.), s, false, FIRST + 3);
+        for _ in 0..14 {
+            r.move_shots(s);
+        }
+        assert_eq!(r.enemies[0].hp, 9);
     }
 }
