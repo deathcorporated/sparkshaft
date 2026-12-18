@@ -34,6 +34,8 @@ pub mod masterwork_d;
 pub mod masterwork_e;
 #[path = "masterwork_f.rs"]
 pub mod masterwork_f;
+#[path = "masterwork_g.rs"]
+pub mod masterwork_g;
 #[path = "supercraft_wave_b.rs"]
 pub mod supercraft_wave_b;
 
@@ -242,6 +244,7 @@ pub struct Run {
     pub workshop_d: masterwork_d::State,
     pub workshop_e: masterwork_e::State,
     pub workshop_f: masterwork_f::State,
+    pub workshop_g: masterwork_g::State,
     pub wave_b: supercraft_wave_b::Combat,
     wave_b_hit_serial: u64,
     pub wave_a: supercraft_wave_a::WaveCombat,
@@ -406,6 +409,7 @@ impl Run {
             workshop_d: Default::default(),
             workshop_e: Default::default(),
             workshop_f: Default::default(),
+            workshop_g: Default::default(),
             wave_b: Default::default(),
             wave_b_hit_serial: 0,
             wave_a: Default::default(),
@@ -615,6 +619,7 @@ impl Run {
         self.workshop_d_enter();
         self.workshop_e_enter();
         self.workshop_f_enter();
+        self.workshop_g_enter();
         self.workshop_c_enter();
         self.extra_guardians = Default::default();
         self.melee = Default::default();
@@ -1703,6 +1708,7 @@ impl Run {
         self.workshop_c_input(i, movement, pointing);
         self.workshop_d_step(i);
         self.workshop_e_step(i);
+        self.workshop_g_step(i);
         let haste = if self.magic.haste > 0 { 0.62 } else { 0. };
         let (direction, speed) = if self.dodge > 0 {
             self.wave_c_dash_motion(4.65)
@@ -2068,7 +2074,11 @@ impl Run {
             }
         }
         if !echo
-            && self.workshop_e.selected() == Some(masterwork_e::Id::Aperture)
+            && (self.workshop_e.selected() == Some(masterwork_e::Id::Aperture)
+                || matches!(
+                    self.workshop_g.selected(),
+                    Some(masterwork_g::Id::Chute | masterwork_g::Id::Counter)
+                ))
             && let Some(shot) = self
                 .shots
                 .get_mut(start..)
@@ -2561,6 +2571,7 @@ impl Run {
 
     fn move_shots(&mut self, s: Stats) {
         let mut existing = std::mem::take(&mut self.shots);
+        self.workshop_g_counter(&mut existing);
         self.wave_b_intercepts(&mut existing);
         self.wave_d_crosswind(&mut existing);
         self.wave_e_collisions(&mut existing);
@@ -2599,6 +2610,7 @@ impl Run {
             }
             self.workshop_c_projectile(&mut p);
             self.workshop_e_projectile(&mut p);
+            self.workshop_g_chute(&mut p);
             let px = p.x + p.vx;
             let py = p.y + p.vy;
             if self.wave_b_projectile(&p, (px, py)) || self.workshop_d_capture(&p, (px, py)) {
