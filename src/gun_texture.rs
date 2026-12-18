@@ -261,7 +261,7 @@ enum Form {
     CornerSight,
     TangentDial,
     TripletCam,
-    HeelCylinder,
+    FootCrossBar,
     FigureEightGuide,
     WakeGroove,
     PivotPetals,
@@ -448,7 +448,7 @@ const SPECS: [Spec; 182] = [
     Spec(Form::CornerSight, 0x536a77, 0x91afbe, 0xcde4f4),
     Spec(Form::TangentDial, 0x68577d, 0xa998ce, 0xe4d4ff),
     Spec(Form::TripletCam, 0x4d6e62, 0x8cb8a7, 0xbcf1dd),
-    Spec(Form::HeelCylinder, 0x765e47, 0xba9e74, 0xffe0aa),
+    Spec(Form::FootCrossBar, 0x765e47, 0xba9e74, 0xffe0aa),
     Spec(Form::FigureEightGuide, 0x73566a, 0xb391a9, 0xf9bfde),
     Spec(Form::WakeGroove, 0x4f6578, 0x92b5cf, 0xb4dbf4),
     Spec(Form::PivotPetals, 0x79594d, 0xb98a76, 0xf1bba2),
@@ -1695,7 +1695,14 @@ fn legacy_stamp(mut s: &mut Stamp, id: usize, tick: u32) {
             s.box_at(27, -2, 2, 3, glow);
         }
         TripletCam => { s.spindle(13,-4,6,STEEL,hi); s.plate(20,-5,8,9,base,hi); for i in 0..3 {s.box_at(9+i*3,-7+(i%2),2,3,glow);} }
-        HeelCylinder => { s.plate(5,-5,13,8,base,hi);s.plate(19,-6,7,12,STEEL,hi);s.line(15,3,23,7,2,glow);s.box_at(24,0,5,3,lamp); }
+        FootCrossBar => {
+            s.plate(5, -3, 18, 6, base, hi);
+            s.plate(17, -7, 4, 15, STEEL, hi);
+            s.line(12, 6, 26, -5, 3, glow);
+            s.line(20, -5, 26, -5, 2, lamp);
+            s.line(26, -5, 26, 1, 2, lamp);
+            s.plate(25, 0, 4, 3, STEEL, hi);
+        }
         FigureEightGuide => {
             s.plate(4, -2, 18, 6, base, hi);
             s.line(11, 0, 15, -6, 2, STEEL);

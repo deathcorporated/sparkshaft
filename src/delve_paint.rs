@@ -1069,12 +1069,11 @@ fn arena_props(c: &mut Canvas<'_>, r: &Run) {
             c.r(x + i * 3, y, 2, 2, if i + 1 == i32::from(n) { 0xbcf1dd } else { 0x374950 });
         }
     }
-    if let Some(((x, y), left)) = r.cadence_follow() {
-        let (x, y) = (x.round() as i32, y.round() as i32);
-        c.r(x - 6, y + 11, 12, 2, 0x312d2a);
-        c.r(x - 6, y + 11, i32::from(left), 2, 0xffe0aa);
-        c.p(x - 7, y + 11, 0xffe0aa);
-        c.p(x + 6, y + 11, 0xffe0aa);
+    for (a, b) in r.cadence_stride_guides() {
+        let (ax,ay,bx,by)=(a.0.round() as i32,a.1.round() as i32,b.0.round() as i32,b.1.round() as i32);
+        c.line((ax,ay),(bx,by),0xffe0aa,true);
+        c.p(ax,ay-2,0xffe0aa); c.p(ax,ay+2,0xffe0aa);
+        c.p(bx,by-2,0xffe0aa); c.p(bx,by+2,0xffe0aa);
     }
     for (a, b) in r.cadence_tails() {
         let (a, b) = ((a.0.round() as i32, a.1.round() as i32), (b.0.round() as i32, b.1.round() as i32));

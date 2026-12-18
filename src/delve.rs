@@ -1913,7 +1913,7 @@ impl Run {
         self.wave_i_movement(before_motion);
         self.wave_k_move(before_motion);
         self.wave_o_pickup();
-        self.wave_q_follow(pointing);
+        self.wave_q_record_movement(pointing, before_motion);
         self.wave_r_step(before_motion);
 
         self.workshop_f_after_motion(start_walk, i.dx != 0 || i.dy != 0);
@@ -2208,7 +2208,6 @@ impl Run {
         let aim = self.wave_r_aim(gun, echo, (x,y), aim);
         self.wave_r_side_muzzle(gun,echo,(x,y),aim,s);
         if self.wave_s_ports(gun,echo,(x,y),aim,s) {return;}
-        self.wave_q_place_follow(gun, echo, (x, y), aim, s, GUNS[gun].chassis);
         let pair = if echo || cross.is_some() {
             None
         } else {
@@ -3094,6 +3093,7 @@ impl Run {
             }
             self.wave_q_wake(&mut p);
             self.wave_q_cross(&mut p);
+            self.wave_q_stride(&mut p);
             if !self.wave_r_move(&mut p) || !self.wave_s_path(&mut p) {continue;}
             if let Some(keep) = self.wave_p_rake(&mut p) {
                 if keep {

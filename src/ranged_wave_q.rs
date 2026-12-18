@@ -17,7 +17,7 @@ pub(super) fn controlled(m: Motion) -> bool {
     matches!(
         m,
         Motion::CycleTriplet
-            | Motion::FollowMuzzle
+            | Motion::StrideSwitch
             | Motion::FigureEightExit
             | Motion::TrailingWake
             | Motion::ImpactFan
@@ -26,18 +26,10 @@ pub(super) fn controlled(m: Motion) -> bool {
             | Motion::SightOnly
     )
 }
-#[derive(Clone, Copy)]
-struct Follow {
-    old: Pos,
-    dir: Pos,
-    stats: Stats,
-    frame: usize,
-    ttl: u8,
-}
 #[derive(Default)]
 pub(super) struct Kit {
     cycle: u8,
-    follow: Option<Follow>,
+    heel: Option<(Pos, Pos)>,
     manual: Pos,
     foe_before: Vec<Pos>,
 }
@@ -81,8 +73,18 @@ impl Run {
     pub fn cadence_next(&self) -> Option<u8> {
         (self.active_gun_id() == 158).then_some(self.ranged_q.cycle + 1)
     }
-    pub fn cadence_follow(&self) -> Option<(Pos, u8)> {
-        self.ranged_q.follow.map(|f| (f.old, f.ttl))
+    pub fn cadence_stride_guides(&self) -> impl Iterator<Item = (Pos, Pos)> + '_ {
+        self.shots.iter().filter_map(|p| {
+            let at = (p.x, p.y);
+            (self.active_gun_id() == 159
+                && !self.mech.mounted()
+                && self.active_melee_tool().is_none()
+                && p.motion == Motion::StrideSwitch
+                && (4..=22).contains(&p.elapsed)
+                && !p.bounced
+                && line_clear(&self.layout.cover, p.origin, at))
+            .then_some((p.origin, at))
+        })
     }
     pub fn cadence_tails(&self) -> impl Iterator<Item = (Pos, Pos)> + '_ {
         self.shots.iter().filter_map(|p| {
@@ -114,52 +116,57 @@ impl Run {
             _ => &[(0., 0, Motion::TimedPulse), (0., 7, Motion::Normal)],
         })
     }
-    pub(super) fn wave_q_place_follow(
-        &mut self,
-        gun: usize,
-        echo: bool,
-        old: Pos,
-        dir: Pos,
-        s: Stats,
-        frame: usize,
-    ) {
-        if gun == 159 && !echo {
-            self.ranged_q.follow = Some(Follow {
-                old,
-                dir,
-                stats: s,
-                frame,
-                ttl: 9,
-            });
-        }
-    }
-    pub(super) fn wave_q_follow(&mut self, manual: Pos) {
+    pub(super) fn wave_q_record_movement(&mut self, manual: Pos, before: Pos) {
         self.ranged_q.manual = manual;
-        let Some(mut f) = self.ranged_q.follow.take() else {
+        let after = (self.px, self.py);
+        self.ranged_q.heel = (sq(before, after) >= 0.45 * 0.45).then_some((before, after));
+    }
+    pub(super) fn wave_q_stride(&mut self, p: &mut Shot) {
+        if p.motion != Motion::StrideSwitch {
+            return;
+        }
+        if p.bounced
+            || p.elapsed > 22
+            || self.active_gun_id() != 159
+            || self.mech.mounted()
+            || self.active_melee_tool().is_some()
+        {
+            p.motion = Motion::Normal;
+            return;
+        }
+        if p.elapsed < 4 {
+            return;
+        }
+        let Some((before, after)) = self.ranged_q.heel else {
             return;
         };
-        if self.active_gun_id() != 159 || self.active_melee_tool().is_some() {
+        let tangent = (-p.heading.1, p.heading.0);
+        let a = dot(delta(before, p.origin), tangent);
+        let b = dot(delta(after, p.origin), tangent);
+        // Leaving the launch line is not a crossing. A true outside-to-line
+        // step or opposite-side step must intersect the following finite wake.
+        if a.abs() <= 0.35 || (a.signum() == b.signum() && b.abs() > 0.01) {
             return;
         }
-        f.ttl -= 1;
-        if f.ttl > 0 {
-            self.ranged_q.follow = Some(f);
-            return;
-        }
-        let at = (self.px, self.py);
-        if sq(f.old, at) < 7. * 7.
-            || !line_clear(&self.layout.cover, f.old, at)
-            || !line_clear(&self.layout.cover, at, plus(at, mult(f.dir, 6.)))
+        let movement = delta(after, before);
+        let cross = plus(before, mult(movement, (a / (a - b)).clamp(0., 1.)));
+        let at = (p.x, p.y);
+        let path = dot(delta(cross, p.origin), p.heading);
+        let passed = dot(delta(at, p.origin), p.heading);
+        let dir = unit(movement.0, movement.1);
+        if path < -0.25
+            || path > passed - 2.
+            || dot(dir, p.heading).abs() >= 0.72
+            || !line_clear(&self.layout.cover, cross, at)
+            || !line_clear(&self.layout.cover, at, plus(at, mult(dir, p.speed)))
         {
             return;
         }
-        let n = self.shots.len();
-        self.friendly(at.0, at.1, f.dir, f.stats, true, false, f.frame);
-        if let Some(p) = self.shots.get_mut(n) {
-            p.ghost = false;
-            p.age = p.age.min(42);
-        }
-        self.effect(at.0, at.1, 7., 12, 6);
+        self.ranged_q.heel = None;
+        p.heading = dir;
+        (p.vx, p.vy) = mult(dir, p.speed);
+        p.motion = Motion::Normal;
+        self.effect(at.0, at.1, 5., 8, 6);
     }
     pub(super) fn wave_q_figure_eight(&self, p: &mut Shot) -> bool {
         if p.motion != Motion::FigureEightExit {
@@ -411,29 +418,88 @@ mod tests {
         assert_eq!(r.attack_count, 3);
     }
     #[test]
-    fn second_muzzle_requires_actual_steps_and_uses_new_position_not_old() {
+    fn stride_switch_turns_one_existing_round_only_after_real_finite_wake_crossing() {
+        let walk = |r: &mut Run, dy, n| {
+            for _ in 0..n {
+                r.step(Input {
+                    dy,
+                    ..Default::default()
+                });
+            }
+        };
         let mut r = duel(159);
         fire(&mut r);
-        assert_eq!(r.cadence_follow().unwrap().0, (170., 100.));
-        for _ in 0..9 {
+        walk(&mut r, 1, 5);
+        assert_eq!(r.shots.len(), 1);
+        assert!(r.shots[0].vx > 2. && r.shots[0].vy.abs() < 0.01);
+        assert!(r.cadence_stride_guides().next().is_some());
+        walk(&mut r, -1, 4);
+        assert!(r.shots[0].vx > 2.);
+        walk(&mut r, -1, 2);
+        assert_eq!(r.attack_count, 1);
+        assert_eq!(r.shots.len(), 1);
+        assert_eq!(r.shots[0].origin, (170., 100.));
+        assert!(r.shots[0].vx.abs() < 0.01 && r.shots[0].vy < -2.);
+        assert!(r.cadence_stride_guides().next().is_none());
+        walk(&mut r, 1, 4);
+        assert_eq!(r.shots.len(), 1);
+        assert!(
+            r.shots[0].vy < -2.,
+            "the same round never steers a second time"
+        );
+    }
+    #[test]
+    fn stride_switch_does_not_turn_through_solid_cover_or_outside_its_wake() {
+        let walk = |r: &mut Run, dx, dy, n| {
+            for _ in 0..n {
+                r.step(Input {
+                    dx,
+                    dy,
+                    ..Default::default()
+                });
+            }
+        };
+        let mut r = duel(159);
+        r.layout.cover.push(crate::delve_layout::Rect {
+            x: 209,
+            y: 94,
+            w: 63,
+            h: 3,
+        });
+        fire(&mut r);
+        walk(&mut r, 0, 1, 5);
+        walk(&mut r, 0, -1, 6);
+        assert_eq!(r.shots.len(), 1);
+        assert!(r.shots[0].vx > 2. && r.shots[0].vy.abs() < 0.01);
+        let mut r = duel(159);
+        fire(&mut r);
+        walk(&mut r, -1, 1, 5);
+        walk(&mut r, 0, -1, 6);
+        assert_eq!(r.shots.len(), 1);
+        assert!(r.shots[0].vx > 2. && r.shots[0].vy.abs() < 0.01);
+    }
+    #[test]
+    fn stride_switch_mount_and_room_exit_permanently_retire_the_bound_wake() {
+        let mut r = duel(159);
+        fire(&mut r);
+        for _ in 0..5 {
             r.step(Input {
                 dy: 1,
                 ..Default::default()
             });
         }
-        assert!(r.cadence_follow().is_none());
-        assert_eq!(r.attack_count, 1);
-        assert_eq!(r.shots.len(), 2);
-        assert!(
-            r.shots
-                .iter()
-                .any(|q| q.subshot && q.origin.1 > 112. && q.vx > 0.)
-        );
+        assert!(r.cadence_stride_guides().next().is_some());
+        assert!(r.restore_mech_checkpoint("m,7"));
+        r.step(Input::default());
+        assert_eq!(r.shots[0].motion, Motion::Normal);
+        assert!(r.cadence_stride_guides().next().is_none());
         let mut r = duel(159);
         fire(&mut r);
-        ticks(&mut r, 10);
-        assert_eq!(r.shots.len(), 1);
-        assert!(r.cadence_follow().is_none());
+        ticks(&mut r, 4);
+        assert!(r.cadence_stride_guides().next().is_some());
+        r.enter(1, 0);
+        assert!(r.cadence_stride_guides().next().is_none());
+        assert!(r.shots.is_empty());
     }
     #[test]
     fn figure_eight_physically_crosses_its_center_twice_then_exits_forward() {
