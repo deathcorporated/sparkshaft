@@ -48,6 +48,19 @@ impl ActiveMagic {
             }
         }
     }
+    pub(super) fn can_relay_ember(&self, source: usize, target: usize) -> bool {
+        source != target
+            && matches!((self.ailments.get(source),self.ailments.get(target)),(Some(a),Some(b)) if a.burn>0 && b.burn==0)
+    }
+    pub(super) fn relay_ember(&mut self, source: usize, target: usize) {
+        if !self.can_relay_ember(source, target) {
+            return;
+        }
+        let duration = std::mem::take(&mut self.ailments[source].burn);
+        let next = std::mem::take(&mut self.ailments[source].next_burn);
+        self.ailments[target].burn = duration;
+        self.ailments[target].next_burn = next;
+    }
     pub(super) fn exposed(&self, n: usize) -> bool {
         self.ailments.get(n).is_some_and(|a| a.exposed > 0)
     }

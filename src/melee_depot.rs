@@ -315,6 +315,14 @@ fn tile_name(tool: MeleeId) -> String {
         ReversalSpanner => "РЕВЕРС",
         CorpseCradle => "ПОДСТАВКА",
         KnockoutSeal => "ПЕЧАТЬ",
+        ClockLoom => "СТАНОК",
+        EmberWick => "ФИТИЛЬ ТЛЕНИЯ",
+        RelicGasket => "ПРОКЛАДКА",
+        VentRail => "ПАР. ПОЛОЗЬЯ",
+        LongBell => "КОЛОКОЛ",
+        WardScribe => "ЛИНОВКА",
+        PressureRule => "РАСПОРКА",
+        ScrapFuse => "ЧАСЫ ФИТИЛЯ",
 
         _ => tool.spec().name,
     };

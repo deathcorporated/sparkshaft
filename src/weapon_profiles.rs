@@ -62,6 +62,11 @@ pub fn profile(unit: WeaponUnit) -> Option<WeaponProfile> {
                 BackstopPiston => Verbs::one(Push),
                 CorpseCradle => Verbs::one(Parry),
                 PropSkates | ReversalSpanner => Verbs::EMPTY,
+
+                ClockLoom | RelicGasket | LongBell | PressureRule => Verbs::one(Tempo),
+                EmberWick => Verbs::one(Link),
+                WardScribe => Verbs::one(Mark),
+                VentRail | ScrapFuse => Verbs::EMPTY,
                 FluxVaner => Verbs::one(Parry),
                 AftershockProbe | KillAbacus => Verbs::one(Tempo),
                 GearLedger => Verbs::one(Link),
