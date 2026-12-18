@@ -463,6 +463,78 @@ pub(super) fn paint(out: &mut [u8], p: &ArenaPlay) {
 mod tests {
     use super::*;
     #[test]
+    fn sixth_rack_page_places_live_wire_that_trips_an_enemy() {
+        use KeyCode::*;
+        fn frame(app: &mut App, pressed: impl IntoIterator<Item = KeyCode>) {
+            let mut keys = ButtonInput::default();
+            for key in pressed {
+                keys.press(key);
+            }
+            app.insert_resource(keys);
+            app.update();
+        }
+        let mut p = load_play(&[], None).unwrap();
+        home(&mut p, None);
+        let mut time = Time::<()>::default();
+        time.advance_by(Duration::from_secs_f32(1. / 60.));
+        let mut app = App::new();
+        app.insert_resource(p)
+            .insert_resource(time)
+            .add_systems(Update, update);
+        frame(&mut app, [KeyL]);
+        for _ in 0..5 {
+            frame(&mut app, [PageDown]);
+        }
+        let p = app.world().resource::<ArenaPlay>();
+        assert_eq!((p.melee_depot.page, p.melee_depot.focus), (5, Some(40)));
+        if let Some(dir) = std::env::var_os("SPARK_MELEE_F_TEST_FRAMES") {
+            let mut f = vec![0; 1536 * 864 * 4];
+            paint(&mut f, p);
+            std::fs::write(std::path::PathBuf::from(dir).join("rack-f.rgba"), f).unwrap();
+        }
+        frame(&mut app, [Enter]);
+        frame(&mut app, [Escape]);
+        {
+            let mut p = app.world_mut().resource_mut::<ArenaPlay>();
+            p.run.resume_seeded(0, 0, 1, 7);
+            enter_run(&mut p, TownAction::New, false);
+            let r = &mut p.run;
+            r.enemies.truncate(1);
+            r.layout.cover.clear();
+            r.px = 180.;
+            r.py = 125.;
+            let e = &mut r.enemies[0];
+            e.x = 190.;
+            e.y = 125.;
+            e.hp = 40;
+            e.max_hp = 40;
+            e.recovery = 160;
+        }
+        frame(&mut app, [KeyY]);
+        frame(&mut app, [ArrowRight, KeyJ]);
+        for _ in 0..10 {
+            frame(&mut app, []);
+        }
+        {
+            let p = app.world().resource::<ArenaPlay>();
+            assert_eq!(
+                p.run.melee_wave_f_field().unwrap().id,
+                MeleeId::TripwireFork
+            );
+            if let Some(dir) = std::env::var_os("SPARK_MELEE_F_TEST_FRAMES") {
+                let mut f = vec![0; 1536 * 864 * 4];
+                crate::delve_paint::paint(&mut f, &p.run);
+                std::fs::write(std::path::PathBuf::from(dir).join("wire-f.rgba"), f).unwrap();
+            }
+        }
+        app.world_mut().resource_mut::<ArenaPlay>().run.enemies[0].x = 202.;
+        frame(&mut app, []);
+        let r = &app.world().resource::<ArenaPlay>().run;
+        assert_eq!(r.enemies[0].hp, 38);
+        assert!(r.melee_wave_f_field().is_none());
+    }
+
+    #[test]
     fn fifth_rack_page_moves_a_real_mark_after_user_equips_it() {
         use KeyCode::*;
         fn frame(app: &mut App, pressed: impl IntoIterator<Item = KeyCode>) {
