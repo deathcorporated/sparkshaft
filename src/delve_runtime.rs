@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #[path = "delve_runtime/outpost_epilogue.rs"]
 mod outpost_epilogue;
+#[cfg(windows)]
+#[path = "startup_intro.rs"]
+mod startup_intro;
 use crate::{
     controls::{Action as Bind, Controls},
     controls_paint::ControlsMenu,
@@ -1892,11 +1895,39 @@ pub fn run(args: &[String]) {
     if !smoke {
         app.add_systems(Update, choose_preferred_window);
     }
-    app.insert_resource(play)
-        .add_systems(Startup, setup)
-        .add_systems(Update, (update, compose).chain());
-    #[cfg(feature = "sound")]
+    #[cfg(windows)]
+    if !smoke
+        && !options.reduced
+        && !args.iter().any(|a| a == "--skip-intro")
+        && let Some(intro) = startup_intro::Intro::open(
+            &assets,
+            if play.muted { 0.0 } else { f32::from(options.effects) / 100.0 },
+        )
+    {
+        app.insert_resource(intro);
+    }
+    app.insert_resource(play).add_systems(Startup, setup);
+    #[cfg(not(windows))]
+    app.add_systems(Update, (update, compose).chain());
+    #[cfg(windows)]
+    app.add_systems(
+        Update,
+        (update, compose)
+            .chain()
+            .before(startup_intro::play)
+            .run_if(|intro: Option<Res<startup_intro::Intro>>| intro.is_none()),
+    )
+    .add_systems(Update, startup_intro::play);
+    #[cfg(all(feature = "sound", not(windows)))]
     app.add_systems(Update, sound.after(update));
+    #[cfg(all(feature = "sound", windows))]
+    app.add_systems(
+        Update,
+        sound
+            .after(update)
+            .before(startup_intro::play)
+            .run_if(|intro: Option<Res<startup_intro::Intro>>| intro.is_none()),
+    );
     app.run();
 }
 

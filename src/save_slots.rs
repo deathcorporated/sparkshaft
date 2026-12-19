@@ -80,8 +80,13 @@ pub fn start(base: &Path, checkpoint: &str) -> io::Result<PathBuf> {
     let arena = dir.join(ARENA);
     let result = (|| {
         super::save_to(&arena, checkpoint)?;
-        fs::File::open(&dir)?.sync_all()?;
-        fs::File::open(&slots)?.sync_all()?;
+        // File contents are flushed in save_to on every platform. Windows
+        // does not support POSIX directory fsync through std::fs::File.
+        #[cfg(unix)]
+        {
+            fs::File::open(&dir)?.sync_all()?;
+            fs::File::open(&slots)?.sync_all()?;
+        }
         super::save_to(&base.join(ACTIVE), &format!("{id}\n"))
     })();
     if let Err(e) = result {
@@ -92,6 +97,7 @@ pub fn start(base: &Path, checkpoint: &str) -> io::Result<PathBuf> {
     }
     // rename already committed; an fsync failure cannot truthfully be reported as
     // "nothing changed". Surface the durability warning without reopening the old slot.
+    #[cfg(unix)]
     if let Err(e) = fs::File::open(base).and_then(|d| d.sync_all()) {
         eprintln!("Sparkshaft: failed to sync active profile directory: {e}");
     }

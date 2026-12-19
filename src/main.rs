@@ -76,6 +76,16 @@ struct Screen {
 }
 
 fn data_root() -> Option<PathBuf> {
+    #[cfg(windows)]
+    let dir = std::env::var_os("LOCALAPPDATA")
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("USERPROFILE")
+                .filter(|p| !p.is_empty())
+                .map(|p| PathBuf::from(p).join("AppData").join("Local"))
+        })?;
+    #[cfg(not(windows))]
     let dir = std::env::var_os("XDG_DATA_HOME")
         .filter(|p| !p.is_empty())
         .map(PathBuf::from)

@@ -292,6 +292,9 @@ fn malformed_or_dangling_selector_never_falls_back_to_an_old_game() {
         assert!(crate::load_classic(Some(root)).is_err());
     }
     fs::remove_file(&ptr).unwrap();
-    std::os::unix::fs::symlink(root.join("missing"), &ptr).unwrap();
-    assert!(crate::save_slots::active(root).is_err());
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(root.join("missing"), &ptr).unwrap();
+        assert!(crate::save_slots::active(root).is_err());
+    }
 }
